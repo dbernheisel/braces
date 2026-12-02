@@ -210,4 +210,18 @@ defmodule Handlebars.ASTSpecTest do
     assert block.program.loc == %{start: %{line: 2, column: 13}, end: %{line: 4, column: 7}}
     assert block.inverse.loc == %{start: %{line: 4, column: 15}, end: %{line: 6, column: 5}}
   end
+
+  test "three closing braces after a mustache or block tag are an unescaped close, as in Handlebars.js's lexer" do
+    for source <- ["{{foo}}}", "{{#if a}}}{{/if}}", "{{#if a}}{{/if}}}"] do
+      assert {:error, %Handlebars.ParseError{}} = Handlebars.parse(source)
+    end
+
+    assert [_, %{value: "}"}] = parse!("{{{foo}}}}").body
+    assert [_, %{value: "}"}] = parse!("{{! c }}}").body
+  end
+
+  test "a block whose body starts or ends with a comment isn't standalone" do
+    assert [_, %{program: %{body: [_, %{value: "}\n"}, _]}}, _] =
+             parse!("x\n{{#if a}}{{!}}}\n{{!}}{{/if}}\n").body
+  end
 end

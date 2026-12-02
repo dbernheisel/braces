@@ -1,6 +1,8 @@
 defmodule Handlebars.MixProject do
   use Mix.Project
 
+  @generated_parsers ["lib/handlebars/combinators.ex", "lib/handlebars/liquid/combinators.ex"]
+
   def project do
     [
       app: :handlebars,
@@ -29,19 +31,13 @@ defmodule Handlebars.MixProject do
   defp deps do
     [
       {:nimble_parsec, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:solid, "~> 1.3", only: :test}
+      {:solid, "~> 1.3", optional: true}
     ]
   end
 
   defp aliases do
     [
-      "compile.nimble": [
-        "cmd rm -f lib/handlebars/combinators.ex",
-        "nimble_parsec.compile lib/handlebars/combinators.ex.exs",
-        "run --no-compile --no-start scripts/underscore_unused_variables.exs lib/handlebars/combinators.ex",
-        "format lib/handlebars/combinators.ex",
-        "compile"
-      ],
+      "compile.nimble": [&generate_parsers/1, "compile"],
       precommit: [
         "compile --warnings-as-errors",
         "deps.unlock --check-unused",
@@ -49,5 +45,18 @@ defmodule Handlebars.MixProject do
         "test"
       ]
     ]
+  end
+
+  defp generate_parsers(_args) do
+    Enum.each(@generated_parsers, &File.rm/1)
+    Enum.each(@generated_parsers, &Mix.Task.rerun("nimble_parsec.compile", [&1 <> ".exs"]))
+
+    Mix.Task.run(
+      "run",
+      ["--no-compile", "--no-start", "scripts/underscore_unused_variables.exs"] ++
+        @generated_parsers
+    )
+
+    Mix.Task.run("format", @generated_parsers)
   end
 end

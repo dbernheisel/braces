@@ -145,7 +145,12 @@ defmodule Handlebars.Combinators do
     string("{{") |> optional(string("~")) |> concat(marker) |> reduce({Enum, :join, []})
   end
 
-  close = ws |> concat(optional(string("~"))) |> string("}}") |> reduce({Enum, :join, []})
+  close =
+    ws
+    |> lookahead_not(string("}}}"))
+    |> concat(optional(string("~")))
+    |> string("}}")
+    |> reduce({Enum, :join, []})
 
   close_unescaped =
     ws |> string("}") |> optional(string("~")) |> string("}}") |> reduce({Enum, :join, []})

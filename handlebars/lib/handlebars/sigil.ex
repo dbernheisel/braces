@@ -10,14 +10,16 @@ defmodule Handlebars.Sigil do
       "Hi {{first_name}}!"
       iex> [_content, %Handlebars.AST.MustacheStatement{}, _bang] = template.ast.body
 
-  A template that doesn't parse raises a `CompileError` naming the line in your file:
+  A template that doesn't parse raises a `CompileError` at its line in your file. The message
+  ends with the line and column in the template:
 
+      # lib/my_app/email.ex, line 3
       ~HANDLEBARS\"\"\"
       {{#if member}}
         Welcome back
       {{/unless}}
       \"\"\"
-      # ** (CompileError) lib/my_app/email.ex:3: Handlebars template error at line 3: if doesn't match unless - 1:3
+      # ** (CompileError) lib/my_app/email.ex:4: Handlebars template error: if doesn't match unless - 1:3
   """
 
   alias Handlebars.Template
@@ -35,7 +37,7 @@ defmodule Handlebars.Sigil do
         raise CompileError,
           file: __CALLER__.file,
           line: line,
-          description: "Handlebars template error at line #{line}: #{error.message}"
+          description: "Handlebars template error: #{error.message}"
     end
   end
 end

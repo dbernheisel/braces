@@ -236,7 +236,7 @@ defmodule Handlebars.WhitespaceControl do
         trailing_newline?(original) or (root? == true and not sibling? and all_space?(original))
 
       _ ->
-        nil
+        false
     end
   end
 
@@ -252,7 +252,7 @@ defmodule Handlebars.WhitespaceControl do
         leading_newline?(original) or (root? == true and not sibling? and all_space?(original))
 
       _ ->
-        nil
+        false
     end
   end
 
