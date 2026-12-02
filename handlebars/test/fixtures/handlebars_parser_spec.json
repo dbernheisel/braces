@@ -1,0 +1,527 @@
+[
+ {
+  "kind": "ast",
+  "source": "{{123}}",
+  "expected": "{{ n%123 }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{\"foo\"}}",
+  "expected": "{{ \"foo\" }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{false}}",
+  "expected": "{{ b%false }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{true}}",
+  "expected": "{{ b%true }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo}}",
+  "expected": "{{ p%foo }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo?}}",
+  "expected": "{{ p%foo? }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo_}}",
+  "expected": "{{ p%foo_ }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo-}}",
+  "expected": "{{ p%foo- }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo:}}",
+  "expected": "{{ p%foo: }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{@foo}}",
+  "expected": "{{ p%@foo }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{@../foo}}",
+  "expected": "{{ p%@foo }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo/bar}}",
+  "expected": "{{ p%foo/bar }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo.bar}}",
+  "expected": "{{ p%foo/bar }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo.#bar}}",
+  "expected": "{{ p%foo/#bar }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{@foo.#bar}}",
+  "expected": "{{ p%@foo/#bar }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this/foo}}",
+  "expected": "{{ p%foo }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.foo}}",
+  "expected": "{{ p%this.foo }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.#foo}}",
+  "expected": "{{ p%this.#foo }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo-bar}}",
+  "expected": "{{ p%foo-bar }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{[foo[\\]]}}",
+  "expected": "{{ p%foo[] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{[foo\\\\]}}",
+  "expected": "{{ p%foo\\ }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{(foo=bar)}}",
+  "expected": "{{ Hash{foo=p%bar} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo=bar}}",
+  "expected": "{{ Hash{foo=p%bar} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar}}",
+  "expected": "{{ p%foo [p%bar] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.foo bar}}",
+  "expected": "{{ p%this.foo [p%bar] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.foo this.bar}}",
+  "expected": "{{ p%this.foo [p%this.bar] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.#foo this.#bar}}",
+  "expected": "{{ p%this.#foo [p%this.#bar] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo.#bar foo.#baz}}",
+  "expected": "{{ p%foo/#bar [p%foo/#baz] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{@foo.#bar @foo.#baz}}",
+  "expected": "{{ p%@foo/#bar [p%@foo/#baz] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar \"baz\" }}",
+  "expected": "{{ p%foo [p%bar, \"baz\"] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.foo bar \"baz\" }}",
+  "expected": "{{ p%this.foo [p%bar, \"baz\"] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.#foo bar \"baz\" }}",
+  "expected": "{{ p%this.#foo [p%bar, \"baz\"] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{@item.#foo bar \"baz\" }}",
+  "expected": "{{ p%@item/#foo [p%bar, \"baz\"] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo 1}}",
+  "expected": "{{ p%foo [n%1] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.foo 1}}",
+  "expected": "{{ p%this.foo [n%1] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{this.#foo 1}}",
+  "expected": "{{ p%this.#foo [n%1] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo true}}",
+  "expected": "{{ p%foo [b%true] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo false}}",
+  "expected": "{{ p%foo [b%false] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{undefined}}",
+  "expected": "{{ UNDEFINED }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{null}}",
+  "expected": "{{ NULL }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo undefined null}}",
+  "expected": "{{ p%foo [UNDEFINED, NULL] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo @bar}}",
+  "expected": "{{ p%foo [p%@bar] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar=baz}}",
+  "expected": "{{ p%foo HASH{bar=p%baz} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar=1}}",
+  "expected": "{{ p%foo HASH{bar=n%1} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar=true}}",
+  "expected": "{{ p%foo HASH{bar=b%true} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar=false}}",
+  "expected": "{{ p%foo HASH{bar=b%false} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar=@baz}}",
+  "expected": "{{ p%foo HASH{bar=p%@baz} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar=baz bat=bam}}",
+  "expected": "{{ p%foo HASH{bar=p%baz bat=p%bam} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bar=baz bat=\"bam\"}}",
+  "expected": "{{ p%foo HASH{bar=p%baz bat=\"bam\"} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo bat='bam'}}",
+  "expected": "{{ p%foo HASH{bat=\"bam\"} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo omg bar=baz bat=\"bam\"}}",
+  "expected": "{{ p%foo [p%omg] HASH{bar=p%baz bat=\"bam\"} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo omg bar=baz bat=\"bam\" baz=1}}",
+  "expected": "{{ p%foo [p%omg] HASH{bar=p%baz bat=\"bam\" baz=n%1} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo omg bar=baz bat=\"bam\" baz=true}}",
+  "expected": "{{ p%foo [p%omg] HASH{bar=p%baz bat=\"bam\" baz=b%true} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{foo omg bar=baz bat=\"bam\" baz=false}}",
+  "expected": "{{ p%foo [p%omg] HASH{bar=p%baz bat=\"bam\" baz=b%false} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "foo bar {{baz}}",
+  "expected": "CONTENT[ 'foo bar ' ]\n{{ p%baz }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{> foo }}",
+  "expected": "{{> PARTIAL:foo }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{> \"foo\" }}",
+  "expected": "{{> PARTIAL:foo }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{> 1 }}",
+  "expected": "{{> PARTIAL:1 }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{> foo bar}}",
+  "expected": "{{> PARTIAL:foo p%bar }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{> foo bar=bat}}",
+  "expected": "{{> PARTIAL:foo HASH{bar=p%bat} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{> foo bar bat=baz}}",
+  "expected": "{{> PARTIAL:foo p%bar HASH{bat=p%baz} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{> shared/partial?.bar}}",
+  "expected": "{{> PARTIAL:shared/partial?.bar }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#> foo}}bar{{/foo}}",
+  "expected": "{{> PARTIAL BLOCK:foo PROGRAM:\n  CONTENT[ 'bar' ]\n }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#> foo context hash=value}}bar{{/foo}}",
+  "expected": "{{> PARTIAL BLOCK:foo p%context HASH{hash=p%value} PROGRAM:\n  CONTENT[ 'bar' ]\n }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{! this is a comment }}",
+  "expected": "{{! ' this is a comment ' }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{!\nthis is a multi-line comment\n}}",
+  "expected": "{{! '\nthis is a multi-line comment\n' }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}} bar {{^}} baz {{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n    CONTENT[ ' bar ' ]\n  {{^}}\n    CONTENT[ ' baz ' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}} bar {{else}} baz {{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n    CONTENT[ ' bar ' ]\n  {{^}}\n    CONTENT[ ' baz ' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}} bar {{else if bar}}{{else}} baz {{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n    CONTENT[ ' bar ' ]\n  {{^}}\n    BLOCK:\n      p%if [p%bar]\n      PROGRAM:\n      {{^}}\n        CONTENT[ ' baz ' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}}{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}}{{^}}{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n  {{^}}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}}{{else}}{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n  {{^}}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}} bar {{^}}{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n    CONTENT[ ' bar ' ]\n  {{^}}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}} bar {{else}}{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n    CONTENT[ ' bar ' ]\n  {{^}}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}}{{^}} bar {{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n  {{^}}\n    CONTENT[ ' bar ' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}}{{else}} bar {{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n  {{^}}\n    CONTENT[ ' bar ' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{^foo}}bar{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  {{^}}\n    CONTENT[ 'bar' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo as |bar baz|}}content{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n    BLOCK PARAMS: [ bar baz ]\n    CONTENT[ 'content' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{(my-helper foo)}}",
+  "expected": "{{ (p%my-helper [p%foo]) }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{(my-helper foo) bar}}",
+  "expected": "{{ (p%my-helper [p%foo]) [p%bar] }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{((my-helper foo))}}",
+  "expected": "{{ ((p%my-helper [p%foo])) }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{((my-helper foo) bar)}}",
+  "expected": "{{ ((p%my-helper [p%foo]) [p%bar]) }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{my-helper ((foo) bar) baz=((foo bar))}}",
+  "expected": "{{ p%my-helper [((p%foo) [p%bar])] HASH{baz=((p%foo [p%bar]))} }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{(my-helper foo).bar}}",
+  "expected": "{{ p%[(p%my-helper [p%foo])]/bar }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{((my-helper foo).bar baz)}}",
+  "expected": "{{ (p%[(p%my-helper [p%foo])]/bar [p%baz]) }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{(foo (my-helper bar).baz)}}",
+  "expected": "{{ (p%foo [p%[(p%my-helper [p%bar])]/baz]) }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{(foo bar=(my-helper baz).qux)}}",
+  "expected": "{{ (p%foo HASH{bar=p%[(p%my-helper [p%baz])]/qux}) }}"
+ },
+ {
+  "kind": "ast",
+  "source": "{{^foo as |bar baz|}}content{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  {{^}}\n    BLOCK PARAMS: [ bar baz ]\n    CONTENT[ 'content' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#foo}}{{else foo as |bar baz|}}content{{/foo}}",
+  "expected": "BLOCK:\n  p%foo\n  PROGRAM:\n  {{^}}\n    BLOCK:\n      p%foo\n      PROGRAM:\n        BLOCK PARAMS: [ bar baz ]\n        CONTENT[ 'content' ]"
+ },
+ {
+  "kind": "ast",
+  "source": "{{#* foo}}{{/foo}}",
+  "expected": "DIRECTIVE BLOCK:\n  p%foo\n  PROGRAM:"
+ },
+ {
+  "kind": "ast",
+  "source": "{{* foo}}",
+  "expected": "{{ DIRECTIVE p%foo }}"
+ },
+ {
+  "kind": "error",
+  "source": "{{#> goodbyes}}{{/hellos}}",
+  "pattern": "goodbyes doesn't match hellos"
+ },
+ {
+  "kind": "error",
+  "source": "{{else foo}}bar{{/foo}}",
+  "pattern": null
+ },
+ {
+  "kind": "error",
+  "source": "foo{{^}}bar",
+  "pattern": "Parse error on line 1"
+ },
+ {
+  "kind": "error",
+  "source": "{{foo}",
+  "pattern": "Parse error on line 1"
+ },
+ {
+  "kind": "error",
+  "source": "{{foo &}}",
+  "pattern": "Parse error on line 1"
+ },
+ {
+  "kind": "error",
+  "source": "{{#goodbyes}}{{/hellos}}",
+  "pattern": "goodbyes doesn't match hellos"
+ },
+ {
+  "kind": "error",
+  "source": "{{{{goodbyes}}}} {{{{/hellos}}}}",
+  "pattern": "goodbyes doesn't match hellos"
+ },
+ {
+  "kind": "error",
+  "source": "{{foo/../bar}}",
+  "pattern": "Invalid path: foo\\/\\.\\. - 1:2"
+ },
+ {
+  "kind": "error",
+  "source": "{{foo/./bar}}",
+  "pattern": "Invalid path: foo\\/\\. - 1:2"
+ },
+ {
+  "kind": "error",
+  "source": "{{foo/this/bar}}",
+  "pattern": "Invalid path: foo\\/this - 1:2"
+ },
+ {
+  "kind": "error",
+  "source": "hello\nmy\n{{foo}",
+  "pattern": "Parse error on line 3"
+ },
+ {
+  "kind": "error",
+  "source": "hello\n\nmy\n\n{{foo}",
+  "pattern": "Parse error on line 5"
+ },
+ {
+  "kind": "error",
+  "source": "\n\nhello\n\nmy\n\n{{foo}",
+  "pattern": "Parse error on line 7"
+ },
+ {
+  "kind": "error",
+  "source": "{{#* foo}}{{^}}{{/foo}}",
+  "pattern": "Unexpected inverse"
+ }
+]
