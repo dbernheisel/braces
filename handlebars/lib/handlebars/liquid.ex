@@ -31,8 +31,6 @@ defmodule Handlebars.Liquid do
       {:ok, %{"first_name" => "Ada"}}
   """
 
-  alias Handlebars.Liquid.Conversion
-
   @doc """
   Reads a recipient's variables from the rendered values template: a map of names to strings,
   `true` for branches taken, and lists of maps for loops, ready to send to Mailtrap as
@@ -50,7 +48,11 @@ defmodule Handlebars.Liquid do
 
     Only defined when Solid is installed.
     """
-    def render_variables(%Conversion{values_template: values_template}, data, opts \\ []) do
+    def render_variables(
+          %Handlebars.Liquid.Conversion{values_template: values_template},
+          data,
+          opts \\ []
+        ) do
       with {:ok, template} <- Solid.parse(values_template),
            {:ok, rendered, _errors} <- Solid.render(template, data, opts) do
         variables(IO.iodata_to_binary(rendered))

@@ -110,6 +110,13 @@ defmodule Handlebars.ToLiquidTest do
       assert_to_liquid("{{#with a as |x|}}{{x.b}}{{/with}}", data)
     end
 
+    test "#with this keeps the context, so ../ goes where it would without it" do
+      assert_to_liquid(
+        "{{#each items}}{{#with this}}[{{../name}}{{name}}]{{/with}}{{#with this as |x|}}{{x.name}}{{/with}}{{/each}}",
+        @lists
+      )
+    end
+
     test "whitespace in blocks is kept, though Solid removes it from blocks with no output" do
       data = [%{"a" => true, "l" => [1, 2]}, %{"a" => false, "l" => []}]
 
@@ -266,7 +273,13 @@ defmodule Handlebars.ToLiquidTest do
           {"{{\"text\"}}", "Only paths are supported as values", 1, 2},
           {"{{lookup}}", "{{lookup}} calls Handlebars' lookup helper", 1, 0},
           {"{{*decorator}}", "Decorators aren't supported", 1, 0},
-          {"{{[a'\"b]}}", "A name with both kinds of quotes isn't supported", 1, 2}
+          {"{{[a'\"b]}}", "A name with both kinds of quotes isn't supported", 1, 2},
+          {"{{#if a}}x{{/if}}{{__joined_1}}",
+           "Names like __each_1 and __joined_1 are reserved for the Liquid's own variables", 1,
+           19},
+          {"{{#each l}}{{../__each_1.x}}{{/each}}",
+           "Names like __each_1 and __joined_1 are reserved for the Liquid's own variables", 1,
+           13}
         ] do
       assert {:error, %Handlebars.ConversionError{} = error} =
                handlebars |> Handlebars.parse!() |> Handlebars.to_liquid()

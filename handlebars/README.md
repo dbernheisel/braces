@@ -130,7 +130,7 @@ The Liquid does what Handlebars does, not what Liquid would:
 | `{{#if x}}` | Handlebars' falsy values, `false`, `null`, `""`, `0` and `[]`, through `{% unless %}` and an `assign`, since Liquid's are only `nil` and `false` |
 | `{{#with x}}` | The same, except that `0` isn't empty |
 | `{{#each list}}` | `{% for __each_1 in list %}`, with paths inside it rewritten, since Liquid has no context |
-| `{{x.length}}` | `x.size` |
+| `{{x.length}}` | `x.size`, the same for lists and most strings |
 | Text with `{{` or `{%` | `{{ "{{" }}`, `{{ "{%" }}` |
 | Whitespace-only text in a block with no output | `{{ " " }}`, since Solid would remove it |
 
@@ -146,6 +146,13 @@ Solid renders a few values differently from Handlebars.js, which the Liquid can'
 - `a.[0]` on a string or on an object with a key `"0"`, and keys named `size`, `first` or
   `last`, which Liquid reads as properties
 - a float with no fraction, `1.0`, which JavaScript writes as `1`
+- `length` of an object, which Handlebars reads as a key and Liquid's `size` counts, and of a
+  string with characters such as emoji, which JavaScript counts as two
+- a `#with` or `#each` whose value is the context it's in: Handlebars adds no `../` level for
+  it. The Liquid gets this right for `{{#with this}}`, not for other paths to the same value.
+
+Names like `__each_1` and `__joined_1` are the Liquid's own variables, so a top-level value
+with such a name is a `Handlebars.ConversionError`.
 
 The tests render with Handlebars.js and with Solid: every construct above, the renders in
 handlebars.js's spec that the subset covers, and random templates from StreamData properties.

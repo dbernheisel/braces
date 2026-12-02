@@ -10,7 +10,7 @@ defmodule Handlebars.ToLiquid do
   @loop_variables %{"index" => "index0", "key" => "index0", "first" => "first", "last" => "last"}
 
   def convert(%AST.Program{body: body}) do
-    root = %{context: nil, loop: nil, params: %{}}
+    root = %{context: nil, loop: nil, params: %{}, level: true}
     {items, _state} = statements(body, %{frames: [root], count: 0})
     {:ok, IO.iodata_to_binary(Enum.map(items, &render/1))}
   catch
@@ -83,7 +83,8 @@ defmodule Handlebars.ToLiquid do
   defp helper("with", param, block, state) do
     subject = value(param, state)
     {assign, condition, state} = falsy(subject, false, state)
-    frame = %{context: subject, loop: nil, params: params(block.program, [subject])}
+    level = not match?(%AST.PathExpression{data: false, depth: 0, parts: []}, param)
+    frame = %{context: subject, loop: nil, params: params(block.program, [subject]), level: level}
     {program, state} = in_frame(frame, block.program.body, state)
     {inverse, state} = inverse(block.inverse, state)
     open = ["{% unless ", condition, " %}"]
@@ -94,7 +95,8 @@ defmodule Handlebars.ToLiquid do
     subject = value(param, state)
     count = state.count + 1
     item = "__each_#{count}"
-    frame = %{context: item, loop: count, params: params(block.program, [item, {:index, count}])}
+    params = params(block.program, [item, {:index, count}])
+    frame = %{context: item, loop: count, params: params, level: true}
     {program, state} = in_frame(frame, block.program.body, %{state | count: count})
     {inverse, state} = inverse(block.inverse, state)
     open = ["{% for ", item, " in ", subject, " %}"]
@@ -231,7 +233,7 @@ defmodule Handlebars.ToLiquid do
   defp value(node, _state), do: unsupported("Only paths are supported as values", node)
 
   defp context_lookup(path, state) do
-    case Enum.at(state.frames, path.depth) do
+    case state.frames |> Enum.filter(& &1.level) |> Enum.at(path.depth) do
       nil -> "nil"
       frame -> lookup(frame.context, path.parts, path)
     end
@@ -249,7 +251,19 @@ defmodule Handlebars.ToLiquid do
   defp lookup(subject, parts, path), do: [subject | Enum.map(parts, &segment(&1, path))]
 
   defp root(name, path) do
-    if identifier?(name), do: name, else: ["[", string(name, path), "]"]
+    cond do
+      name =~ ~r/\A__(each|joined)_[0-9]+\z/ ->
+        unsupported(
+          "Names like __each_1 and __joined_1 are reserved for the Liquid's own variables",
+          path
+        )
+
+      identifier?(name) ->
+        name
+
+      true ->
+        ["[", string(name, path), "]"]
+    end
   end
 
   defp segment("length", _path), do: ".size"
