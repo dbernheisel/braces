@@ -102,7 +102,7 @@ defmodule Handlebars.LiquidTest do
     end
 
     test "a Liquid error rendering a tag is the error of render_variables" do
-      conversion = Liquid.convert!("Hi\n\n{% if first_name > 1 %}x{% endif %}")
+      conversion = Handlebars.from_liquid!("Hi\n\n{% if first_name > 1 %}x{% endif %}")
 
       assert Liquid.render_variables(conversion, %{"first_name" => "Ada"}) ==
                {:error, "Liquid error (line 3): comparison of String with 1 failed"}
@@ -448,7 +448,7 @@ defmodule Handlebars.LiquidTest do
             {"{% if a %}{% else %}{% else %}{% elsif b %}{% endif %}", "Unexpected 'elsif' tag",
              1, 31}
           ] do
-        assert {:error, %Liquid.Error{} = error} = Liquid.convert(liquid)
+        assert {:error, %Liquid.Error{} = error} = Handlebars.from_liquid(liquid)
         assert {error.description, error.line, error.column} == {description, line, column}
         assert error.message == "#{description} on line #{line}, column #{column}"
       end
@@ -463,18 +463,18 @@ defmodule Handlebars.LiquidTest do
             {"{% liquid if a %}", "'if' tag was never closed with 'endif'", 1, 11},
             {"{% liquid\n  liquid echo x | nope\n%}", "Unknown filter 'nope'", 2, 19}
           ] do
-        assert {:error, error} = Liquid.convert(liquid)
+        assert {:error, error} = Handlebars.from_liquid(liquid)
         assert {error.description, error.line, error.column} == {description, line, column}
       end
     end
 
     test "custom filters can be allowed" do
-      assert {:ok, _conversion} = Liquid.convert("{{ x | shout }}", filters: [:shout])
+      assert {:ok, _conversion} = Handlebars.from_liquid("{{ x | shout }}", filters: [:shout])
     end
 
     test "convert! raises" do
       assert_raise Liquid.Error, "Unknown tag 'x' on line 1, column 1", fn ->
-        Liquid.convert!("{% x %}")
+        Handlebars.from_liquid!("{% x %}")
       end
     end
 

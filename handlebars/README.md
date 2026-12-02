@@ -1,14 +1,18 @@
 # Handlebars
 
-Handlebars templates in Elixir, and a converter from Liquid to the Handlebars that
-Mailtrap's email templates render.
+Handlebars templates in Elixir, and converters between Liquid and the Handlebars that
+Mailtrap's email templates render. The Handlebars AST is the hub: Liquid converts to it, and it
+prints as Handlebars source or converts to Liquid.
 
 - `Handlebars.parse/2`: a port of Handlebars.js's
   [handlebars-parser](https://github.com/handlebars-lang/handlebars-parser) (2.2.4, commit
   `c3c048f`). It gives the same AST, locations and whitespace control.
+- `Handlebars.to_string/1`: an AST as Handlebars source.
 - `~HANDLEBARS`: a template checked at compile time (`Handlebars.Sigil`).
-- `Handlebars.Liquid.convert/2`: Liquid, in [Solid](https://hex.pm/packages/solid)'s dialect, to
-  Handlebars.
+- `Handlebars.from_liquid/2`: Liquid, in [Solid](https://hex.pm/packages/solid)'s dialect, to
+  a Handlebars AST and its source.
+- `Handlebars.to_liquid/1`: a Handlebars AST, in Mailtrap's subset, to Liquid that Solid
+  renders as Handlebars.js renders the Handlebars.
 
 ## Liquid to Handlebars
 
@@ -17,7 +21,10 @@ filters or comparisons. So the converter keeps the Liquid template's text in the
 template and turns everything Liquid computes into a variable, filled in for each recipient.
 
 ```elixir
-{:ok, conversion} = Handlebars.Liquid.convert(~s(Hi {{ first_name | default: "there" }}!))
+{:ok, conversion} = Handlebars.from_liquid(~s(Hi {{ first_name | default: "there" }}!))
+
+conversion.ast
+#=> %Handlebars.AST.Program{body: [%Handlebars.AST.ContentStatement{value: "Hi "}, …]}
 
 conversion.handlebars
 #=> "Hi {{#if first_name}}{{{first_name}}}{{else}}there{{/if}}!"
@@ -87,7 +94,7 @@ express them:
 
 ### Not converted
 
-`convert/2` returns a `Handlebars.Liquid.Error` with the line and column (both from 1) for:
+`from_liquid/2` returns a `Handlebars.Liquid.Error` with the line and column (both from 1) for:
 
 - `{% render %}` and `{% include %}`, which need a file system
 - unknown tags
@@ -97,17 +104,65 @@ express them:
 
 Filters inside `if` conditions, which Solid allows with an option, are a syntax error.
 
+## Handlebars to Liquid
+
+`Handlebars.to_liquid/1` takes what `Handlebars.parse/2` gives, so Handlebars' whitespace
+control is already applied, and writes Liquid that renders the same text:
+
+```elixir
+"{{#each items}}{{@index}}: {{name}} {{/each}}"
+|> Handlebars.parse!()
+|> Handlebars.to_liquid()
+#=> {:ok, "{% for __each_1 in items %}{{ forloop.index0 | join: \",\" | escape | … }}: …{% endfor %}"}
+```
+
+It converts Mailtrap's subset: text, `{{value}}` and `{{{value}}}` with paths (`a.b`, `a.[0]`,
+`this`, `../`), `{{#if}}`, `{{#unless}}`, `{{#each}}` and `{{#with}}` with `{{else}}` and
+`{{else if …}}`, block parameters, and `@index`, `@first`, `@last`, `@key` and `@root`.
+Comments are left out.
+
+The Liquid does what Handlebars does, not what Liquid would:
+
+| Handlebars | Liquid |
+| --- | --- |
+| `{{value}}` | `join: ","` writes lists as JavaScript does, then `escape` and `replace` escape `'`, `` ` `` and `=` as Handlebars does |
+| `{{{value}}}` | `join: ","`, unescaped |
+| `{{#if x}}` | Handlebars' falsy values, `false`, `null`, `""`, `0` and `[]`, through `{% unless %}` and an `assign`, since Liquid's are only `nil` and `false` |
+| `{{#with x}}` | The same, except that `0` isn't empty |
+| `{{#each list}}` | `{% for __each_1 in list %}`, with paths inside it rewritten, since Liquid has no context |
+| `{{x.length}}` | `x.size` |
+| Text with `{{` or `{%` | `{{ "{{" }}`, `{{ "{%" }}` |
+| Whitespace-only text in a block with no output | `{{ " " }}`, since Solid would remove it |
+
+`to_liquid/1` returns a `Handlebars.ConversionError` with the line (from 1) and column (from 0)
+for helpers with arguments, other block helpers, partials, decorators, `{{^…}}`, raw blocks,
+subexpressions, literals as values, `{{this}}` at the top, and `@index` outside `#each`.
+
+Solid renders a few values differently from Handlebars.js, which the Liquid can't know about:
+
+- an object as a value: Handlebars writes `[object Object]`
+- `{{#each}}` over an object, which Handlebars iterates by value, or over a string, which it
+  doesn't iterate
+- `a.[0]` on a string or on an object with a key `"0"`, and keys named `size`, `first` or
+  `last`, which Liquid reads as properties
+- a float with no fraction, `1.0`, which JavaScript writes as `1`
+
+The tests render with Handlebars.js and with Solid: every construct above, the renders in
+handlebars.js's spec that the subset covers, and random templates from StreamData properties.
+
 ## Handlebars parser
 
 `Handlebars.parse/2` gives `Handlebars.AST` structs, with each node's `loc` (`line` from 1,
 `column` from 0, in UTF-16 code units as Handlebars.js counts them). `Handlebars.Printer.print/1` prints an AST as
-handlebars-parser's `PrintVisitor` does.
+handlebars-parser's `PrintVisitor` does, and `Handlebars.to_string/1` prints it as Handlebars
+source.
 
 The tests compare it with upstream:
 
 - `test/handlebars/handlebars_js_corpus_test.exs` takes every template in handlebars.js 4.7.10's
   spec files and its Mustache spec, 731 of them. Our AST, locations included, and its printed
   form must equal what @handlebars/parser 2.2.4 gives, and templates it rejects we reject.
+  `Handlebars.to_string/1` of each AST must parse back to the same AST.
   209 of them are rendered by Handlebars.js in the spec; the ones in Mailtrap's subset must
   render the same with the tests' renderer. `test/fixtures/handlebars_js_corpus.json` holds
   upstream's results; `test/js/extract_handlebars_corpus.js` rebuilds it from a handlebars.js

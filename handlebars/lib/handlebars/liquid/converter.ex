@@ -1,6 +1,7 @@
 defmodule Handlebars.Liquid.Converter do
   @moduledoc false
 
+  alias Handlebars.AST
   alias Handlebars.Liquid.Parser
 
   @capture "__hbs_value"
@@ -27,7 +28,7 @@ defmodule Handlebars.Liquid.Converter do
       end
 
     {items, constants, _state} = escape(items, false, state)
-    {IO.iodata_to_binary(render(items)), lay_out([constants, values], source)}
+    {%AST.Program{body: ast(items)}, lay_out([constants, values], source)}
   end
 
   defp lay_out(values, source) do
@@ -234,7 +235,7 @@ defmodule Handlebars.Liquid.Converter do
           {[item], acc}
       end)
 
-    escaped = merge_hbs(escaped)
+    escaped = merge_content(escaped)
     escaped = if nested, do: standalone_guards(escaped), else: escaped
     {escaped, values, state}
   end
@@ -246,12 +247,12 @@ defmodule Handlebars.Liquid.Converter do
       Enum.flat_map_reduce(parts, {[], state}, fn part, {values, state} ->
         {part, trailing} = split_trailing(part, ~c"\\")
         {constant, constant_values, state} = constant(trailing, state)
-        {[{:hbs, part}] ++ constant ++ [{:hbs, "\\{{"}], {[values, constant_values], state}}
+        {[{:content, part}] ++ constant ++ [{:content, "{{"}], {[values, constant_values], state}}
       end)
 
-    {last, trailing} = if followed, do: split_trailing(last, ~c"\\{"), else: {last, ""}
+    {last, trailing} = if followed, do: split_trailing(last, ~c"{"), else: {last, ""}
     {constant, constant_values, state} = constant(trailing, state)
-    {pieces ++ [{:hbs, last} | constant], [values, constant_values], state}
+    {pieces ++ [{:content, last} | constant], [values, constant_values], state}
   end
 
   defp split_trailing(text, chars) do
@@ -276,15 +277,17 @@ defmodule Handlebars.Liquid.Converter do
   defp merge_text([item | rest]), do: [item | merge_text(rest)]
   defp merge_text([]), do: []
 
-  defp merge_hbs([{:hbs, a}, {:hbs, b} | rest]), do: merge_hbs([{:hbs, a <> b} | rest])
-  defp merge_hbs([{:hbs, ""} | rest]), do: merge_hbs(rest)
-  defp merge_hbs([item | rest]), do: [item | merge_hbs(rest)]
-  defp merge_hbs([]), do: []
+  defp merge_content([{:content, a}, {:content, b} | rest]),
+    do: merge_content([{:content, a <> b} | rest])
+
+  defp merge_content([{:content, ""} | rest]), do: merge_content(rest)
+  defp merge_content([item | rest]), do: [item | merge_content(rest)]
+  defp merge_content([]), do: []
 
   defp standalone_guards(items) do
     items =
       case items do
-        [{:hbs, text} | _] ->
+        [{:content, text} | _] ->
           if String.match?(text, ~r/\A\s*?\n/u), do: [:guard | items], else: items
 
         _items ->
@@ -292,25 +295,37 @@ defmodule Handlebars.Liquid.Converter do
       end
 
     case List.last(items) do
-      {:hbs, text} -> if String.match?(text, ~r/\n\s*?\z/u), do: items ++ [:guard], else: items
-      _item -> items
+      {:content, text} ->
+        if String.match?(text, ~r/\n\s*?\z/u), do: items ++ [:guard], else: items
+
+      _item ->
+        items
     end
   end
 
-  defp render(items), do: Enum.map(items, &render_item/1)
+  defp ast(items), do: Enum.map(items, &ast_item/1)
 
-  defp render_item({:hbs, text}), do: text
-  defp render_item({:out, name}), do: ["{{{", name, "}}}"]
-  defp render_item(:guard), do: "{{!}}"
+  defp ast_item({:content, text}), do: %AST.ContentStatement{value: text, original: text}
+  defp ast_item({:out, name}), do: %AST.MustacheStatement{path: path(name), escaped: false}
+  defp ast_item(:guard), do: %AST.CommentStatement{value: ""}
+  defp ast_item({:if, name, items, else_items}), do: block("if", name, items, else_items)
+  defp ast_item({:each, name, items, else_items}), do: block("each", name, items, else_items)
 
-  defp render_item({:if, name, items, else_items}),
-    do: ["{{#if ", name, "}}", render(items), render_else(else_items), "{{/if}}"]
+  defp block(helper, name, items, else_items) do
+    strip = %{open: false, close: false}
 
-  defp render_item({:each, name, items, else_items}),
-    do: ["{{#each ", name, "}}", render(items), render_else(else_items), "{{/each}}"]
+    %AST.BlockStatement{
+      path: path(helper),
+      params: [path(name)],
+      program: %AST.Program{body: ast(items)},
+      inverse: else_items && %AST.Program{body: ast(else_items)},
+      open_strip: strip,
+      inverse_strip: else_items && strip,
+      close_strip: strip
+    }
+  end
 
-  defp render_else(nil), do: []
-  defp render_else(items), do: ["{{else}}", render(items)]
+  defp path(name), do: %AST.PathExpression{head: name, original: name, parts: [name]}
 
   defp keyed(state, key, base) do
     case state.keys do

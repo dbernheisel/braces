@@ -148,12 +148,13 @@ defmodule Handlebars.Printer do
 
   defp pairs(hash), do: Enum.map_join(hash.pairs, " ", &(&1.key <> "=" <> expr(&1.value)))
 
-  defp js_number(:infinity), do: "Infinity"
-  defp js_number(:negative_infinity), do: "-Infinity"
-  defp js_number(integer) when is_integer(integer), do: Integer.to_string(integer)
-  defp js_number(float) when float < 0, do: "-" <> js_number(-float)
+  @doc false
+  def js_number(:infinity), do: "Infinity"
+  def js_number(:negative_infinity), do: "-Infinity"
+  def js_number(integer) when is_integer(integer), do: Integer.to_string(integer)
+  def js_number(float) when float < 0, do: "-" <> js_number(-float)
 
-  defp js_number(float) do
+  def js_number(float) do
     [mantissa, exponent] =
       case String.split(:erlang.float_to_binary(float, [:short]), "e") do
         [mantissa, exponent] -> [mantissa, String.to_integer(exponent)]

@@ -51,7 +51,7 @@ defmodule Handlebars.SolidCorpusTest do
       cond do
         description = @unconverted[@name] ->
           assert {:error, %Liquid.Error{description: ^description}} =
-                   Liquid.convert(liquid, @opts)
+                   Handlebars.from_liquid(liquid, @opts)
 
         error = @render_errors[@name] ->
           rendered =
@@ -60,7 +60,9 @@ defmodule Handlebars.SolidCorpusTest do
           assert rendered =~ error
 
           assert {:error, ^error} =
-                   liquid |> Liquid.convert!(@opts) |> Liquid.render_variables(data, @opts)
+                   liquid
+                   |> Handlebars.from_liquid!(@opts)
+                   |> Liquid.render_variables(data, @opts)
 
         true ->
           assert_same(liquid, [data], @opts)

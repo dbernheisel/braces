@@ -1,7 +1,7 @@
 defmodule Handlebars.Liquid do
   @moduledoc """
-  Converts Liquid templates, in Solid's dialect, to Handlebars templates that Mailtrap can
-  render.
+  How `Handlebars.from_liquid/2` converts Liquid templates, in Solid's dialect, to Handlebars
+  templates that Mailtrap can render, and how to compute their variables.
 
   Mailtrap's Handlebars has no helpers, filters or comparisons: only variables, `#if`,
   `#unless`, `#each` and `#with`. So the text of the Liquid template stays in the Handlebars
@@ -19,58 +19,19 @@ defmodule Handlebars.Liquid do
     * `tablerow`, `ifchanged`, `liquid`, `cycle`, `increment`, `decrement`, and `for` loops that
       use `break` or `continue` become one variable holding their output.
 
-  The variables are computed by Liquid itself: `convert/2` also returns a values template,
+  The variables are computed by Liquid itself: `Handlebars.from_liquid/2` also returns a values template,
   your template with its text left out and every output, branch and loop recorded. Render it
   with Solid, with the same data, and `variables/1` reads the variables from the result. With
   Solid installed, `render_variables/3` does both.
 
-      iex> {:ok, conversion} = Handlebars.Liquid.convert(~s(Hi {{ first_name | default: "there" }}!))
+      iex> {:ok, conversion} = Handlebars.from_liquid(~s(Hi {{ first_name | default: "there" }}!))
       iex> conversion.handlebars
       "Hi {{#if first_name}}{{{first_name}}}{{else}}there{{/if}}!"
       iex> Handlebars.Liquid.render_variables(conversion, %{"first_name" => "Ada"})
       {:ok, %{"first_name" => "Ada"}}
   """
 
-  alias Handlebars.Liquid.{Conversion, Converter, Parser}
-
-  @doc """
-  Converts a Liquid template to a `Handlebars.Liquid.Conversion`.
-
-  Returns a `Handlebars.Liquid.Error` with the line and column of the first thing that can't be
-  converted: a syntax error, an unknown tag or filter, `render` or `include`, or a `break`
-  outside a loop.
-
-  ## Options
-
-    * `:filters` - names of custom filters the values template's Liquid renderer knows, on top
-      of Solid's standard filters.
-
-  ## Examples
-
-      iex> {:ok, conversion} = Handlebars.Liquid.convert("{% if vip %}Welcome back{% else %}Hello{% endif %}")
-      iex> conversion.handlebars
-      "{{#if if_vip}}Welcome back{{else}}Hello{{/if}}"
-
-      iex> {:error, error} = Handlebars.Liquid.convert("Hi\\n{{ name | shout }}")
-      iex> {error.description, error.line, error.column}
-      {"Unknown filter 'shout'", 2, 11}
-  """
-  def convert(liquid, opts \\ []) when is_binary(liquid) do
-    with {:ok, nodes} <- Parser.parse(liquid, opts) do
-      {handlebars, values_template} = Converter.convert(nodes, liquid)
-      {:ok, %Conversion{handlebars: handlebars, values_template: values_template}}
-    end
-  end
-
-  @doc """
-  Like `convert/2`, raising `Handlebars.Liquid.Error` when the template can't be converted.
-  """
-  def convert!(liquid, opts \\ []) do
-    case convert(liquid, opts) do
-      {:ok, conversion} -> conversion
-      {:error, error} -> raise error
-    end
-  end
+  alias Handlebars.Liquid.Conversion
 
   @doc """
   Reads a recipient's variables from the rendered values template: a map of names to strings,

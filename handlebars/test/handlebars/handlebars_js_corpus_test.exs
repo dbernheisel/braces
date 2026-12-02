@@ -6,7 +6,7 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
   """
   use ExUnit.Case, async: true
 
-  alias Handlebars.{Printer, TestRenderer}
+  alias Handlebars.{ASTCase, Printer, TestRenderer}
 
   @corpus "test/fixtures/handlebars_js_corpus.json"
   @external_resource @corpus
@@ -49,6 +49,39 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
     end
   end
 
+  describe "to_liquid on what Handlebars.js rendered" do
+    converted =
+      for {%{"template" => template} = render, index} <- Enum.with_index(renders),
+          Map.has_key?(render, "output"),
+          {:ok, ast} <- [Handlebars.parse(template)],
+          {:ok, _liquid} <- [Handlebars.to_liquid(ast)],
+          do: {template, index}
+
+    @objects ["{{#each goodbyes}}", "{{#each data}}", "{{value}}"]
+
+    for {template, index} <- converted do
+      @index index
+
+      test "render #{index}: #{inspect(String.slice(template, 0, 60))}", %{renders: renders} do
+        %{"template" => template, "input" => input, "output" => output} = elem(renders, @index)
+        liquid = template |> Handlebars.parse!() |> Handlebars.to_liquid!()
+        rendered = liquid |> Solid.parse!() |> Solid.render!(input) |> IO.iodata_to_binary()
+
+        if String.starts_with?(template, @objects) and object?(input) do
+          assert rendered != output, "#{inspect(template)} renders an object as Handlebars does"
+        else
+          assert rendered == output, liquid
+        end
+      end
+    end
+
+    test "there are enough of them to mean something" do
+      assert unquote(length(converted)) > 100
+    end
+  end
+
+  defp object?(input), do: Enum.any?(Map.values(input), &(is_map(&1) and not is_struct(&1)))
+
   defp assert_parse(%{
          "template" => template,
          "parse" => parse,
@@ -72,6 +105,10 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
       %{"print" => print} ->
         assert {:ok, program} = Handlebars.parse_without_processing(template)
         assert Printer.print(program) == print
+
+        source = Handlebars.to_string(program)
+        assert {:ok, reparsed} = Handlebars.parse_without_processing(source)
+        assert ASTCase.comparable(reparsed) == ASTCase.comparable(program), source
     end
   end
 
