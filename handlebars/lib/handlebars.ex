@@ -6,7 +6,7 @@ defmodule Handlebars do
   (`Handlebars.Liquid`).
 
   The parser gives the same AST as handlebars-parser, as `Handlebars.AST` structs, with each
-  node's `loc` (`line` from 1, `column` from 0). `parse/2` applies Handlebars' whitespace
+  node's `loc` (`line` from 1, `column` from 0, in UTF-16 code units as Handlebars.js counts). `parse/2` applies Handlebars' whitespace
   control: `~` strips, and block, comment and partial tags alone on a line take the line
   with them. `parse_without_processing/1` leaves the text as written.
   """

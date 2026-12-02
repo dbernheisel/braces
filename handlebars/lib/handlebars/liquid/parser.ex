@@ -36,18 +36,7 @@ defmodule Handlebars.Liquid.Parser do
     }
 
     try do
-      nodes =
-        case Combinators.parse(source) do
-          {:ok, nodes} -> nodes
-          {:error, offset} -> throw({:liquid_error, unterminated(source, offset), offset})
-        end
-
-      {body, nil, []} =
-        nodes
-        |> Enum.map(&(&1 |> unpack() |> node(ctx)))
-        |> trim(false)
-        |> body([], nil, ctx, false)
-
+      {body, nil, []} = source |> flat_nodes(ctx) |> body([], nil, ctx)
       {:ok, body}
     catch
       {:liquid_error, message, offset} ->
@@ -56,6 +45,56 @@ defmodule Handlebars.Liquid.Parser do
   end
 
   def blank?(nodes), do: Enum.all?(nodes, &blank_node?/1)
+
+  defp flat_nodes(source, ctx) do
+    nodes =
+      case Combinators.parse(source) do
+        {:ok, nodes} -> nodes
+        {:error, offset} -> throw({:liquid_error, unterminated(source, offset), offset})
+      end
+
+    nodes
+    |> Enum.map(&(&1 |> unpack() |> node(ctx)))
+    |> trim(false)
+  end
+
+  defp liquid_tag(ctx, {start, finish}) do
+    source = binary_part(ctx.source, start, finish - start)
+    [{open_start, open_length}] = Regex.run(~r/\A\{%-?\s*liquid/, source, return: :index)
+    [{close_start, _}] = Regex.run(~r/-?%\}\z/, source, return: :index)
+    markup_start = open_start + open_length
+    markup = binary_part(source, markup_start, close_start - markup_start)
+
+    {inner_source, offsets} =
+      ~r/[^\n]+/
+      |> Regex.scan(markup, return: :index)
+      |> Enum.reduce({"", []}, fn [{line_start, length}], {inner_source, offsets} ->
+        line = binary_part(markup, line_start, length)
+        leading = byte_size(line) - byte_size(String.trim_leading(line))
+
+        case String.trim(line) do
+          "" ->
+            {inner_source, offsets}
+
+          content ->
+            offset = start + markup_start + line_start + leading
+
+            {inner_source <> "{% " <> content <> " %}",
+             [{byte_size(inner_source), offset} | offsets]}
+        end
+      end)
+
+    inner = %{ctx | source: inner_source, lines: line_starts(inner_source)}
+    {inner, offsets, in_liquid_tag(offsets, fn -> flat_nodes(inner_source, inner) end)}
+  end
+
+  defp in_liquid_tag(offsets, fun) do
+    fun.()
+  catch
+    {:liquid_error, message, offset} ->
+      {line_start, original} = Enum.find(offsets, fn {line_start, _} -> line_start <= offset end)
+      throw({:liquid_error, message, original + max(offset - line_start - 3, 0)})
+  end
 
   defp unpack({tag, [{[], start}, {values, finish}]}) when is_atom(tag),
     do: {tag, unpack(values), {start, finish}}
@@ -94,11 +133,18 @@ defmodule Handlebars.Liquid.Parser do
     located(%{type: :tag, name: "assign"}, open, close, span)
   end
 
+  defp node({:tag, [open, {:name, "when"}, {:markup, values}, close], span}, _ctx) do
+    values = for {_type, _value, {start, finish}} <- values, do: {start, finish}
+    located(%{type: :tag, name: "when", values: values}, open, close, span)
+  end
+
   defp node({:tag, [open, {:name, name}, {:markup, _}, close], span}, _ctx),
     do: located(%{type: :tag, name: name}, open, close, span)
 
-  defp node({:other_tag, [open, {:name, "liquid"}, close], span}, ctx),
-    do: located(%{type: :liquid, blank: liquid_blank?(ctx, span)}, open, close, span)
+  defp node({:other_tag, [open, {:name, "liquid"}, close], span}, ctx) do
+    {inner, offsets, nodes} = liquid_tag(ctx, span)
+    located(%{type: :liquid, nodes: nodes, ctx: inner, offsets: offsets}, open, close, span)
+  end
 
   defp node({:other_tag, [_open, {:name, name} | _], {start, _}}, _ctx) do
     message =
@@ -167,32 +213,48 @@ defmodule Handlebars.Liquid.Parser do
     binary_part(text, 0, size)
   end
 
-  defp body([], [], _opener, _ctx, _loop), do: {[], nil, []}
+  defp body([], [], _opener, _ctx), do: {[], nil, []}
 
-  defp body([], stops, opener, _ctx, _loop),
+  defp body([], stops, opener, _ctx),
     do:
       throw(
         {:liquid_error, "'#{opener.name}' tag was never closed with '#{List.last(stops)}'",
          opener.start}
       )
 
-  defp body([%{type: :tag, name: name} = tag | rest], stops, opener, ctx, loop) do
+  defp body([%{type: :tag, name: name} = tag | rest], stops, opener, ctx) do
     if name in stops do
       {[], tag, rest}
     else
-      {node, rest} = block(tag, rest, ctx, loop)
-      {nodes, stop, rest} = body(rest, stops, opener, ctx, loop)
+      {node, rest} = block(tag, rest, ctx)
+      {nodes, stop, rest} = body(rest, stops, opener, ctx)
       {[node | nodes], stop, rest}
     end
   end
 
-  defp body([node | rest], stops, opener, ctx, loop) do
-    {nodes, stop, rest} = body(rest, stops, opener, ctx, loop)
+  defp body([%{type: :liquid, ctx: inner} = node | rest], stops, opener, ctx) do
+    {nodes, nil, []} =
+      in_liquid_tag(node.offsets, fn -> body(node.nodes, [], nil, inner) end)
+
+    node = %{
+      type: :liquid,
+      nodes: nodes,
+      blank: blank?(nodes),
+      start: node.start,
+      finish: node.finish
+    }
+
+    {more, stop, rest} = body(rest, stops, opener, ctx)
+    {[node | more], stop, rest}
+  end
+
+  defp body([node | rest], stops, opener, ctx) do
+    {nodes, stop, rest} = body(rest, stops, opener, ctx)
     {[node | nodes], stop, rest}
   end
 
-  defp block(%{name: name} = tag, rest, ctx, loop) when name in ["if", "unless"] do
-    {branches, otherwise, end_tag, rest} = branches(tag, rest, tag, ctx, loop, [])
+  defp block(%{name: name} = tag, rest, ctx) when name in ["if", "unless"] do
+    {branches, otherwise, end_tag, rest} = branches(tag, rest, tag, ctx, [])
     bodies = Enum.map(branches, & &1.body) ++ if(otherwise, do: [otherwise.body], else: [])
     blank = Enum.all?(bodies, &blank?/1)
 
@@ -209,9 +271,9 @@ defmodule Handlebars.Liquid.Parser do
     {node, rest}
   end
 
-  defp block(%{name: "case"} = tag, rest, ctx, loop) do
-    {leading, stop, rest} = body(rest, ~w(when else endcase), tag, ctx, loop)
-    {clauses, end_tag, rest} = clauses(stop, rest, tag, ctx, loop, [])
+  defp block(%{name: "case"} = tag, rest, ctx) do
+    {leading, stop, rest} = body(rest, ~w(when else endcase), tag, ctx)
+    {clauses, end_tag, rest} = clauses(stop, rest, tag, ctx, [])
     blank = blank?(leading) and Enum.all?(clauses, &blank?(&1.body))
 
     node = %{
@@ -227,13 +289,13 @@ defmodule Handlebars.Liquid.Parser do
     {node, rest}
   end
 
-  defp block(%{name: "for"} = tag, rest, ctx, loop) do
-    {loop_body, stop, rest} = body(rest, ~w(else endfor), tag, ctx, true)
+  defp block(%{name: "for"} = tag, rest, ctx) do
+    {loop_body, stop, rest} = body(rest, ~w(else endfor), tag, ctx)
 
     {otherwise, end_tag, rest} =
       case stop do
         %{name: "else"} ->
-          {else_body, end_tag, rest} = body(rest, ["endfor"], tag, ctx, loop)
+          {else_body, end_tag, rest} = body(rest, ["endfor"], tag, ctx)
           {%{tag: stop, body: else_body}, end_tag, rest}
 
         end_tag ->
@@ -257,8 +319,8 @@ defmodule Handlebars.Liquid.Parser do
     {node, rest}
   end
 
-  defp block(%{name: name} = tag, rest, ctx, loop) when is_map_key(@block_ends, name) do
-    {body, end_tag, rest} = body(rest, [@block_ends[name]], tag, ctx, loop or name == "tablerow")
+  defp block(%{name: name} = tag, rest, ctx) when is_map_key(@block_ends, name) do
+    {body, end_tag, rest} = body(rest, [@block_ends[name]], tag, ctx)
     type = if name == "capture", do: :capture, else: :derived_block
 
     node = %{
@@ -273,34 +335,30 @@ defmodule Handlebars.Liquid.Parser do
     {node, rest}
   end
 
-  defp block(%{name: name} = tag, rest, _ctx, loop) when name in ["break", "continue"] do
-    if not loop do
-      throw(
-        {:liquid_error, "'#{name}' is only allowed inside a 'for' or 'tablerow' loop", tag.start}
-      )
-    end
-
-    {tag, rest}
-  end
-
-  defp block(%{name: name} = tag, rest, _ctx, _loop)
-       when name in ~w(assign increment decrement cycle),
+  defp block(%{name: name} = tag, rest, _ctx)
+       when name in ~w(assign increment decrement cycle break continue),
        do: {tag, rest}
 
-  defp block(%{name: name} = tag, _rest, _ctx, _loop),
+  defp block(%{name: name} = tag, _rest, _ctx),
     do: throw({:liquid_error, "Unexpected '#{name}' tag", tag.start})
 
-  defp branches(tag, rest, opener, ctx, loop, acc) do
+  defp branches(tag, rest, opener, ctx, acc) do
     end_name = @block_ends[opener.name]
-    {branch_body, stop, rest} = body(rest, ["elsif", "else", end_name], opener, ctx, loop)
-    acc = [%{tag: tag, body: branch_body} | acc]
+    {branch_body, stop, rest} = body(rest, ["elsif", "else", end_name], opener, ctx)
+
+    acc =
+      if tag.name == "elsif" and branch_body == [] and tag.finish == stop.start and
+           stop.name != "elsif",
+         do: acc,
+         else: [%{tag: tag, body: branch_body} | acc]
 
     case stop.name do
       "elsif" ->
-        branches(stop, rest, opener, ctx, loop, acc)
+        branches(stop, rest, opener, ctx, acc)
 
       "else" ->
-        {else_body, end_tag, rest} = body(rest, [end_name], opener, ctx, loop)
+        {else_body, extra, rest} = body(rest, ["elsif", "else", end_name], opener, ctx)
+        {end_tag, rest} = skip_to_end(extra, rest, opener, ctx)
         {Enum.reverse(acc), %{tag: stop, body: else_body}, end_tag, rest}
 
       _end ->
@@ -308,12 +366,19 @@ defmodule Handlebars.Liquid.Parser do
     end
   end
 
-  defp clauses(%{name: "endcase"} = end_tag, rest, _opener, _ctx, _loop, acc),
+  defp skip_to_end(%{name: name}, rest, opener, ctx) when name in ["elsif", "else"] do
+    {_skipped, end_tag, rest} = body(rest, [@block_ends[opener.name]], opener, ctx)
+    {end_tag, rest}
+  end
+
+  defp skip_to_end(end_tag, rest, _opener, _ctx), do: {end_tag, rest}
+
+  defp clauses(%{name: "endcase"} = end_tag, rest, _opener, _ctx, acc),
     do: {Enum.reverse(acc), end_tag, rest}
 
-  defp clauses(tag, rest, opener, ctx, loop, acc) do
-    {clause_body, stop, rest} = body(rest, ~w(when else endcase), opener, ctx, loop)
-    clauses(stop, rest, opener, ctx, loop, [%{tag: tag, body: clause_body} | acc])
+  defp clauses(tag, rest, opener, ctx, acc) do
+    {clause_body, stop, rest} = body(rest, ~w(when else endcase), opener, ctx)
+    clauses(stop, rest, opener, ctx, [%{tag: tag, body: clause_body} | acc])
   end
 
   defp remove_text_if(branch, true), do: %{branch | body: remove_text(branch.body)}
@@ -321,7 +386,7 @@ defmodule Handlebars.Liquid.Parser do
 
   defp remove_text(nodes), do: Enum.reject(nodes, &(&1.type == :text))
 
-  defp breaks?(nodes) do
+  def breaks?(nodes) do
     Enum.any?(nodes, fn
       %{type: :tag, name: name} when name in ["break", "continue"] ->
         true
@@ -334,6 +399,9 @@ defmodule Handlebars.Liquid.Parser do
 
       %{type: type, name: name, body: body} when type == :capture or name == "ifchanged" ->
         breaks?(body)
+
+      %{type: :liquid, nodes: nodes} ->
+        breaks?(nodes)
 
       _node ->
         false
@@ -348,16 +416,6 @@ defmodule Handlebars.Liquid.Parser do
   defp blank_node?(%{type: :tag, name: name}), do: name == "assign"
   defp blank_node?(%{type: :output}), do: false
   defp blank_node?(%{blank: blank}), do: blank
-
-  defp liquid_blank?(ctx, {start, finish}) do
-    ctx.source
-    |> binary_part(start, finish - start)
-    |> String.replace(~r/\A\{%-?\s*liquid|-?%\}\z/, "")
-    |> String.split(["\r\n", "\n", "\r"])
-    |> Enum.map(&String.trim/1)
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.all?(&String.match?(&1, ~r/\A(assign\s|#)/))
-  end
 
   defp unterminated(source, offset) do
     case binary_part(source, offset, min(2, byte_size(source) - offset)) do

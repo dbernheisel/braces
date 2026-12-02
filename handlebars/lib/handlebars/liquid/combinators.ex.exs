@@ -270,6 +270,13 @@ defmodule Handlebars.Liquid.Combinators do
   raw = verbatim.("raw", :raw)
   doc = verbatim.("doc", :doc)
 
+  comment_tag = fn name ->
+    tag_start
+    |> ignore(word.(name))
+    |> ignore(repeat(lookahead_not(tag_end) |> utf8_char([])))
+    |> concat(tag_end)
+  end
+
   comment_skip =
     choice([
       string("{{")
@@ -282,17 +289,17 @@ defmodule Handlebars.Liquid.Combinators do
       |> lookahead_not(choice([word.("endcomment"), word.("comment"), word.("raw")]))
       |> repeat(lookahead_not(string("%}")) |> utf8_char([]))
       |> string("%}"),
-      lookahead_not(block_tag.("endcomment")) |> utf8_char([])
+      lookahead_not(comment_tag.("endcomment")) |> utf8_char([])
     ])
 
   defcombinatorp(
     :comment,
     located.(
-      block_tag.("comment")
+      comment_tag.("comment")
       |> concat(
         ignore(repeat(choice([ignore(raw), ignore(parsec(:comment)), ignore(comment_skip)])))
       )
-      |> concat(block_tag.("endcomment")),
+      |> concat(comment_tag.("endcomment")),
       :comment
     )
   )

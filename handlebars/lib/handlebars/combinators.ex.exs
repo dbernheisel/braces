@@ -103,7 +103,7 @@ defmodule Handlebars.Combinators do
       :pair
     )
 
-  hash = located.(times(ws |> concat(hash_pair), min: 1), :hash)
+  hash = ws |> concat(located.(hash_pair |> repeat(ws |> concat(hash_pair)), :hash))
 
   block_params_start = string("as") |> times(utf8_char(js_space), min: 1) |> string("|")
 
@@ -153,7 +153,12 @@ defmodule Handlebars.Combinators do
     |> reduce({Enum, :join, []})
 
   close_unescaped =
-    ws |> string("}") |> optional(string("~")) |> string("}}") |> reduce({Enum, :join, []})
+    ws
+    |> lookahead_not(string("}}}}"))
+    |> string("}")
+    |> optional(string("~"))
+    |> string("}}")
+    |> reduce({Enum, :join, []})
 
   else_word = repeat(utf8_char(js_space)) |> string("else")
 

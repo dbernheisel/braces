@@ -211,12 +211,12 @@ defmodule Handlebars.ASTSpecTest do
     assert block.inverse.loc == %{start: %{line: 4, column: 15}, end: %{line: 6, column: 5}}
   end
 
-  test "three closing braces after a mustache or block tag are an unescaped close, as in Handlebars.js's lexer" do
-    for source <- ["{{foo}}}", "{{#if a}}}{{/if}}", "{{#if a}}{{/if}}}"] do
+  test "closing braces after a tag are read as handlebars-parser's lexer reads them" do
+    for source <- ["{{foo}}}", "{{#if a}}}{{/if}}", "{{#if a}}{{/if}}}", "{{{foo}}}}"] do
       assert {:error, %Handlebars.ParseError{}} = Handlebars.parse(source)
     end
 
-    assert [_, %{value: "}"}] = parse!("{{{foo}}}}").body
+    assert [_, _, %{value: "}"}] = parse!("{{{foo}}}{{!}}}").body
     assert [_, %{value: "}"}] = parse!("{{! c }}}").body
   end
 

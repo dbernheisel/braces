@@ -31,7 +31,7 @@ defmodule Handlebars.Liquid do
       {:ok, %{"first_name" => "Ada"}}
   """
 
-  alias Handlebars.Liquid.{Conversion, Converter, Error, Parser}
+  alias Handlebars.Liquid.{Conversion, Converter, Parser}
 
   @doc """
   Converts a Liquid template to a `Handlebars.Liquid.Conversion`.
@@ -55,7 +55,6 @@ defmodule Handlebars.Liquid do
       iex> {error.description, error.line, error.column}
       {"Unknown filter 'shout'", 2, 11}
   """
-  @spec convert(String.t(), keyword) :: {:ok, Conversion.t()} | {:error, Error.t()}
   def convert(liquid, opts \\ []) when is_binary(liquid) do
     with {:ok, nodes} <- Parser.parse(liquid, opts) do
       {handlebars, values_template} = Converter.convert(nodes, liquid)
@@ -66,7 +65,6 @@ defmodule Handlebars.Liquid do
   @doc """
   Like `convert/2`, raising `Handlebars.Liquid.Error` when the template can't be converted.
   """
-  @spec convert!(String.t(), keyword) :: Conversion.t()
   def convert!(liquid, opts \\ []) do
     case convert(liquid, opts) do
       {:ok, conversion} -> conversion
@@ -82,7 +80,6 @@ defmodule Handlebars.Liquid do
       iex> Handlebars.Liquid.variables("Vname=QWRh;Tif_vip;[for_item_in_items;(Vitem=YQ==;)(Vitem=Yg==;)]")
       {:ok, %{"name" => "Ada", "if_vip" => true, "for_item_in_items" => [%{"item" => "a"}, %{"item" => "b"}]}}
   """
-  @spec variables(String.t()) :: {:ok, map} | {:error, String.t()}
   def variables(rendered) when is_binary(rendered), do: decode(rendered, [{:frame, %{}}])
 
   if Code.ensure_loaded?(Solid) do
@@ -92,7 +89,6 @@ defmodule Handlebars.Liquid do
 
     Only defined when Solid is installed.
     """
-    @spec render_variables(Conversion.t(), map, keyword) :: {:ok, map} | {:error, term}
     def render_variables(%Conversion{values_template: values_template}, data, opts \\ []) do
       with {:ok, template} <- Solid.parse(values_template),
            {:ok, rendered, _errors} <- Solid.render(template, data, opts) do
@@ -134,6 +130,9 @@ defmodule Handlebars.Liquid do
 
   defp decode("]" <> rest, [{:list, name, frames} | stack]),
     do: decode(rest, put(stack, name, Enum.reverse(frames)))
+
+  defp decode("Liquid error" <> _ = rendered, _stack),
+    do: {:error, hd(Regex.run(~r/\ALiquid error \(line \d+\): [^\n\[\]();]*/, rendered))}
 
   defp decode("", [{:frame, variables}]), do: {:ok, variables}
   defp decode("", _stack), do: {:error, "Unexpected end of the rendered values"}

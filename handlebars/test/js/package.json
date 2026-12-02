@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@handlebars/parser": "2.2.4",
+    "handlebars": "4.7.10"
+  }
+}

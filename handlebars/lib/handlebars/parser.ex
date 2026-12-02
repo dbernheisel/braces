@@ -272,12 +272,18 @@ defmodule Handlebars.Parser do
     segments
   end
 
+  @max_safe_integer 9_007_199_254_740_991
+
   defp number(text) do
-    if String.contains?(text, ".") do
-      float = String.to_float(text)
-      if float == trunc(float), do: trunc(float), else: float
-    else
-      String.to_integer(text)
+    case Float.parse(text) do
+      {float, ""} when float == trunc(float) and abs(trunc(float)) <= @max_safe_integer ->
+        trunc(float)
+
+      {float, ""} ->
+        float
+
+      :error ->
+        if String.starts_with?(text, "-"), do: :negative_infinity, else: :infinity
     end
   end
 
@@ -452,7 +458,13 @@ defmodule Handlebars.Parser do
       |> Enum.take_while(fn {_line, start} -> start <= offset end)
       |> List.last()
 
-    %{line: line, column: String.length(binary_part(source, line_start, offset - line_start))}
+    %{line: line, column: utf16_length(binary_part(source, line_start, offset - line_start))}
+  end
+
+  defp utf16_length(text) do
+    for <<codepoint::utf8 <- text>>, reduce: 0 do
+      length -> length + if codepoint > 0xFFFF, do: 2, else: 1
+    end
   end
 
   defp line_starts(source) do

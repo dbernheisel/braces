@@ -31,7 +31,8 @@ defmodule Handlebars.MixProject do
   defp deps do
     [
       {:nimble_parsec, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:solid, "~> 1.3", optional: true}
+      {:solid, "~> 1.3", optional: true},
+      {:stream_data, "~> 1.1", only: :test}
     ]
   end
 

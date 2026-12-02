@@ -75,13 +75,14 @@ defmodule Handlebars.Printer do
   end
 
   defp node(%AST.PartialStatement{} = partial, padding) do
-    content = "PARTIAL:#{partial.name.original}" <> partial_arguments(partial)
+    content = "PARTIAL:" <> js_string(partial.name) <> partial_arguments(partial)
     {pad(padding, "{{> " <> content <> " }}"), padding}
   end
 
   defp node(%AST.PartialBlockStatement{} = partial, padding) do
     content =
-      "PARTIAL BLOCK:#{partial.name.original}" <>
+      "PARTIAL BLOCK:" <>
+        js_string(partial.name) <>
         partial_arguments(partial) <> " " <> pad(padding, "PROGRAM:")
 
     {printed, padding} = node(partial.program, padding + 1)
@@ -122,7 +123,7 @@ defmodule Handlebars.Printer do
   defp expr(%AST.PathExpression{} = path) do
     head =
       case path.head do
-        nil -> ""
+        nil -> "[undefined]"
         head when is_binary(head) -> head
         head -> "[" <> expr(head) <> "]"
       end
@@ -138,7 +139,7 @@ defmodule Handlebars.Printer do
   end
 
   defp expr(%AST.StringLiteral{value: value}), do: ~s("#{value}")
-  defp expr(%AST.NumberLiteral{value: value}), do: "n%#{value}"
+  defp expr(%AST.NumberLiteral{value: value}), do: "n%" <> js_number(value)
   defp expr(%AST.BooleanLiteral{value: value}), do: "b%#{value}"
   defp expr(%AST.UndefinedLiteral{}), do: "UNDEFINED"
   defp expr(%AST.NullLiteral{}), do: "NULL"
@@ -146,6 +147,51 @@ defmodule Handlebars.Printer do
   defp expr(%AST.Hash{} = hash), do: "HASH{" <> pairs(hash) <> "}"
 
   defp pairs(hash), do: Enum.map_join(hash.pairs, " ", &(&1.key <> "=" <> expr(&1.value)))
+
+  defp js_number(:infinity), do: "Infinity"
+  defp js_number(:negative_infinity), do: "-Infinity"
+  defp js_number(integer) when is_integer(integer), do: Integer.to_string(integer)
+  defp js_number(float) when float < 0, do: "-" <> js_number(-float)
+
+  defp js_number(float) do
+    [mantissa, exponent] =
+      case String.split(:erlang.float_to_binary(float, [:short]), "e") do
+        [mantissa, exponent] -> [mantissa, String.to_integer(exponent)]
+        [decimal] -> [decimal, 0]
+      end
+
+    [whole, fraction] = String.split(mantissa, ".")
+    digits = String.trim_leading(whole <> fraction, "0")
+    leading_zeros = byte_size(whole <> fraction) - byte_size(digits)
+    digits = String.trim_trailing(digits, "0")
+    point = byte_size(whole) - leading_zeros + exponent
+    js_decimal(digits, byte_size(digits), point)
+  end
+
+  defp js_decimal(digits, count, point) when count <= point and point <= 21,
+    do: digits <> String.duplicate("0", point - count)
+
+  defp js_decimal(digits, _count, point) when 0 < point and point <= 21,
+    do:
+      binary_part(digits, 0, point) <>
+        "." <> binary_part(digits, point, byte_size(digits) - point)
+
+  defp js_decimal(digits, _count, point) when -6 < point and point <= 0,
+    do: "0." <> String.duplicate("0", -point) <> digits
+
+  defp js_decimal(<<first::binary-size(1), rest::binary>>, _count, point) do
+    exponent = point - 1
+    sign = if exponent < 0, do: "-", else: "+"
+    fraction = if rest == "", do: "", else: "." <> rest
+    first <> fraction <> "e" <> sign <> Integer.to_string(abs(exponent))
+  end
+
+  defp js_string(%{original: original})
+       when is_number(original) or original in [:infinity, :negative_infinity],
+       do: js_number(original)
+
+  defp js_string(%{original: original}) when original != nil, do: to_string(original)
+  defp js_string(_name), do: "undefined"
 
   defp pad(padding, string), do: String.duplicate("  ", max(padding, 0)) <> string <> "\n"
 end

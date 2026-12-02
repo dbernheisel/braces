@@ -1,8 +1,10 @@
 defmodule Handlebars.Liquid.Converter do
   @moduledoc false
 
+  alias Handlebars.Liquid.Parser
+
   @capture "__hbs_value"
-  @reserved ~w(this true false null undefined else)
+  @reserved ~w(this true false null undefined else if unless each with lookup log)
   @operators [
     {"==", " eq "},
     {"!=", " ne "},
@@ -15,9 +17,36 @@ defmodule Handlebars.Liquid.Converter do
 
   def convert(nodes, source) do
     state = %{source: source, keys: %{}, used: MapSet.new()}
-    {items, values, state} = nodes(nodes, state)
+
+    {items, values, state} =
+      if Parser.breaks?(nodes) do
+        once = ["{% for __hbs_once in (1..1) %}", source, "{% endfor %}"]
+        {[{:out, "template"}], capture(0, once, "template"), state}
+      else
+        nodes(nodes, state)
+      end
+
     {items, constants, _state} = escape(items, false, state)
-    {IO.iodata_to_binary(render(items)), IO.iodata_to_binary([constants, values])}
+    {IO.iodata_to_binary(render(items)), lay_out([constants, values], source)}
+  end
+
+  defp lay_out(values, source) do
+    newlines = for {offset, 1} <- :binary.matches(source, "\n"), do: offset
+
+    {laid_out, _line} =
+      values
+      |> List.flatten()
+      |> Enum.map_reduce(0, fn
+        {:at, offset}, line ->
+          target = Enum.count(newlines, &(&1 < offset))
+          padding = max(target - line, 0)
+          {String.duplicate("\n", padding), line + padding}
+
+        text, line ->
+          {text, line + length(:binary.matches(text, "\n"))}
+      end)
+
+    IO.iodata_to_binary(laid_out)
   end
 
   defp nodes(nodes, state) do
@@ -48,17 +77,17 @@ defmodule Handlebars.Liquid.Converter do
             default(expression, fallback, state)
 
           _filter ->
-            output(source, state)
+            output(expression, source, state)
         end
 
       _expression ->
-        output(source, state)
+        output(expression, source, state)
     end
   end
 
   defp node(%{type: type, name: name} = node, state)
        when type == :capture or (type == :tag and name == "assign"),
-       do: {[], [slice(state, node)], clear(state)}
+       do: {[], [{:at, node.start}, slice(state, node)], clear(state)}
 
   defp node(%{type: :for, breaks: false} = node, state) do
     {list, state} = unique(state, slug(markup(slice(state, node.tag))))
@@ -69,9 +98,9 @@ defmodule Handlebars.Liquid.Converter do
     {else_items, else_values, state} = otherwise(node.else, state)
 
     values = [
-      ["[", list, ";", slice(state, node.tag), "(", constants, values, ")"],
+      ["[", list, ";", tag(state, node.tag), "(", constants, values, ")"],
       else_values,
-      [slice(state, node.end_tag), "]"]
+      [tag(state, node.end_tag), "]"]
     ]
 
     {[{:each, list, items, else_items}], values, clear(state)}
@@ -82,7 +111,7 @@ defmodule Handlebars.Liquid.Converter do
       Enum.map_reduce(node.branches, state, fn branch, state ->
         {flag, state} = unique(state, slug(markup(slice(state, branch.tag))))
         {items, values, state} = body(branch.body, state)
-        {{flag, items, [slice(state, branch.tag), "T", flag, ";", values]}, state}
+        {{flag, items, [tag(state, branch.tag), "T", flag, ";", values]}, state}
       end)
 
     {else_items, else_values, state} = otherwise(node.else, state)
@@ -92,7 +121,7 @@ defmodule Handlebars.Liquid.Converter do
         [{:if, flag, items, else_items}]
       end)
 
-    values = [Enum.map(branches, &elem(&1, 2)), else_values, slice(state, node.end_tag)]
+    values = [Enum.map(branches, &elem(&1, 2)), else_values, tag(state, node.end_tag)]
     {items, values, state}
   end
 
@@ -100,27 +129,39 @@ defmodule Handlebars.Liquid.Converter do
     subject = markup(slice(state, node.tag))
 
     {clauses, state} =
-      Enum.map_reduce(node.clauses, state, fn clause, state ->
-        {flag, state} = unique(state, slug(subject <> " " <> markup(slice(state, clause.tag))))
+      node.clauses
+      |> Enum.flat_map(&when_values(state, &1))
+      |> Enum.map_reduce(state, fn {markup, tag, clause}, state ->
+        {flag, state} = unique(state, slug(subject <> " " <> markup))
         {items, values, state} = body(clause.body, state)
-        {{{:if, flag, items, nil}, [slice(state, clause.tag), "T", flag, ";", values]}, state}
+        {{{:if, flag, items, nil}, [tag, "T", flag, ";", values]}, state}
       end)
 
-    values = [slice(state, node.tag), Enum.map(clauses, &elem(&1, 1)), slice(state, node.end_tag)]
+    values = [tag(state, node.tag), Enum.map(clauses, &elem(&1, 1)), tag(state, node.end_tag)]
     {Enum.map(clauses, &elem(&1, 0)), values, state}
   end
 
   defp node(node, state) do
     source = slice(state, node)
     {name, state} = unique(state, slug(markup(source)))
-    {[{:out, name}], capture(source, name), clear(state)}
+    {[{:out, name}], capture(node.start, source, name), clear(state)}
   end
+
+  defp when_values(state, %{tag: %{name: "when", values: [_, _ | _] = values}} = clause) do
+    for {start, finish} <- values do
+      value = slice(state, start, finish)
+      {"when " <> value, [{:at, start}, "{% when ", value, " %}"], clause}
+    end
+  end
+
+  defp when_values(state, clause),
+    do: [{markup(slice(state, clause.tag)), tag(state, clause.tag), clause}]
 
   defp otherwise(nil, state), do: {nil, [], state}
 
   defp otherwise(%{tag: tag, body: body}, state) do
     {items, values, state} = body(body, state)
-    {items, [slice(state, tag), values], state}
+    {items, [tag(state, tag), values], state}
   end
 
   defp body(nodes, state) do
@@ -129,9 +170,9 @@ defmodule Handlebars.Liquid.Converter do
     {items, [constants, values], state}
   end
 
-  defp output(source, state) do
+  defp output(expression, source, state) do
     {name, state} = keyed(state, {:output, source}, slug(source))
-    {[{:out, name}], capture(["{{ ", source, " }}"], name), state}
+    {[{:out, name}], capture(expression.start, ["{{ ", source, " }}"], name), state}
   end
 
   defp default(expression, fallback, state) do
@@ -143,7 +184,7 @@ defmodule Handlebars.Liquid.Converter do
 
     prefix = slice(state, expression.start, finish)
     {name, state} = keyed(state, {:default, prefix}, slug(prefix))
-    values = capture(["{{ ", prefix, ~s( | default: "" }})], name)
+    values = capture(expression.start, ["{{ ", prefix, ~s( | default: "" }})], name)
 
     case fallback do
       "" ->
@@ -157,8 +198,9 @@ defmodule Handlebars.Liquid.Converter do
 
   defp argument_finish({_type, _values, {_start, finish}}), do: finish
 
-  defp capture(liquid, name) do
+  defp capture(offset, liquid, name) do
     [
+      {:at, offset},
       "{% capture ",
       @capture,
       " %}",
@@ -180,12 +222,12 @@ defmodule Handlebars.Liquid.Converter do
       |> Enum.with_index()
       |> Enum.flat_map_reduce({[], state}, fn
         {{:text, text}, index}, {values, state} ->
-          after_close =
-            if index == 0, do: nested, else: match?({_, _, _, _}, Enum.at(items, index - 1))
+          after_mustache =
+            if index == 0, do: nested, else: not match?({:text, _}, Enum.at(items, index - 1))
 
           followed = index < last or nested
           {pieces, constants, state} = escape_text(text, followed, state)
-          guard = if after_close and String.starts_with?(text, "}"), do: [:guard], else: []
+          guard = if after_mustache and String.starts_with?(text, "}"), do: [:guard], else: []
           {guard ++ pieces, {[values, constants], state}}
 
         {item, _index}, acc ->
@@ -317,6 +359,8 @@ defmodule Handlebars.Liquid.Converter do
       nil -> source
     end
   end
+
+  defp tag(state, tag), do: [{:at, tag.start}, slice(state, tag)]
 
   defp slice(state, %{start: start, finish: finish}), do: slice(state, start, finish)
   defp slice(state, start, finish), do: binary_part(state.source, start, finish - start)

@@ -1,0 +1,103 @@
+defmodule Handlebars.HandlebarsJSCorpusTest do
+  @moduledoc """
+  Every template in handlebars.js's spec files and its Mustache spec, parsed by
+  @handlebars/parser 2.2.4 and rendered by Handlebars.js 4.7.10, from
+  test/fixtures/handlebars_js_corpus.json. See test/js/extract_handlebars_corpus.js to rebuild it.
+  """
+  use ExUnit.Case, async: true
+
+  alias Handlebars.{Printer, TestRenderer}
+
+  @corpus "test/fixtures/handlebars_js_corpus.json"
+  @external_resource @corpus
+  %{"parses" => parses, "renders" => renders} = @corpus |> File.read!() |> JSON.decode!()
+
+  setup_all do
+    %{"parses" => parses, "renders" => renders} = @corpus |> File.read!() |> JSON.decode!()
+    %{parses: List.to_tuple(parses), renders: List.to_tuple(renders)}
+  end
+
+  for {%{"template" => template}, index} <- Enum.with_index(parses) do
+    @index index
+
+    test "parse #{index}: #{inspect(String.slice(template, 0, 60))}", %{parses: parses} do
+      assert_parse(elem(parses, @index))
+    end
+  end
+
+  test "the corpus has the templates it was built from", %{parses: parses} do
+    assert tuple_size(parses) > 700
+  end
+
+  describe "renders in Mailtrap's subset" do
+    subset =
+      for {%{"template" => template} = render, index} <- Enum.with_index(renders),
+          Map.has_key?(render, "output") and TestRenderer.supports?(template),
+          do: {template, index}
+
+    for {template, index} <- subset do
+      @index index
+
+      test "render #{index}: #{inspect(String.slice(template, 0, 60))}", %{renders: renders} do
+        %{"template" => template, "input" => input, "output" => output} = elem(renders, @index)
+        assert TestRenderer.render(template, input) == output
+      end
+    end
+
+    test "there are enough of them to mean something" do
+      assert unquote(length(subset)) > 40
+    end
+  end
+
+  defp assert_parse(%{
+         "template" => template,
+         "parse" => parse,
+         "parse_without_processing" => raw
+       }) do
+    case parse do
+      %{"error" => message} ->
+        assert {:error, %Handlebars.ParseError{} = error} = Handlebars.parse(template)
+        unless String.starts_with?(message, "Parse error"), do: assert(error.message == message)
+
+      %{"ast" => ast, "print" => print} ->
+        assert {:ok, program} = Handlebars.parse(template)
+        assert normalize(program) == normalize(ast)
+        assert Printer.print(program) == print
+    end
+
+    case raw do
+      %{"error" => _message} ->
+        assert {:error, _error} = Handlebars.parse_without_processing(template)
+
+      %{"print" => print} ->
+        assert {:ok, program} = Handlebars.parse_without_processing(template)
+        assert Printer.print(program) == print
+    end
+  end
+
+  defp normalize(%{__struct__: module} = node) do
+    type = module |> Module.split() |> List.last()
+
+    node
+    |> Map.from_struct()
+    |> Map.put(:type, type)
+    |> normalize()
+  end
+
+  defp normalize(map) when is_map(map) do
+    for {key, value} <- map,
+        value = normalize(value),
+        value not in [nil, false, %{}],
+        into: %{},
+        do: {camelize(key), value}
+  end
+
+  defp normalize(list) when is_list(list), do: Enum.map(list, &normalize/1)
+  defp normalize(infinity) when infinity in [:infinity, :negative_infinity], do: nil
+  defp normalize(value), do: value
+
+  defp camelize(key) do
+    [first | rest] = key |> to_string() |> String.split("_")
+    Enum.join([first | Enum.map(rest, &String.capitalize/1)])
+  end
+end

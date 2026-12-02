@@ -1,5 +1,5 @@
 # Generated from lib/handlebars/liquid/combinators.ex.exs, do not edit.
-# Generated at 2026-12-02 22:19:48Z.
+# Generated at 2026-12-02 22:49:55Z.
 
 defmodule Handlebars.Liquid.Combinators do
   @moduledoc false
@@ -11336,303 +11336,50 @@ defmodule Handlebars.Liquid.Combinators do
     comment__25(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__25(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__27(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
-          _ -> line
-        end
-      ),
-      comb__offset + 1
-    )
-  end
-
   defp comment__25(rest, acc, stack, context, line, offset) do
-    comment__26(rest, acc, stack, context, line, offset)
+    comment__27(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
   end
 
   defp comment__27(rest, acc, stack, context, line, offset) do
-    comment__25(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__26(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__28(rest, [] ++ acc, stack, context, line, offset)
+    comment__28(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
   end
 
   defp comment__28(rest, acc, stack, context, line, offset) do
-    comment__29(rest, [], [acc | stack], context, line, offset)
+    comment__30(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__29(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__30(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  defp comment__30(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__31(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__29(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__30(rest, [] ++ acc, stack, context, comb__line, comb__offset)
+  defp comment__30(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__31(rest, acc, stack, context, comb__line, comb__offset)
   end
 
-  defp comment__30(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__31(rest, ["%}"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  defp comment__31(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__32(rest, acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp comment__30(rest, _acc, _stack, context, line, offset) do
-    {:error, "expected string \"%}\"", rest, context, line, offset}
-  end
-
-  defp comment__31(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__32(rest, [Enum.join(:lists.reverse(user_acc))] ++ acc, stack, context, line, offset)
-  end
-
-  defp comment__32(rest, acc, stack, context, line, offset) do
-    comment__33(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__33(rest, acc, stack, context, line, offset) do
-    comment__35(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp comment__35(rest, acc, stack, context, line, offset) do
-    comment__155(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
-  end
-
-  defp comment__37(rest, acc, stack, context, line, offset) do
-    comment__38(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__38(rest, acc, stack, context, line, offset) do
-    comment__131(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
-  end
-
-  defp comment__40(rest, acc, stack, context, line, offset) do
-    comment__41(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp comment__41(rest, acc, stack, context, line, offset) do
-    comment__43(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__43(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__44(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__43(rest, _acc, stack, context, line, offset) do
+  defp comment__31(rest, _acc, stack, context, line, offset) do
     [acc | stack] = stack
-    comment__42(rest, acc, stack, context, line, offset)
+    comment__29(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__44(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__45(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__44(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__45(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__45(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__32(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__46(rest, acc, stack, context, line, offset)
+    comment__33(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__46(rest, acc, stack, context, line, offset) do
-    comment__47(rest, [], [acc | stack], context, line, offset)
+  defp comment__33(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__26(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__47(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__49(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
-          _ -> line
-        end
-      ),
-      comb__offset + 1
-    )
-  end
-
-  defp comment__47(rest, acc, stack, context, line, offset) do
-    comment__48(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__49(rest, acc, stack, context, line, offset) do
-    comment__47(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__48(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__50(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__50(rest, acc, stack, context, line, offset) do
-    comment__51(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__51(<<"endcomment", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__52(rest, acc, stack, context, comb__line, comb__offset + 10)
-  end
-
-  defp comment__51(rest, _acc, stack, context, line, offset) do
-    [acc | stack] = stack
-    comment__42(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__52(rest, acc, stack, context, line, offset) do
-    comment__53(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp comment__53(rest, acc, stack, context, line, offset) do
-    comment__60(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
-  end
-
-  defp comment__56(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 45 do
-    comment__57(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__56(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__54(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__57(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__54(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__57(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__54(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__57(rest, acc, stack, context, line, offset) do
-    comment__58(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__58(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__55(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__59(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__56(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__60(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
-              x0 === 95 do
-    comment__61(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__60(rest, acc, stack, context, line, offset) do
-    comment__59(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__61(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__55(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__55(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
-    [acc | stack] = stack
-    comment__42(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__54(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__62(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__62(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__63(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__63(rest, acc, stack, context, line, offset) do
-    comment__64(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__64(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__66(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
-          _ -> line
-        end
-      ),
-      comb__offset + 1
-    )
-  end
-
-  defp comment__64(rest, acc, stack, context, line, offset) do
-    comment__65(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__66(rest, acc, stack, context, line, offset) do
-    comment__64(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__65(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__67(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__67(rest, acc, stack, context, line, offset) do
-    comment__68(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__68(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__69(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__68(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__69(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__69(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__70(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__69(rest, _acc, stack, context, line, offset) do
-    [acc | stack] = stack
-    comment__42(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__70(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__71(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__71(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
-    [_, _, _, _, acc | stack] = stack
+  defp comment__29(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
     comment__34(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__42(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__72(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__72(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__73(
+  defp comment__34(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__35(
       rest,
       acc,
       stack,
@@ -11649,52 +11396,121 @@ defmodule Handlebars.Liquid.Combinators do
     )
   end
 
-  defp comment__72(rest, _acc, stack, context, line, offset) do
-    [_, _, _, _, acc | stack] = stack
-    comment__34(rest, acc, stack, context, line, offset)
+  defp comment__34(rest, acc, stack, context, line, offset) do
+    comment__26(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__73(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__39(rest, acc ++ previous_acc, stack, context, line, offset)
+  defp comment__26(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__36(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__74(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__40(rest, [], stack, context, line, offset)
+  defp comment__35(
+         inner_rest,
+         inner_acc,
+         [{rest, acc, context, line, offset} | stack],
+         inner_context,
+         inner_line,
+         inner_offset
+       ) do
+    _ = {rest, acc, context, line, offset}
+
+    comment__27(
+      inner_rest,
+      [],
+      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
+      inner_context,
+      inner_line,
+      inner_offset
+    )
   end
 
-  defp comment__75(rest, acc, stack, context, line, offset) do
-    comment__76(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__76(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__77(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__76(rest, _acc, stack, context, line, offset) do
-    [acc | stack] = stack
-    comment__74(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__77(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__78(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__77(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__78(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__78(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__36(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__79(rest, acc, stack, context, line, offset)
+    comment__37(rest, [] ++ acc, stack, context, line, offset)
   end
 
-  defp comment__79(rest, acc, stack, context, line, offset) do
-    comment__80(rest, [], [acc | stack], context, line, offset)
+  defp comment__37(rest, acc, stack, context, line, offset) do
+    comment__38(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__80(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+  defp comment__38(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__39(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__38(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__39(rest, [] ++ acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__39(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__40(rest, ["%}"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__39(rest, _acc, _stack, context, line, offset) do
+    {:error, "expected string \"%}\"", rest, context, line, offset}
+  end
+
+  defp comment__40(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__41(rest, [Enum.join(:lists.reverse(user_acc))] ++ acc, stack, context, line, offset)
+  end
+
+  defp comment__41(rest, acc, stack, context, line, offset) do
+    comment__42(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__42(rest, acc, stack, context, line, offset) do
+    comment__44(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__44(rest, acc, stack, context, line, offset) do
+    comment__173(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  end
+
+  defp comment__46(rest, acc, stack, context, line, offset) do
+    comment__47(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__47(rest, acc, stack, context, line, offset) do
+    comment__149(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  end
+
+  defp comment__49(rest, acc, stack, context, line, offset) do
+    comment__50(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__50(rest, acc, stack, context, line, offset) do
+    comment__52(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__52(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__53(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__52(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    comment__51(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__53(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__54(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__53(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__54(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__54(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__55(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__55(rest, acc, stack, context, line, offset) do
+    comment__56(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__56(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
        when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__82(
+    comment__58(
       rest,
       acc,
       stack,
@@ -11711,113 +11527,323 @@ defmodule Handlebars.Liquid.Combinators do
     )
   end
 
-  defp comment__80(rest, acc, stack, context, line, offset) do
+  defp comment__56(rest, acc, stack, context, line, offset) do
+    comment__57(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__58(rest, acc, stack, context, line, offset) do
+    comment__56(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__57(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__59(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__59(rest, acc, stack, context, line, offset) do
+    comment__60(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__60(<<"endcomment", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__61(rest, acc, stack, context, comb__line, comb__offset + 10)
+  end
+
+  defp comment__60(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    comment__51(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__61(rest, acc, stack, context, line, offset) do
+    comment__62(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__62(rest, acc, stack, context, line, offset) do
+    comment__69(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  end
+
+  defp comment__65(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 do
+    comment__66(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__65(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__63(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__66(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__63(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__66(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__63(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__66(rest, acc, stack, context, line, offset) do
+    comment__67(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__67(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__64(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__68(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__65(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__69(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    comment__70(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__69(rest, acc, stack, context, line, offset) do
+    comment__68(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__70(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__64(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__64(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
+    [acc | stack] = stack
+    comment__51(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__63(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__71(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__71(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__72(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__72(rest, acc, stack, context, line, offset) do
+    comment__73(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__73(rest, acc, stack, context, line, offset) do
+    comment__75(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__75(rest, acc, stack, context, line, offset) do
+    comment__76(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__76(rest, acc, stack, context, line, offset) do
+    comment__78(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__78(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__79(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__78(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__79(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__79(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__80(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__79(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    comment__77(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__80(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
     comment__81(rest, acc, stack, context, line, offset)
   end
 
+  defp comment__81(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__74(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__77(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__82(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__82(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__83(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + byte_size(<<x0::utf8>>)}
+          _ -> line
+        end
+      ),
+      comb__offset + byte_size(<<x0::utf8>>)
+    )
+  end
+
   defp comment__82(rest, acc, stack, context, line, offset) do
-    comment__80(rest, acc, stack, context, line, offset)
+    comment__74(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__81(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__74(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__84(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__83(
+         inner_rest,
+         inner_acc,
+         [{rest, acc, context, line, offset} | stack],
+         inner_context,
+         inner_line,
+         inner_offset
+       ) do
+    _ = {rest, acc, context, line, offset}
+
+    comment__75(
+      inner_rest,
+      [],
+      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
+      inner_context,
+      inner_line,
+      inner_offset
+    )
+  end
+
+  defp comment__84(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__83(rest, acc, stack, context, line, offset)
+    comment__85(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__83(rest, acc, stack, context, line, offset) do
-    comment__84(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  defp comment__85(rest, acc, stack, context, line, offset) do
+    comment__86(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__84(rest, acc, stack, context, line, offset) do
-    comment__113(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  defp comment__86(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__87(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__87(<<"raw", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__88(rest, acc, stack, context, comb__line, comb__offset + 3)
+  defp comment__86(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__87(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__87(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__88(rest, acc, stack, context, comb__line, comb__offset + 2)
   end
 
   defp comment__87(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__85(rest, acc, stack, context, line, offset)
+    [acc | stack] = stack
+    comment__51(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__88(rest, acc, stack, context, line, offset) do
-    comment__89(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  defp comment__88(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__89(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__89(rest, acc, stack, context, line, offset) do
-    comment__96(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  defp comment__89(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
+    [_, _, _, _, acc | stack] = stack
+    comment__43(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__92(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 45 do
-    comment__93(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__92(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
+  defp comment__51(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
     comment__90(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__93(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__90(rest, acc, stack, context, line, offset)
+  defp comment__90(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__91(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + byte_size(<<x0::utf8>>)}
+          _ -> line
+        end
+      ),
+      comb__offset + byte_size(<<x0::utf8>>)
+    )
   end
 
-  defp comment__93(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__90(rest, acc, stack, context, line, offset)
+  defp comment__90(rest, _acc, stack, context, line, offset) do
+    [_, _, _, _, acc | stack] = stack
+    comment__43(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__91(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__48(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__92(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__49(rest, [], stack, context, line, offset)
   end
 
   defp comment__93(rest, acc, stack, context, line, offset) do
-    comment__94(rest, acc, stack, context, line, offset)
+    comment__94(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__94(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__91(rest, acc ++ previous_acc, stack, context, line, offset)
+  defp comment__94(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__95(rest, acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp comment__95(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__92(rest, [], stack, context, line, offset)
+  defp comment__94(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    comment__92(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__96(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
-              x0 === 95 do
-    comment__97(rest, acc, stack, context, comb__line, comb__offset + 1)
+  defp comment__95(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__96(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__96(rest, acc, stack, context, line, offset) do
-    comment__95(rest, acc, stack, context, line, offset)
+  defp comment__95(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__96(rest, acc, stack, context, comb__line, comb__offset)
   end
 
-  defp comment__97(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__91(rest, acc ++ previous_acc, stack, context, line, offset)
+  defp comment__96(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__97(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__91(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
-    [_, acc | stack] = stack
-    comment__85(rest, acc, stack, context, line, offset)
+  defp comment__97(rest, acc, stack, context, line, offset) do
+    comment__98(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__90(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__98(rest, acc, stack, context, line, offset)
+  defp comment__98(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
+    comment__100(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + 1}
+          _ -> line
+        end
+      ),
+      comb__offset + 1
+    )
   end
 
-  defp comment__98(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__86(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__99(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__87(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__100(<<"comment", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__101(rest, acc, stack, context, comb__line, comb__offset + 7)
+  defp comment__98(rest, acc, stack, context, line, offset) do
+    comment__99(rest, acc, stack, context, line, offset)
   end
 
   defp comment__100(rest, acc, stack, context, line, offset) do
-    comment__99(rest, acc, stack, context, line, offset)
+    comment__98(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__99(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__101(rest, acc, stack, context, line, offset)
   end
 
   defp comment__101(rest, acc, stack, context, line, offset) do
@@ -11825,12 +11851,11 @@ defmodule Handlebars.Liquid.Combinators do
   end
 
   defp comment__102(rest, acc, stack, context, line, offset) do
-    comment__109(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+    comment__131(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
   end
 
-  defp comment__105(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 45 do
-    comment__106(rest, acc, stack, context, comb__line, comb__offset + 1)
+  defp comment__105(<<"raw", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__106(rest, acc, stack, context, comb__line, comb__offset + 3)
   end
 
   defp comment__105(rest, _acc, stack, context, line, offset) do
@@ -11838,192 +11863,157 @@ defmodule Handlebars.Liquid.Combinators do
     comment__103(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__106(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__103(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__106(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__103(rest, acc, stack, context, line, offset)
-  end
-
   defp comment__106(rest, acc, stack, context, line, offset) do
-    comment__107(rest, acc, stack, context, line, offset)
+    comment__107(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
   end
 
-  defp comment__107(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__104(rest, acc ++ previous_acc, stack, context, line, offset)
+  defp comment__107(rest, acc, stack, context, line, offset) do
+    comment__114(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
   end
 
-  defp comment__108(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__105(rest, [], stack, context, line, offset)
+  defp comment__110(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 do
+    comment__111(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__109(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
-              x0 === 95 do
-    comment__110(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__109(rest, acc, stack, context, line, offset) do
+  defp comment__110(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
     comment__108(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__110(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__104(rest, acc ++ previous_acc, stack, context, line, offset)
+  defp comment__111(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__108(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__104(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__99(rest, acc, stack, context, line, offset)
+  defp comment__111(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__108(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__103(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__111(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__111(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__86(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__112(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__100(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__113(<<"endcomment", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__114(rest, acc, stack, context, comb__line, comb__offset + 10)
-  end
-
-  defp comment__113(rest, acc, stack, context, line, offset) do
+  defp comment__111(rest, acc, stack, context, line, offset) do
     comment__112(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__112(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__109(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__113(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__110(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__114(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    comment__115(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
   defp comment__114(rest, acc, stack, context, line, offset) do
-    comment__115(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+    comment__113(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__115(rest, acc, stack, context, line, offset) do
-    comment__122(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  defp comment__115(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__109(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp comment__118(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 45 do
-    comment__119(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__118(rest, _acc, stack, context, line, offset) do
+  defp comment__109(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
     [_, acc | stack] = stack
+    comment__103(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__108(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
     comment__116(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__119(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__116(rest, acc, stack, context, line, offset)
+  defp comment__116(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__104(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp comment__119(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__116(rest, acc, stack, context, line, offset)
+  defp comment__117(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__105(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__118(<<"comment", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__119(rest, acc, stack, context, comb__line, comb__offset + 7)
+  end
+
+  defp comment__118(rest, acc, stack, context, line, offset) do
+    comment__117(rest, acc, stack, context, line, offset)
   end
 
   defp comment__119(rest, acc, stack, context, line, offset) do
-    comment__120(rest, acc, stack, context, line, offset)
+    comment__120(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
   end
 
-  defp comment__120(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__117(rest, acc ++ previous_acc, stack, context, line, offset)
+  defp comment__120(rest, acc, stack, context, line, offset) do
+    comment__127(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
   end
 
-  defp comment__121(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__118(rest, [], stack, context, line, offset)
+  defp comment__123(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 do
+    comment__124(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__122(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
-              x0 === 95 do
-    comment__123(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__122(rest, acc, stack, context, line, offset) do
+  defp comment__123(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
     comment__121(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__123(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__117(rest, acc ++ previous_acc, stack, context, line, offset)
+  defp comment__124(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__121(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__117(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__112(rest, acc, stack, context, line, offset)
+  defp comment__124(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__121(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__116(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__124(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__124(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__86(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__86(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__74(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__85(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+  defp comment__124(rest, acc, stack, context, line, offset) do
     comment__125(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__125(<<"%}", _::binary>> = rest, acc, stack, context, line, offset) do
-    comment__126(rest, acc, stack, context, line, offset)
+  defp comment__125(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__122(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp comment__125(rest, acc, stack, context, line, offset) do
-    comment__127(rest, acc, stack, context, line, offset)
+  defp comment__126(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__123(rest, [], stack, context, line, offset)
   end
 
-  defp comment__127(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__128(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + byte_size(<<x0::utf8>>)}
-          _ -> line
-        end
-      ),
-      comb__offset + byte_size(<<x0::utf8>>)
-    )
+  defp comment__127(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    comment__128(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
   defp comment__127(rest, acc, stack, context, line, offset) do
     comment__126(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__128(rest, acc, stack, context, line, offset) do
-    comment__125(rest, acc, stack, context, line, offset)
+  defp comment__128(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__122(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp comment__126(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__129(rest, acc, stack, context, comb__line, comb__offset + 2)
+  defp comment__122(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__117(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__126(rest, acc, stack, context, line, offset) do
-    comment__74(rest, acc, stack, context, line, offset)
+  defp comment__121(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__129(rest, acc, stack, context, line, offset)
   end
 
   defp comment__129(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__39(rest, acc ++ previous_acc, stack, context, line, offset)
+    comment__104(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
   defp comment__130(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__75(rest, [], stack, context, line, offset)
+    comment__118(rest, [], stack, context, line, offset)
   end
 
-  defp comment__131(<<"{{", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__132(rest, acc, stack, context, comb__line, comb__offset + 2)
+  defp comment__131(<<"endcomment", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__132(rest, acc, stack, context, comb__line, comb__offset + 10)
   end
 
   defp comment__131(rest, acc, stack, context, line, offset) do
@@ -12031,23 +12021,89 @@ defmodule Handlebars.Liquid.Combinators do
   end
 
   defp comment__132(rest, acc, stack, context, line, offset) do
-    comment__134(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+    comment__133(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
   end
 
-  defp comment__134(<<"}", _::binary>> = rest, acc, stack, context, line, offset) do
-    comment__133(rest, acc, stack, context, line, offset)
+  defp comment__133(rest, acc, stack, context, line, offset) do
+    comment__140(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
   end
 
-  defp comment__134(<<"{%", _::binary>> = rest, acc, stack, context, line, offset) do
-    comment__133(rest, acc, stack, context, line, offset)
+  defp comment__136(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 do
+    comment__137(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__134(rest, acc, stack, context, line, offset) do
-    comment__135(rest, acc, stack, context, line, offset)
+  defp comment__136(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__134(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__135(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__136(
+  defp comment__137(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__134(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__137(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__134(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__137(rest, acc, stack, context, line, offset) do
+    comment__138(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__138(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__135(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__139(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__136(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__140(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    comment__141(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__140(rest, acc, stack, context, line, offset) do
+    comment__139(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__141(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__135(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__135(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__130(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__134(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__142(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__142(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__104(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__104(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__92(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__103(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__143(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__143(<<"%}", _::binary>> = rest, acc, stack, context, line, offset) do
+    comment__144(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__143(rest, acc, stack, context, line, offset) do
+    comment__145(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__145(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__146(
       rest,
       acc,
       stack,
@@ -12064,15 +12120,81 @@ defmodule Handlebars.Liquid.Combinators do
     )
   end
 
-  defp comment__135(rest, acc, stack, context, line, offset) do
-    comment__133(rest, acc, stack, context, line, offset)
+  defp comment__145(rest, acc, stack, context, line, offset) do
+    comment__144(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__133(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__137(rest, acc, stack, context, line, offset)
+  defp comment__146(rest, acc, stack, context, line, offset) do
+    comment__143(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__136(
+  defp comment__144(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__147(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__144(rest, acc, stack, context, line, offset) do
+    comment__92(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__147(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__48(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__148(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__93(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__149(<<"{{", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__150(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__149(rest, acc, stack, context, line, offset) do
+    comment__148(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__150(rest, acc, stack, context, line, offset) do
+    comment__152(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__152(<<"}", _::binary>> = rest, acc, stack, context, line, offset) do
+    comment__151(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__152(<<"{%", _::binary>> = rest, acc, stack, context, line, offset) do
+    comment__151(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__152(rest, acc, stack, context, line, offset) do
+    comment__153(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__153(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__154(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + byte_size(<<x0::utf8>>)}
+          _ -> line
+        end
+      ),
+      comb__offset + byte_size(<<x0::utf8>>)
+    )
+  end
+
+  defp comment__153(rest, acc, stack, context, line, offset) do
+    comment__151(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__151(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__155(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__154(
          inner_rest,
          inner_acc,
          [{rest, acc, context, line, offset} | stack],
@@ -12082,7 +12204,7 @@ defmodule Handlebars.Liquid.Combinators do
        ) do
     _ = {rest, acc, context, line, offset}
 
-    comment__134(
+    comment__152(
       inner_rest,
       [],
       [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
@@ -12092,597 +12214,29 @@ defmodule Handlebars.Liquid.Combinators do
     )
   end
 
-  defp comment__137(rest, acc, stack, context, line, offset) do
-    comment__146(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
-  end
-
-  defp comment__139(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__140(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__139(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__130(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__140(<<"%}", _::binary>> = rest, acc, stack, context, line, offset) do
-    comment__141(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__140(rest, acc, stack, context, line, offset) do
-    comment__142(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__142(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__143(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + byte_size(<<x0::utf8>>)}
-          _ -> line
-        end
-      ),
-      comb__offset + byte_size(<<x0::utf8>>)
-    )
-  end
-
-  defp comment__142(rest, acc, stack, context, line, offset) do
-    comment__141(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__143(rest, acc, stack, context, line, offset) do
-    comment__140(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__141(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__144(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__141(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__130(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__144(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__138(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__145(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__139(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__146(<<"}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__147(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__146(rest, acc, stack, context, line, offset) do
-    comment__145(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__147(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__138(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__138(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__39(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__39(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__148(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__148(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__36(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__149(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__37(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__150(rest, acc, stack, context, line, offset) do
-    comment__151(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__151(rest, acc, stack, context, line, offset) do
-    case comment__0(rest, acc, [], context, line, offset) do
-      {:ok, acc, rest, context, line, offset} ->
-        comment__152(rest, acc, stack, context, line, offset)
-
-      {:error, _, _, _, _, _} = _error ->
-        [acc | stack] = stack
-        comment__149(rest, acc, stack, context, line, offset)
-    end
-  end
-
-  defp comment__152(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__153(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__153(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__36(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__154(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__150(rest, [], stack, context, line, offset)
-  end
-
   defp comment__155(rest, acc, stack, context, line, offset) do
-    comment__156(rest, [], [acc | stack], context, line, offset)
+    comment__164(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
   end
 
-  defp comment__156(rest, acc, stack, context, line, offset) do
-    comment__157(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__157(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__158(rest, acc, stack, context, comb__line, comb__offset)
+  defp comment__157(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__158(rest, acc, stack, context, comb__line, comb__offset + 2)
   end
 
   defp comment__157(rest, _acc, stack, context, line, offset) do
     [_, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
+    comment__148(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__158(<<"%}", _::binary>> = rest, acc, stack, context, line, offset) do
+    comment__159(rest, acc, stack, context, line, offset)
   end
 
   defp comment__158(rest, acc, stack, context, line, offset) do
-    comment__159(rest, [], [acc | stack], context, line, offset)
+    comment__160(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__159(rest, acc, stack, context, line, offset) do
-    comment__160(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__160(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__161(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__160(rest, _acc, stack, context, line, offset) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__161(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__162(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__161(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__162(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__162(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__163(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__163(rest, acc, stack, context, line, offset) do
-    comment__164(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__164(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__166(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
-          _ -> line
-        end
-      ),
-      comb__offset + 1
-    )
-  end
-
-  defp comment__164(rest, acc, stack, context, line, offset) do
-    comment__165(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__166(rest, acc, stack, context, line, offset) do
-    comment__164(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__165(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__167(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__167(rest, acc, stack, context, line, offset) do
-    comment__168(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__168(<<"raw", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__169(rest, acc, stack, context, comb__line, comb__offset + 3)
-  end
-
-  defp comment__168(rest, _acc, stack, context, line, offset) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__169(rest, acc, stack, context, line, offset) do
-    comment__170(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp comment__170(rest, acc, stack, context, line, offset) do
-    comment__177(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
-  end
-
-  defp comment__173(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 45 do
-    comment__174(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__173(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__171(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__174(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__171(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__174(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__171(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__174(rest, acc, stack, context, line, offset) do
-    comment__175(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__175(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__172(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__176(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__173(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__177(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
-              x0 === 95 do
-    comment__178(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__177(rest, acc, stack, context, line, offset) do
-    comment__176(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__178(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__172(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__172(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__171(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__179(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__179(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__180(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__180(rest, acc, stack, context, line, offset) do
-    comment__181(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__181(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__183(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
-          _ -> line
-        end
-      ),
-      comb__offset + 1
-    )
-  end
-
-  defp comment__181(rest, acc, stack, context, line, offset) do
-    comment__182(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__183(rest, acc, stack, context, line, offset) do
-    comment__181(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__182(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__184(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__184(rest, acc, stack, context, line, offset) do
-    comment__185(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__185(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__186(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__185(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__186(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__186(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__187(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__186(rest, _acc, stack, context, line, offset) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__187(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__188(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__188(rest, acc, stack, context, line, offset) do
-    comment__189(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__189(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__190(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__189(rest, _acc, stack, context, line, offset) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__190(rest, acc, stack, context, line, offset) do
-    comment__191(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__191(rest, acc, stack, context, line, offset) do
-    comment__192(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__192(rest, acc, stack, context, line, offset) do
-    comment__194(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp comment__194(rest, acc, stack, context, line, offset) do
-    comment__195(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp comment__195(rest, acc, stack, context, line, offset) do
-    comment__197(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__197(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__198(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__197(rest, _acc, stack, context, line, offset) do
-    [acc | stack] = stack
-    comment__196(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__198(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__199(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__198(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__199(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__199(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__200(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__200(rest, acc, stack, context, line, offset) do
-    comment__201(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__201(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__203(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
-          _ -> line
-        end
-      ),
-      comb__offset + 1
-    )
-  end
-
-  defp comment__201(rest, acc, stack, context, line, offset) do
-    comment__202(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__203(rest, acc, stack, context, line, offset) do
-    comment__201(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__202(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__204(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__204(rest, acc, stack, context, line, offset) do
-    comment__205(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__205(<<"endraw", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__206(rest, acc, stack, context, comb__line, comb__offset + 6)
-  end
-
-  defp comment__205(rest, _acc, stack, context, line, offset) do
-    [acc | stack] = stack
-    comment__196(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__206(rest, acc, stack, context, line, offset) do
-    comment__207(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp comment__207(rest, acc, stack, context, line, offset) do
-    comment__214(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
-  end
-
-  defp comment__210(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 45 do
-    comment__211(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__210(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__208(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__211(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__208(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__211(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__208(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__211(rest, acc, stack, context, line, offset) do
-    comment__212(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__212(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__209(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__213(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__210(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__214(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
-              x0 === 95 do
-    comment__215(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__214(rest, acc, stack, context, line, offset) do
-    comment__213(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__215(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__209(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__209(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
-    [acc | stack] = stack
-    comment__196(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__208(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__216(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__216(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__217(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__217(rest, acc, stack, context, line, offset) do
-    comment__218(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__218(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__220(
-      rest,
-      acc,
-      stack,
-      context,
-      (
-        line = comb__line
-
-        case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
-          _ -> line
-        end
-      ),
-      comb__offset + 1
-    )
-  end
-
-  defp comment__218(rest, acc, stack, context, line, offset) do
-    comment__219(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__220(rest, acc, stack, context, line, offset) do
-    comment__218(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__219(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__221(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__221(rest, acc, stack, context, line, offset) do
-    comment__222(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__222(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__223(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__222(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__223(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__223(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__224(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__223(rest, _acc, stack, context, line, offset) do
-    [acc | stack] = stack
-    comment__196(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__224(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__225(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__225(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__193(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__196(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__226(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__226(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__227(
+  defp comment__160(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__161(
       rest,
       acc,
       stack,
@@ -12699,68 +12253,479 @@ defmodule Handlebars.Liquid.Combinators do
     )
   end
 
-  defp comment__226(rest, acc, stack, context, line, offset) do
-    comment__193(rest, acc, stack, context, line, offset)
+  defp comment__160(rest, acc, stack, context, line, offset) do
+    comment__159(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__193(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__228(rest, acc, stack, context, line, offset)
+  defp comment__161(rest, acc, stack, context, line, offset) do
+    comment__158(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__227(
-         inner_rest,
-         inner_acc,
-         [{rest, acc, context, line, offset} | stack],
-         inner_context,
-         inner_line,
-         inner_offset
-       ) do
-    _ = {rest, acc, context, line, offset}
+  defp comment__159(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__162(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
 
-    comment__194(
-      inner_rest,
-      [],
-      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
-      inner_context,
-      inner_line,
-      inner_offset
+  defp comment__159(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__148(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__162(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__156(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__163(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__157(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__164(<<"}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__165(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__164(rest, acc, stack, context, line, offset) do
+    comment__163(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__165(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__156(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__156(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__48(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__48(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__166(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__166(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__45(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__167(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__46(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__168(rest, acc, stack, context, line, offset) do
+    comment__169(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__169(rest, acc, stack, context, line, offset) do
+    case comment__0(rest, acc, [], context, line, offset) do
+      {:ok, acc, rest, context, line, offset} ->
+        comment__170(rest, acc, stack, context, line, offset)
+
+      {:error, _, _, _, _, _} = _error ->
+        [acc | stack] = stack
+        comment__167(rest, acc, stack, context, line, offset)
+    end
+  end
+
+  defp comment__170(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__171(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__171(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__45(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__172(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__168(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__173(rest, acc, stack, context, line, offset) do
+    comment__174(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__174(rest, acc, stack, context, line, offset) do
+    comment__175(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__175(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__176(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__175(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__176(rest, acc, stack, context, line, offset) do
+    comment__177(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__177(rest, acc, stack, context, line, offset) do
+    comment__178(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__178(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__179(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__178(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__179(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__180(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__179(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__180(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__180(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__181(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__181(rest, acc, stack, context, line, offset) do
+    comment__182(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__182(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
+    comment__184(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + 1}
+          _ -> line
+        end
+      ),
+      comb__offset + 1
     )
   end
 
-  defp comment__228(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__229(rest, acc, stack, context, line, offset)
+  defp comment__182(rest, acc, stack, context, line, offset) do
+    comment__183(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__229(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__184(rest, acc, stack, context, line, offset) do
+    comment__182(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__183(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
+    comment__185(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__185(rest, acc, stack, context, line, offset) do
+    comment__186(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__186(<<"raw", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__187(rest, acc, stack, context, comb__line, comb__offset + 3)
+  end
+
+  defp comment__186(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__187(rest, acc, stack, context, line, offset) do
+    comment__188(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__188(rest, acc, stack, context, line, offset) do
+    comment__195(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  end
+
+  defp comment__191(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 do
+    comment__192(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__191(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__189(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__192(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__189(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__192(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__189(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__192(rest, acc, stack, context, line, offset) do
+    comment__193(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__193(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__190(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__194(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__191(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__195(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    comment__196(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__195(rest, acc, stack, context, line, offset) do
+    comment__194(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__196(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__190(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__190(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__189(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__197(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__197(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__198(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__198(rest, acc, stack, context, line, offset) do
+    comment__199(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__199(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
+    comment__201(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + 1}
+          _ -> line
+        end
+      ),
+      comb__offset + 1
+    )
+  end
+
+  defp comment__199(rest, acc, stack, context, line, offset) do
+    comment__200(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__201(rest, acc, stack, context, line, offset) do
+    comment__199(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__200(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__202(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__202(rest, acc, stack, context, line, offset) do
+    comment__203(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__203(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__204(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__203(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__204(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__204(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__205(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__204(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__205(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__206(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__206(rest, acc, stack, context, line, offset) do
+    comment__207(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__207(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__208(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__207(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__208(rest, acc, stack, context, line, offset) do
+    comment__209(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__209(rest, acc, stack, context, line, offset) do
+    comment__210(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__210(rest, acc, stack, context, line, offset) do
+    comment__212(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__212(rest, acc, stack, context, line, offset) do
+    comment__213(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__213(rest, acc, stack, context, line, offset) do
+    comment__215(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__215(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__216(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__215(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    comment__214(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__216(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__217(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__216(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__217(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__217(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__218(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__218(rest, acc, stack, context, line, offset) do
+    comment__219(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__219(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
+    comment__221(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + 1}
+          _ -> line
+        end
+      ),
+      comb__offset + 1
+    )
+  end
+
+  defp comment__219(rest, acc, stack, context, line, offset) do
+    comment__220(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__221(rest, acc, stack, context, line, offset) do
+    comment__219(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__220(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__222(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__222(rest, acc, stack, context, line, offset) do
+    comment__223(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__223(<<"endraw", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__224(rest, acc, stack, context, comb__line, comb__offset + 6)
+  end
+
+  defp comment__223(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    comment__214(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__224(rest, acc, stack, context, line, offset) do
+    comment__225(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__225(rest, acc, stack, context, line, offset) do
+    comment__232(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  end
+
+  defp comment__228(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 do
+    comment__229(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__228(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__226(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__229(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__226(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__229(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__226(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__229(rest, acc, stack, context, line, offset) do
     comment__230(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__230(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
+  defp comment__230(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__227(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__231(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__228(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__232(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    comment__233(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__232(rest, acc, stack, context, line, offset) do
     comment__231(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__231(rest, acc, stack, context, line, offset) do
-    comment__232(rest, [], [acc | stack], context, line, offset)
+  defp comment__233(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__227(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp comment__232(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__233(rest, acc, stack, context, comb__line, comb__offset + 2)
+  defp comment__227(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
+    [acc | stack] = stack
+    comment__214(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__232(rest, _acc, stack, context, line, offset) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__233(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__234(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__233(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__234(rest, acc, stack, context, comb__line, comb__offset)
+  defp comment__226(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__234(rest, acc, stack, context, line, offset)
   end
 
   defp comment__234(rest, user_acc, [acc | stack], context, line, offset) do
@@ -12808,90 +12773,38 @@ defmodule Handlebars.Liquid.Combinators do
     comment__240(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__240(<<"endraw", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__241(rest, acc, stack, context, comb__line, comb__offset + 6)
+  defp comment__240(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__241(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__240(rest, _acc, stack, context, line, offset) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
+  defp comment__240(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__241(rest, acc, stack, context, comb__line, comb__offset)
   end
 
-  defp comment__241(rest, acc, stack, context, line, offset) do
-    comment__242(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  defp comment__241(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__242(rest, acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp comment__242(rest, acc, stack, context, line, offset) do
-    comment__249(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  defp comment__241(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    comment__214(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__245(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 45 do
-    comment__246(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__245(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
+  defp comment__242(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
     comment__243(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__246(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__243(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__246(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__243(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__246(rest, acc, stack, context, line, offset) do
-    comment__247(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__247(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__244(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__248(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__245(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__249(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
-              x0 === 95 do
-    comment__250(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__249(rest, acc, stack, context, line, offset) do
-    comment__248(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__250(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__244(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__244(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
   end
 
   defp comment__243(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__251(rest, acc, stack, context, line, offset)
+    comment__211(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__251(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__252(rest, acc, stack, context, line, offset)
+  defp comment__214(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__244(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__252(rest, acc, stack, context, line, offset) do
-    comment__253(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__253(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__255(
+  defp comment__244(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__245(
       rest,
       acc,
       stack,
@@ -12900,77 +12813,23 @@ defmodule Handlebars.Liquid.Combinators do
         line = comb__line
 
         case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
+          10 -> {elem(line, 0) + 1, comb__offset + byte_size(<<x0::utf8>>)}
           _ -> line
         end
       ),
-      comb__offset + 1
+      comb__offset + byte_size(<<x0::utf8>>)
     )
   end
 
-  defp comment__253(rest, acc, stack, context, line, offset) do
-    comment__254(rest, acc, stack, context, line, offset)
+  defp comment__244(rest, acc, stack, context, line, offset) do
+    comment__211(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__255(rest, acc, stack, context, line, offset) do
-    comment__253(rest, acc, stack, context, line, offset)
+  defp comment__211(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__246(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__254(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__256(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__256(rest, acc, stack, context, line, offset) do
-    comment__257(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__257(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__258(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__257(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__258(rest, acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__258(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__259(rest, acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__258(rest, _acc, stack, context, line, offset) do
-    [_, _, _, acc | stack] = stack
-    comment__154(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__259(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__260(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__260(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__261(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__261(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__262(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__262(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__263(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__263(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__36(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp comment__34(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__264(rest, acc, stack, context, line, offset)
-  end
-
-  defp comment__36(
+  defp comment__245(
          inner_rest,
          inner_acc,
          [{rest, acc, context, line, offset} | stack],
@@ -12980,7 +12839,7 @@ defmodule Handlebars.Liquid.Combinators do
        ) do
     _ = {rest, acc, context, line, offset}
 
-    comment__35(
+    comment__212(
       inner_rest,
       [],
       [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
@@ -12990,43 +12849,54 @@ defmodule Handlebars.Liquid.Combinators do
     )
   end
 
-  defp comment__264(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__246(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__265(rest, [] ++ acc, stack, context, line, offset)
+    comment__247(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__265(rest, acc, stack, context, line, offset) do
-    comment__266(rest, [], [acc | stack], context, line, offset)
-  end
-
-  defp comment__266(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__267(rest, ["{%"] ++ acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp comment__266(rest, _acc, _stack, context, line, offset) do
-    {:error, "expected string \"{%\"", rest, context, line, offset}
-  end
-
-  defp comment__267(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__268(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__267(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__268(rest, [] ++ acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp comment__268(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__247(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__269(rest, [Enum.join(:lists.reverse(user_acc))] ++ acc, stack, context, line, offset)
+    comment__248(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__269(rest, acc, stack, context, line, offset) do
-    comment__270(rest, [], [acc | stack], context, line, offset)
+  defp comment__248(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__249(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__270(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+  defp comment__249(rest, acc, stack, context, line, offset) do
+    comment__250(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__250(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__251(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__250(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__251(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__252(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__251(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__252(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__252(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__253(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__253(rest, acc, stack, context, line, offset) do
+    comment__254(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__254(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
        when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__272(
+    comment__256(
       rest,
       acc,
       stack,
@@ -13043,107 +12913,400 @@ defmodule Handlebars.Liquid.Combinators do
     )
   end
 
-  defp comment__270(rest, acc, stack, context, line, offset) do
-    comment__271(rest, acc, stack, context, line, offset)
+  defp comment__254(rest, acc, stack, context, line, offset) do
+    comment__255(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__272(rest, acc, stack, context, line, offset) do
+  defp comment__256(rest, acc, stack, context, line, offset) do
+    comment__254(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__255(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__257(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__257(rest, acc, stack, context, line, offset) do
+    comment__258(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__258(<<"endraw", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__259(rest, acc, stack, context, comb__line, comb__offset + 6)
+  end
+
+  defp comment__258(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__259(rest, acc, stack, context, line, offset) do
+    comment__260(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__260(rest, acc, stack, context, line, offset) do
+    comment__267(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  end
+
+  defp comment__263(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 do
+    comment__264(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__263(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__261(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__264(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__261(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__264(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__261(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__264(rest, acc, stack, context, line, offset) do
+    comment__265(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__265(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__262(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__266(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__263(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__267(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    comment__268(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__267(rest, acc, stack, context, line, offset) do
+    comment__266(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__268(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__262(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__262(_, _, [{rest, _acc, context, line, offset} | stack], _, _, _) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__261(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__269(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__269(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
     comment__270(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__271(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    comment__273(rest, [] ++ acc, stack, context, line, offset)
+  defp comment__270(rest, acc, stack, context, line, offset) do
+    comment__271(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__271(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
+    comment__273(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + 1}
+          _ -> line
+        end
+      ),
+      comb__offset + 1
+    )
+  end
+
+  defp comment__271(rest, acc, stack, context, line, offset) do
+    comment__272(rest, acc, stack, context, line, offset)
   end
 
   defp comment__273(rest, acc, stack, context, line, offset) do
-    comment__274(rest, [], [acc | stack], context, line, offset)
+    comment__271(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__274(<<"endcomment", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__275(rest, acc, stack, context, comb__line, comb__offset + 10)
+  defp comment__272(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__274(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__274(rest, _acc, _stack, context, line, offset) do
-    {:error, "expected string \"endcomment\"", rest, context, line, offset}
+  defp comment__274(rest, acc, stack, context, line, offset) do
+    comment__275(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__275(rest, acc, stack, context, line, offset) do
-    comment__276(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  defp comment__275(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__276(rest, acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__276(rest, acc, stack, context, line, offset) do
-    comment__283(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  defp comment__275(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__276(rest, acc, stack, context, comb__line, comb__offset)
   end
 
-  defp comment__279(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 45 do
-    comment__280(rest, acc, stack, context, comb__line, comb__offset + 1)
+  defp comment__276(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__277(rest, acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp comment__279(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__277(rest, acc, stack, context, line, offset)
+  defp comment__276(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    comment__172(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__280(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__277(rest, acc, stack, context, line, offset)
+  defp comment__277(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__278(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__280(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    comment__277(rest, acc, stack, context, line, offset)
+  defp comment__278(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__279(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__280(rest, acc, stack, context, line, offset) do
+  defp comment__279(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__280(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__280(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
     comment__281(rest, acc, stack, context, line, offset)
   end
 
   defp comment__281(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__278(rest, acc ++ previous_acc, stack, context, line, offset)
+    comment__45(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp comment__282(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    comment__279(rest, [], stack, context, line, offset)
-  end
-
-  defp comment__283(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
-              x0 === 95 do
-    comment__284(rest, acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp comment__283(rest, acc, stack, context, line, offset) do
+  defp comment__43(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
     comment__282(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__284(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    comment__278(rest, acc ++ previous_acc, stack, context, line, offset)
+  defp comment__45(
+         inner_rest,
+         inner_acc,
+         [{rest, acc, context, line, offset} | stack],
+         inner_context,
+         inner_line,
+         inner_offset
+       ) do
+    _ = {rest, acc, context, line, offset}
+
+    comment__44(
+      inner_rest,
+      [],
+      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
+      inner_context,
+      inner_line,
+      inner_offset
+    )
   end
 
-  defp comment__278(_, _, [{rest, _acc, context, line, offset} | _stack], _, _, _) do
+  defp comment__282(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__283(rest, [] ++ acc, stack, context, line, offset)
+  end
+
+  defp comment__283(rest, acc, stack, context, line, offset) do
+    comment__284(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__284(<<"{%", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__285(rest, ["{%"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__284(rest, _acc, _stack, context, line, offset) do
+    {:error, "expected string \"{%\"", rest, context, line, offset}
+  end
+
+  defp comment__285(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__286(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__285(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__286(rest, [] ++ acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__286(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__287(rest, [Enum.join(:lists.reverse(user_acc))] ++ acc, stack, context, line, offset)
+  end
+
+  defp comment__287(rest, acc, stack, context, line, offset) do
+    comment__288(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__288(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
+    comment__290(
+      rest,
+      acc,
+      stack,
+      context,
+      (
+        line = comb__line
+
+        case x0 do
+          10 -> {elem(line, 0) + 1, comb__offset + 1}
+          _ -> line
+        end
+      ),
+      comb__offset + 1
+    )
+  end
+
+  defp comment__288(rest, acc, stack, context, line, offset) do
+    comment__289(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__290(rest, acc, stack, context, line, offset) do
+    comment__288(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__289(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__291(rest, [] ++ acc, stack, context, line, offset)
+  end
+
+  defp comment__291(rest, acc, stack, context, line, offset) do
+    comment__292(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__292(<<"endcomment", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__293(rest, acc, stack, context, comb__line, comb__offset + 10)
+  end
+
+  defp comment__292(rest, _acc, _stack, context, line, offset) do
+    {:error, "expected string \"endcomment\"", rest, context, line, offset}
+  end
+
+  defp comment__293(rest, acc, stack, context, line, offset) do
+    comment__294(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__294(rest, acc, stack, context, line, offset) do
+    comment__301(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+  end
+
+  defp comment__297(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 do
+    comment__298(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__297(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__295(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__298(<<"}}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__295(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__298(<<"%}", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    comment__295(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__298(rest, acc, stack, context, line, offset) do
+    comment__299(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__299(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__296(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__300(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    comment__297(rest, [], stack, context, line, offset)
+  end
+
+  defp comment__301(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    comment__302(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__301(rest, acc, stack, context, line, offset) do
+    comment__300(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__302(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    comment__296(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp comment__296(_, _, [{rest, _acc, context, line, offset} | _stack], _, _, _) do
     {:error,
      "did not expect ASCII character in the range \"a\" to \"z\" or in the range \"A\" to \"Z\" or in the range \"0\" to \"9\" or equal to \"_\" or ASCII character equal to \"-\", followed by string \"}}\" or string \"%}\"",
      rest, context, line, offset}
   end
 
-  defp comment__277(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    comment__285(rest, acc, stack, context, line, offset)
+  defp comment__295(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__303(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__285(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__303(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__286(rest, [] ++ acc, stack, context, line, offset)
+    comment__304(rest, [] ++ acc, stack, context, line, offset)
   end
 
-  defp comment__286(rest, acc, stack, context, line, offset) do
-    comment__287(rest, [], [acc | stack], context, line, offset)
+  defp comment__304(rest, acc, stack, context, line, offset) do
+    comment__305(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__287(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
-       when x0 === 32 or x0 === 9 or x0 === 10 or x0 === 13 or x0 === 12 or x0 === 11 do
-    comment__289(
+  defp comment__305(rest, acc, stack, context, line, offset) do
+    comment__307(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__307(rest, acc, stack, context, line, offset) do
+    comment__308(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp comment__308(rest, acc, stack, context, line, offset) do
+    comment__310(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp comment__310(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__311(rest, acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp comment__310(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__311(rest, acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp comment__311(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__312(rest, acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp comment__311(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    comment__309(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__312(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    comment__313(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__313(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__306(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__309(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__314(rest, acc, stack, context, line, offset)
+  end
+
+  defp comment__314(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__315(
       rest,
       acc,
       stack,
@@ -13152,63 +13315,83 @@ defmodule Handlebars.Liquid.Combinators do
         line = comb__line
 
         case x0 do
-          10 -> {elem(line, 0) + 1, comb__offset + 1}
+          10 -> {elem(line, 0) + 1, comb__offset + byte_size(<<x0::utf8>>)}
           _ -> line
         end
       ),
-      comb__offset + 1
+      comb__offset + byte_size(<<x0::utf8>>)
     )
   end
 
-  defp comment__287(rest, acc, stack, context, line, offset) do
-    comment__288(rest, acc, stack, context, line, offset)
+  defp comment__314(rest, acc, stack, context, line, offset) do
+    comment__306(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__289(rest, acc, stack, context, line, offset) do
-    comment__287(rest, acc, stack, context, line, offset)
+  defp comment__306(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    comment__316(rest, acc, stack, context, line, offset)
   end
 
-  defp comment__288(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__315(
+         inner_rest,
+         inner_acc,
+         [{rest, acc, context, line, offset} | stack],
+         inner_context,
+         inner_line,
+         inner_offset
+       ) do
+    _ = {rest, acc, context, line, offset}
+
+    comment__307(
+      inner_rest,
+      [],
+      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
+      inner_context,
+      inner_line,
+      inner_offset
+    )
+  end
+
+  defp comment__316(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__290(rest, [] ++ acc, stack, context, line, offset)
+    comment__317(rest, [] ++ acc, stack, context, line, offset)
   end
 
-  defp comment__290(rest, acc, stack, context, line, offset) do
-    comment__291(rest, [], [acc | stack], context, line, offset)
+  defp comment__317(rest, acc, stack, context, line, offset) do
+    comment__318(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp comment__291(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__292(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  defp comment__318(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__319(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp comment__291(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__292(rest, [] ++ acc, stack, context, comb__line, comb__offset)
+  defp comment__318(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__319(rest, [] ++ acc, stack, context, comb__line, comb__offset)
   end
 
-  defp comment__292(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    comment__293(rest, ["%}"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  defp comment__319(<<"%}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    comment__320(rest, ["%}"] ++ acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp comment__292(rest, _acc, _stack, context, line, offset) do
+  defp comment__319(rest, _acc, _stack, context, line, offset) do
     {:error, "expected string \"%}\"", rest, context, line, offset}
   end
 
-  defp comment__293(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__320(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__294(rest, [Enum.join(:lists.reverse(user_acc))] ++ acc, stack, context, line, offset)
+    comment__321(rest, [Enum.join(:lists.reverse(user_acc))] ++ acc, stack, context, line, offset)
   end
 
-  defp comment__294(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__321(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__295(rest, [{:lists.reverse(user_acc), offset}] ++ acc, stack, context, line, offset)
+    comment__322(rest, [{:lists.reverse(user_acc), offset}] ++ acc, stack, context, line, offset)
   end
 
-  defp comment__295(rest, user_acc, [acc | stack], context, line, offset) do
+  defp comment__322(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    comment__296(rest, [comment: :lists.reverse(user_acc)] ++ acc, stack, context, line, offset)
+    comment__323(rest, [comment: :lists.reverse(user_acc)] ++ acc, stack, context, line, offset)
   end
 
-  defp comment__296(rest, acc, _stack, context, line, offset) do
+  defp comment__323(rest, acc, _stack, context, line, offset) do
     {:ok, acc, rest, context, line, offset}
   end
 

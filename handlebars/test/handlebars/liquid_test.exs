@@ -1,8 +1,10 @@
 defmodule Handlebars.LiquidTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
+
+  import Handlebars.LiquidCase
 
   alias Handlebars.Liquid
-  alias Handlebars.TestRenderer
 
   doctest Handlebars.Liquid
 
@@ -25,25 +27,6 @@ defmodule Handlebars.LiquidTest do
       ]
     }
   ]
-
-  defp assert_same(liquid, datasets) do
-    conversion = Liquid.convert!(liquid)
-
-    for data <- datasets do
-      expected = liquid |> Solid.parse!() |> Solid.render!(data) |> IO.iodata_to_binary()
-      {:ok, variables} = Liquid.render_variables(conversion, data)
-      actual = TestRenderer.render(conversion.handlebars, variables)
-
-      assert actual == expected, """
-      Liquid:     #{inspect(liquid)}
-      data:       #{inspect(data)}
-      Handlebars: #{inspect(conversion.handlebars)}
-      variables:  #{inspect(variables)}
-      """
-    end
-
-    conversion
-  end
 
   describe "outputs" do
     test "variables, paths and filters" do
@@ -68,6 +51,61 @@ defmodule Handlebars.LiquidTest do
 
     test "escape filters stay Liquid's" do
       assert_same("{{ first_name | escape }} {{ last_name | url_encode }}", @people)
+    end
+
+    test "a brace right after an output stays text" do
+      conversion =
+        assert_same("<style>.a{color:{{ brand }}}</style>{{ brand }}}}", [%{"brand" => "red"}])
+
+      assert conversion.handlebars ==
+               "<style>.a{color:{{{brand}}}{{!}}}</style>{{{brand}}}{{!}}}}"
+    end
+
+    test "outputs named like Handlebars' helpers are renamed" do
+      liquid = "{{ if }}{{ unless }}{{ each }}{{ with }}{{ lookup }}{{ log }}{{ this }}"
+      conversion = assert_same(liquid, [%{"with" => "w", "lookup" => "l", "log" => "g"}])
+
+      assert conversion.handlebars ==
+               "{{{if_value}}}{{{unless_value}}}{{{each_value}}}{{{with_value}}}{{{lookup_value}}}{{{log_value}}}{{{this_value}}}"
+    end
+
+    test "a when with several values that match renders once for each" do
+      liquid =
+        "{% case count %}{% when 3, 12 %}a{% when 3 or 3 %}<{{ first_name }}>{% else %}none{% else %}none again{% when 0 %}zero{% endcase %}"
+
+      assert_same(liquid, @people)
+    end
+
+    test "what follows a second else or elsif is skipped, as Solid skips it" do
+      assert_same(
+        "{% if vip %}vip{% else %}other{% elsif count > 1 %}{{ count }}{% endif %}",
+        @people
+      )
+
+      assert_same("{% unless vip %}u{% else %}e{% else %}f{% endunless %}", @people)
+    end
+
+    test "an empty elsif right before else or endif is dropped, as Solid drops it" do
+      for liquid <- [
+            "{% if vip %}{% elsif count > 1 %}{% else %}E{% endif %}",
+            "{% if vip %}{% elsif count > 1 %}{%- else %}E{% endif %}",
+            "{% if vip %}{% elsif count > 1 %} {% else %}E{% endif %}",
+            "{% if vip %}{% elsif count > 1 %}{% elsif count > 1 %}x{% else %}E{% endif %}",
+            "{% liquid\nif vip\nelsif count > 1\nelse\necho 'E'\nendif %}"
+          ] do
+        assert_same(liquid, @people)
+      end
+    end
+
+    test "comment tags may have arguments" do
+      assert_same("{% comment a b %}{{ x }}{% endcomment a b %}{{ first_name }}", @people)
+    end
+
+    test "a Liquid error rendering a tag is the error of render_variables" do
+      conversion = Liquid.convert!("Hi\n\n{% if first_name > 1 %}x{% endif %}")
+
+      assert Liquid.render_variables(conversion, %{"first_name" => "Ada"}) ==
+               {:error, "Liquid error (line 3): comparison of String with 1 failed"}
     end
 
     test "the same output twice uses one variable, until something is assigned" do
@@ -195,6 +233,17 @@ defmodule Handlebars.LiquidTest do
       conversion = assert_same(liquid, @lists)
       assert conversion.handlebars == "{{{for_item_in_items}}}!"
     end
+
+    test "a break or continue outside a loop, which ends the template, makes it one variable" do
+      for liquid <- [
+            "Hi {{ first_name }}{% if vip %}!{% break %}{% endif %} and {{ last_name }}",
+            "a{% liquid\nif vip\ncontinue\nendif\n%}b",
+            "{% capture x %}a{% break %}b{% endcapture %}c{{ x }}"
+          ] do
+        conversion = assert_same(liquid, @people)
+        assert conversion.handlebars == "{{{template}}}"
+      end
+    end
   end
 
   describe "tags that produce their output as a variable" do
@@ -214,6 +263,15 @@ defmodule Handlebars.LiquidTest do
       )
 
       assert_same("{% liquid\n  assign x = first_name | upcase\n  echo x\n%}-{{ x }}", @people)
+      assert_same("a{% if vip %} {% liquid assign y = 1 %} {% endif %}b", @people)
+
+      conversion =
+        assert_same(
+          "{% for item in items %}{% liquid\nif item.price > 4\nbreak\nendif\n%}{{ item.name }}{% endfor %}",
+          @lists
+        )
+
+      assert conversion.handlebars == "{{{for_item_in_items}}}"
     end
   end
 
@@ -268,7 +326,7 @@ defmodule Handlebars.LiquidTest do
     end
   end
 
-  describe "random combinations" do
+  describe "properties" do
     @texts ["", " ", "\n", "  \n", "x", "}", "{", "\\", "{{", "\\{{", "a\n  ", "\r\n", "<b>&"]
     @outputs [
       "{{ a }}",
@@ -276,53 +334,77 @@ defmodule Handlebars.LiquidTest do
       "{{ a | upcase }}",
       ~s({{ a | default: "d\n" }}),
       "{{ i }}",
+      "{{ l | join: '}' }}",
       "{% echo b %}",
       "{% assign a = b %}",
       "{%- comment -%} c {% endcomment %}",
-      "{% raw %}{{r}}\\{% endraw %}"
+      "{% raw %}{{r}}\\{% endraw %}",
+      "{% liquid assign a = b | append: '}' %}",
+      "{% cycle 'x', '}' %}"
     ]
     @blocks [
-      {"{% if a %}", ["{% else %}", "{% elsif b %}"], "{% endif %}"},
+      {"{% if a %}",
+       ["{% else %}", "{% elsif b %}", "{% elsif a %}{% else %}", "{% else %}{% elsif b %}"],
+       "{% endif %}"},
       {"{%- unless b -%}", ["{% else %}"], "{% endunless %}"},
       {"{% for i in l %}", ["{% else %}"], "{% endfor %}"},
-      {"{% case a %}", ["{% when 'A' %}", "{% when 'A', 'B' %}", "{% else %}"], "{% endcase %}"}
+      {"{% case a %}",
+       ["{% when 'A' %}", "{% when 'A', 'B' %}", "{% when 'A' or 'B' or 'A' %}", "{% else %}"],
+       "{% endcase %}"},
+      {"{% for i in l limit: 1 %}{% if i == b %}{% break %}{% endif %}", [], "{% endfor %}"}
     ]
 
-    test "of text, outputs and blocks render as Solid does, or fail to convert when Solid can't parse them" do
-      :rand.seed(:exsss, {1, 2, 3})
-
-      data = [
-        %{},
-        %{"a" => "A", "b" => "", "l" => [1, 2]},
-        %{"a" => "B", "b" => "<x>", "l" => []}
-      ]
-
-      for _ <- 1..300, liquid = random_template(3) do
-        case Solid.parse(liquid) do
-          {:ok, _template} -> assert_same(liquid, data)
-          {:error, _error} -> assert {:error, %Liquid.Error{}} = Liquid.convert(liquid)
-        end
+    property "converted Liquid renders in Handlebars.js as Solid renders the Liquid" do
+      check all(
+              templates <- list_of(template(), min_length: 1, max_length: 8),
+              datasets <- list_of(data(), min_length: 1, max_length: 3),
+              max_runs: 40
+            ) do
+        assert_same_many(Enum.map(templates, &{&1, datasets}))
       end
     end
 
-    defp random_template(0), do: Enum.random(@texts) <> Enum.random(@outputs)
+    property "any text comes out of Handlebars as it went into Liquid" do
+      check all(
+              texts <- list_of(string(:utf8, max_length: 12), min_length: 1, max_length: 20),
+              max_runs: 20
+            ) do
+        texts
+        |> Enum.reject(&String.contains?(&1, "endraw"))
+        |> Enum.map(&{"{% raw %}" <> &1 <> "{% endraw %}{{ a }}" <> &1, [%{"a" => &1}]})
+        |> assert_same_many()
+      end
+    end
 
-    defp random_template(depth) do
-      Enum.map_join(1..Enum.random(1..3), fn _ ->
-        case Enum.random([:output, :text, :block]) do
-          :output ->
-            Enum.random(@texts) <> Enum.random(@outputs)
-
-          :text ->
-            Enum.random(@texts)
-
-          :block ->
-            {open, middles, close} = Enum.random(@blocks)
-            middle = Enum.random(["" | middles])
-            middle = if middle == "", do: "", else: middle <> random_template(depth - 1)
-            open <> random_template(depth - 1) <> middle <> close
-        end
+    defp template do
+      tree(leaf(), fn child ->
+        one_of([
+          map(list_of(child, max_length: 3), &Enum.join/1),
+          bind(member_of(@blocks), fn {open, middles, close} ->
+            gen all(body <- child, middle <- member_of(["" | middles]), rest <- child) do
+              middle = if middle == "", do: "", else: middle <> rest
+              open <> body <> middle <> close
+            end
+          end)
+        ])
       end)
+    end
+
+    defp leaf do
+      one_of([member_of(@texts), member_of(@outputs), string(:printable, max_length: 6)])
+    end
+
+    defp data do
+      value =
+        one_of([
+          string(:utf8, max_length: 8),
+          member_of(["A", "B", "<b>&\"'", "}", "{{x}}", "\\"]),
+          integer(),
+          boolean(),
+          constant(nil)
+        ])
+
+      fixed_map(%{"a" => value, "b" => value, "l" => list_of(value, max_length: 3)})
     end
   end
 
@@ -360,15 +442,29 @@ defmodule Handlebars.LiquidTest do
             {"{% if vip %}x", "'if' tag was never closed with 'endif'", 1, 1},
             {"x{% endif %}", "Unexpected 'endif' tag", 1, 2},
             {"{% if %}{% endif %}", "Syntax error in 'if' tag", 1, 1},
-            {"{% break %}", "'break' is only allowed inside a 'for' or 'tablerow' loop", 1, 1},
             {"é {{ x ", "Output not closed with '}}'", 1, 3},
             {"{% comment %}x", "'comment' tag was never closed with 'endcomment'", 1, 1},
             {"{{ x | }}", "Syntax error in output", 1, 1},
-            {"{% if a %}{% else %}{% elsif b %}{% endif %}", "Unexpected 'elsif' tag", 1, 21}
+            {"{% if a %}{% else %}{% else %}{% elsif b %}{% endif %}", "Unexpected 'elsif' tag",
+             1, 31}
           ] do
         assert {:error, %Liquid.Error{} = error} = Liquid.convert(liquid)
         assert {error.description, error.line, error.column} == {description, line, column}
         assert error.message == "#{description} on line #{line}, column #{column}"
+      end
+    end
+
+    test "in liquid tags, at the line and column in the template" do
+      for {liquid, description, line, column} <- [
+            {"{% liquid render 'footer' %}", "The 'render' tag isn't supported", 1, 11},
+            {"{% liquid frobnicate %}", "Unknown tag 'frobnicate'", 1, 11},
+            {"a\n{% liquid\n  assign x = 1\n  if x\n    echo x | shout\n  endif\n%}",
+             "Unknown filter 'shout'", 5, 14},
+            {"{% liquid if a %}", "'if' tag was never closed with 'endif'", 1, 11},
+            {"{% liquid\n  liquid echo x | nope\n%}", "Unknown filter 'nope'", 2, 19}
+          ] do
+        assert {:error, error} = Liquid.convert(liquid)
+        assert {error.description, error.line, error.column} == {description, line, column}
       end
     end
 
