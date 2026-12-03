@@ -13,8 +13,8 @@ and it prints as Handlebars source or converts to Liquid.
   Handlebars.js 4.7.10 renders it.
 - `~HANDLEBARS` (`Handlebars.Sigil`) and `embed_templates/2`: templates compiled into Elixir
   code with your module, as HEEx compiles `~H`.
-- Phoenix: `.hbs` templates (`Handlebars.Phoenix.Engine`) and a function component
-  (`Handlebars.Phoenix.render/1`), defined when Phoenix is installed.
+- Phoenix: `.hbs` templates (`Handlebars.Phoenix.Engine`), and safe HTML for HEEx
+  (`Handlebars.HTML`), defined when Phoenix is installed.
 - `Handlebars.from_liquid/2`: Liquid, as Solid parses it, to a Handlebars AST and its source.
   Only defined when Solid is available.
 - `Handlebars.to_liquid/1`: a Handlebars AST without custom helpers to Liquid that Solid
@@ -169,7 +169,7 @@ random templates of the StreamData property, and check that each renders as `ren
 ## Phoenix
 
 The integration is defined only when its optional dependencies are installed:
-`phoenix_template` for `.hbs` templates, `phoenix_live_view` for the component, and
+`phoenix_template` for `.hbs` templates, `phoenix_live_view` for `Handlebars.HTML`, and
 `phoenix_html` for `Handlebars.safe/1` as safe HTML.
 
 ### `.hbs` templates
@@ -217,13 +217,13 @@ with `Handlebars.render!/3`.
 
 ### The component
 
-`Handlebars.Phoenix.render/1` renders a template you have at runtime, such as a stored email
+`Handlebars.HTML.render/1` renders a template you have at runtime, such as a stored email
 previewed in a LiveView:
 
 ```heex
-<Handlebars.Phoenix.render template={@email.body} data={@recipient}>
+<Handlebars.HTML.render template={@email.body} data={@recipient}>
   <:error :let={error}>This template has an error: {error.message}</:error>
-</Handlebars.Phoenix.render>
+</Handlebars.HTML.render>
 ```
 
 `template` is Handlebars source, parsed on each render, or a template from
@@ -232,9 +232,15 @@ parse or render raises. `strict` makes a missing value an error.
 
 ### Safe HTML
 
-`Handlebars.safe/1` values are safe HTML to Phoenix too, so
-`{Handlebars.safe(Handlebars.render!(template, data))}` in HEEx isn't escaped twice. Phoenix's
-safe values, such as `Phoenix.HTML.raw/1`'s, aren't escaped when you pass them in the data.
+`Handlebars.render!/3` returns iodata, which HEEx would escape again. In HEEx, render with
+`Handlebars.HTML.render!/3`, which returns safe HTML, `{:safe, iodata}`:
+
+```heex
+<div>{Handlebars.HTML.render!(@template, @data)}</div>
+```
+
+`Handlebars.safe/1` values are safe HTML to Phoenix too. Phoenix's safe values, such as
+`Phoenix.HTML.raw/1`'s, aren't escaped when you pass them in the data.
 
 ## Liquid to Handlebars
 

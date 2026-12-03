@@ -48,7 +48,7 @@ if Code.ensure_loaded?(Phoenix.Template) do
     @doc false
     if Code.ensure_loaded?(Phoenix.Component) do
       def __render__(template, assigns, :html),
-        do: Handlebars.Phoenix.__html__(%{html: {:safe, Handlebars.render!(template, assigns)}})
+        do: Handlebars.HTML.__html__(%{html: {:safe, Handlebars.render!(template, assigns)}})
     else
       def __render__(template, assigns, :html), do: {:safe, Handlebars.render!(template, assigns)}
     end

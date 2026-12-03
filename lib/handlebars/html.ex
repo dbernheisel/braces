@@ -1,16 +1,23 @@
 if Code.ensure_loaded?(Phoenix.Component) do
-  defmodule Handlebars.Phoenix do
+  defmodule Handlebars.HTML do
     @moduledoc """
-    A function component that renders a Handlebars template in HEEx, such as a stored email
-    template previewed in a LiveView. Only defined when `phoenix_live_view` is installed.
-
-        <Handlebars.Phoenix.render template={@email.body} data={@recipient} />
+    Handlebars rendered as safe HTML for Phoenix. Only defined when `phoenix_live_view` is
+    installed.
 
     Values are escaped as Handlebars.js escapes them, and the result is written as HTML,
-    escaped once.
+    escaped once:
+
+        {Handlebars.HTML.render!(@template, @data)}
+
+        <Handlebars.HTML.render template={@email.body} data={@recipient} />
     """
 
     use Phoenix.Component
+
+    @doc """
+    Renders as `Handlebars.render!/3` does, as safe HTML: `{:safe, iodata}`.
+    """
+    def render!(template, data, opts \\ []), do: {:safe, Handlebars.render!(template, data, opts)}
 
     attr :template, :any,
       required: true,
@@ -28,6 +35,10 @@ if Code.ensure_loaded?(Phoenix.Component) do
       doesn't parse or can't be rendered. Without it, the error is raised.
       """
 
+    @doc """
+    A function component that renders a Handlebars template in HEEx, such as a stored email
+    template previewed in a LiveView.
+    """
     def render(assigns) do
       case render_template(assigns.template, assigns.data, strict: assigns.strict) do
         {:ok, iodata} ->

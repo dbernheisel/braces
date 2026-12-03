@@ -61,7 +61,7 @@ defmodule Handlebars.PhoenixTest do
     end
   end
 
-  describe "Handlebars.Phoenix.render/1" do
+  describe "Handlebars.HTML.render/1" do
     test "renders a template with data, escaped once" do
       data = %{"name" => "<Ada>", "link" => Handlebars.safe(~s(<a href="/">Home</a>))}
 
@@ -74,7 +74,7 @@ defmodule Handlebars.PhoenixTest do
         assigns = %{template: template, data: data}
 
         assert rendered_to_string(
-                 ~H"<Handlebars.Phoenix.render template={@template} data={@data} />"
+                 ~H"<Handlebars.HTML.render template={@template} data={@data} />"
                ) ==
                  ~s(<p>&lt;Ada&gt; <a href="/">Home</a></p>)
       end
@@ -85,18 +85,18 @@ defmodule Handlebars.PhoenixTest do
 
       html =
         rendered_to_string(~H"""
-        <Handlebars.Phoenix.render template="Hi {{name}}" data={%{}} strict>
+        <Handlebars.HTML.render template="Hi {{name}}" data={%{}} strict>
           <:error :let={error}>Failed: {error.description}</:error>
-        </Handlebars.Phoenix.render>
+        </Handlebars.HTML.render>
         """)
 
       assert html =~ ~s(Failed: &quot;name&quot; not defined in [object Object])
 
       html =
         rendered_to_string(~H"""
-        <Handlebars.Phoenix.render template="{{#if a}}">
+        <Handlebars.HTML.render template="{{#if a}}">
           <:error :let={error}>{error.__struct__}</:error>
-        </Handlebars.Phoenix.render>
+        </Handlebars.HTML.render>
         """)
 
       assert html =~ "Handlebars.ParseError"
@@ -106,7 +106,29 @@ defmodule Handlebars.PhoenixTest do
       assigns = %{template: ~HANDLEBARS"{{> footer}}"}
 
       assert_raise Handlebars.RenderError, fn ->
-        rendered_to_string(~H"<Handlebars.Phoenix.render template={@template} />")
+        rendered_to_string(~H"<Handlebars.HTML.render template={@template} />")
+      end
+    end
+  end
+
+  describe "Handlebars.HTML.render!/3" do
+    test "is safe HTML, so HEEx escapes the values once" do
+      assigns = %{template: ~HANDLEBARS"<b>{{n}}</b>", data: %{"n" => "<A>"}}
+
+      assert rendered_to_string(~H"""
+             <p>{Handlebars.HTML.render!(@template, @data)}</p>
+             <p><%= Handlebars.HTML.render!(@template, @data) %></p>
+             """) == "<p><b>&lt;A&gt;</b></p>\n<p><b>&lt;A&gt;</b></p>"
+
+      assert {:safe, iodata} =
+               Handlebars.HTML.render!(~HANDLEBARS"{{n}}", %{"n" => "<A>"}, no_escape: true)
+
+      assert IO.iodata_to_binary(iodata) == "<A>"
+    end
+
+    test "raises what Handlebars.render!/3 raises" do
+      assert_raise Handlebars.RenderError, fn ->
+        Handlebars.HTML.render!(~HANDLEBARS"{{name}}", %{}, strict: true)
       end
     end
   end
