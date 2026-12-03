@@ -11,7 +11,7 @@ and it prints as Handlebars source or converts to Liquid.
 - `Handlebars.to_string/1`: an AST as Handlebars source.
 - `~HANDLEBARS`: a template checked at compile time (`Handlebars.Sigil`).
 - `Handlebars.from_liquid/2`: Liquid, as Solid parses it, to a Handlebars AST and its source.
-  Only defined when Solid is installed.
+  Only defined when Solid is available.
 - `Handlebars.to_liquid/1`: a Handlebars AST without custom helpers to Liquid that Solid
   renders as Handlebars.js renders the Handlebars. When Solid is installed, the Liquid is
   checked with `Solid.parse/2`.
