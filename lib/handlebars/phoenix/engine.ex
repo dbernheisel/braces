@@ -11,9 +11,11 @@ if Code.ensure_loaded?(Phoenix.Template) do
     `emails/welcome.html.hbs` into a `welcome/1` function. Its assigns are the template's data,
     so `{{first_name}}` reads `@first_name`.
 
-    The file is parsed when your module compiles: a template that doesn't parse raises a
-    `CompileError` at its line, with the line and a caret under the error. It renders with
-    `Handlebars.render!/3`, so what can't be rendered raises a `Handlebars.RenderError`.
+    The file is compiled into Elixir code with your module, as `Handlebars.embed_templates/2`
+    compiles it, and renders as `Handlebars.render!/3` renders it. A template that doesn't
+    parse, or that can't render whatever its data, raises a `CompileError` at its line, with
+    the line and a caret under the error. It renders in strict mode, as embedded templates do,
+    so a missing value raises a `Handlebars.RenderError`, as does a partial.
 
     In an HTML format, as Phoenix decides for `.eex` templates, values are escaped as
     Handlebars.js escapes them, and the result is safe HTML that Phoenix doesn't escape again.
@@ -24,21 +26,13 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     @impl true
     def compile(path, _name) do
-      template =
-        case path |> File.read!() |> Handlebars.compile() do
-          {:ok, template} ->
-            template
-
-          {:error, error} ->
-            raise CompileError,
-              file: path,
-              line: error.line || 1,
-              description: "Handlebars template error: " <> error.message
-        end
+      source = File.read!(path)
+      {_ast, {args, body}} = Handlebars.Compiler.compile!(source, path, & &1)
 
       quote do
         Handlebars.Phoenix.Engine.__render__(
-          unquote(Macro.escape(template)),
+          fn unquote_splicing(args) -> unquote(body) end,
+          unquote(source),
           var!(assigns),
           unquote(output(path))
         )
@@ -47,14 +41,22 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     @doc false
     if Code.ensure_loaded?(Phoenix.Component) do
-      def __render__(template, assigns, :html),
-        do: Handlebars.HTML.__html__(%{html: {:safe, Handlebars.render!(template, assigns)}})
+      def __render__(render, source, assigns, :html),
+        do: Handlebars.HTML.__html__(%{html: {:safe, render!(render, source, assigns, [])}})
     else
-      def __render__(template, assigns, :html), do: {:safe, Handlebars.render!(template, assigns)}
+      def __render__(render, source, assigns, :html),
+        do: {:safe, render!(render, source, assigns, [])}
     end
 
-    def __render__(template, assigns, :text),
-      do: Handlebars.render!(template, assigns, no_escape: true)
+    def __render__(render, source, assigns, :text),
+      do: render!(render, source, assigns, no_escape: true)
+
+    defp render!(render, source, assigns, opts) do
+      case Handlebars.__render__(render, source, assigns, [strict: true] ++ opts) do
+        {:ok, iodata} -> iodata
+        {:error, error} -> raise error
+      end
+    end
 
     defp output(path) do
       if path |> Path.rootname() |> Path.extname() |> html_format?(), do: :html, else: :text

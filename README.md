@@ -202,7 +202,9 @@ or render it with `Phoenix.Template`. Values are escaped once, as Handlebars.js 
 Phoenix doesn't escape the result again. In formats that aren't HTML, such as
 `welcome.text.hbs`, values are written as they are, as Phoenix writes them in `.text.eex`.
 
-The file is parsed when your module compiles, so a syntax error fails the build at its line:
+The file is compiled into Elixir code with your module, as `embed_templates/2` compiles it
+(see Compiled templates), so a template that doesn't parse, or that can't render whatever its
+data, fails the build at its line:
 
 ```
 ** (CompileError) lib/my_app_web/emails/welcome.html.hbs:2: Handlebars template error: if doesn't match unless - 2:3
@@ -211,9 +213,11 @@ The file is parsed when your module compiles, so a syntax error fails the build 
        ^
 ```
 
-What can't be rendered, such as a partial, raises a `Handlebars.RenderError`. Until templates
-compile to Elixir code, the engine stores the parsed template in your module and renders it
-with `Handlebars.render!/3`.
+It renders in strict mode, as embedded templates do: a missing value raises a
+`Handlebars.RenderError`, as a missing assign does in HEEx, and so does a partial.
+
+Use Phoenix's `embed_templates` for `.hbs` files in a `Phoenix.Component` module, not
+`use Handlebars`, whose `embed_templates/2` would clash with it.
 
 ### The component
 

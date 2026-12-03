@@ -34,30 +34,48 @@ defmodule Handlebars.PhoenixTest do
                    fn -> Emails.missing_partial(%{}) end
     end
 
+    test "renders in strict mode, so a missing value raises a RenderError" do
+      assert_raise Handlebars.RenderError, ~r/"first_name" not defined/, fn ->
+        Emails.welcome(%{items: []})
+      end
+    end
+
     @tag :tmp_dir
     test "a template that doesn't parse fails compilation at its line with a caret", %{
       tmp_dir: dir
     } do
-      path = Path.join(dir, "broken.html.hbs")
-      File.write!(path, "<p>Hi</p>\n{{#if member}}\n  Welcome back\n{{/unless}}\n")
+      error = compile_error(dir, "<p>Hi</p>\n{{#if member}}\n  Welcome back\n{{/unless}}\n")
 
-      error =
-        assert_raise CompileError, fn ->
-          Code.compile_quoted(
-            quote do
-              defmodule Handlebars.PhoenixTest.Broken do
-                use Phoenix.Component
-                embed_templates "*", root: unquote(dir)
-              end
-            end
-          )
-        end
-
-      assert error.file == path
+      assert error.file == Path.join(dir, "broken.html.hbs")
       assert error.line == 2
 
       assert Exception.message(error) =~
                "Handlebars template error: if doesn't match unless - 2:3\n\n    {{#if member}}\n       ^"
+    end
+
+    @tag :tmp_dir
+    test "a template that can't render whatever its data fails compilation", %{tmp_dir: dir} do
+      error = compile_error(dir, "<p>Hi</p>\n{{#if}}x{{/if}}\n")
+
+      assert error.line == 2
+
+      assert Exception.message(error) =~
+               "Handlebars template error: #if requires exactly one argument - 2:0\n\n    {{#if}}x{{/if}}\n    ^"
+    end
+
+    defp compile_error(dir, source) do
+      File.write!(Path.join(dir, "broken.html.hbs"), source)
+
+      assert_raise CompileError, fn ->
+        Code.compile_quoted(
+          quote do
+            defmodule Handlebars.PhoenixTest.Broken do
+              use Phoenix.Component
+              embed_templates "*", root: unquote(dir)
+            end
+          end
+        )
+      end
     end
   end
 
