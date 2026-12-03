@@ -8,7 +8,7 @@ defmodule Handlebars.PhoenixTest do
   defmodule Emails do
     use Phoenix.Component
 
-    embed_templates("*", root: "../fixtures/phoenix")
+    embed_templates "*", root: "../fixtures/phoenix"
   end
 
   describe "Handlebars.Phoenix.Engine" do
@@ -47,7 +47,7 @@ defmodule Handlebars.PhoenixTest do
             quote do
               defmodule Handlebars.PhoenixTest.Broken do
                 use Phoenix.Component
-                embed_templates("*", root: unquote(dir))
+                embed_templates "*", root: unquote(dir)
               end
             end
           )

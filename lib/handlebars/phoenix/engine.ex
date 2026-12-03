@@ -40,34 +40,34 @@ if Code.ensure_loaded?(Phoenix.Template) do
         Handlebars.Phoenix.Engine.__render__(
           unquote(Macro.escape(template)),
           var!(assigns),
-          unquote(html_format?(path))
+          unquote(output(path))
         )
       end
     end
 
     @doc false
     if Code.ensure_loaded?(Phoenix.Component) do
-      def __render__(template, assigns, true),
+      def __render__(template, assigns, :html),
         do: Handlebars.Phoenix.__html__(%{html: {:safe, Handlebars.render!(template, assigns)}})
     else
-      def __render__(template, assigns, true), do: {:safe, Handlebars.render!(template, assigns)}
+      def __render__(template, assigns, :html), do: {:safe, Handlebars.render!(template, assigns)}
     end
 
-    def __render__(template, assigns, false),
+    def __render__(template, assigns, :text),
       do: Handlebars.render!(template, assigns, no_escape: true)
 
-    defp html_format?(path) do
-      case path |> Path.rootname() |> Path.extname() do
-        "." <> format ->
-          Phoenix.Template.format_encoder(format) == Phoenix.HTML.Engine or
-            format in Enum.map(
-              Application.get_env(:phoenix_template, :html_formats, []),
-              &to_string/1
-            )
-
-        "" ->
-          false
-      end
+    defp output(path) do
+      if path |> Path.rootname() |> Path.extname() |> html_format?(), do: :html, else: :text
     end
+
+    defp html_format?("." <> format) do
+      Phoenix.Template.format_encoder(format) == Phoenix.HTML.Engine or
+        format in Enum.map(
+          Application.get_env(:phoenix_template, :html_formats, []),
+          &to_string/1
+        )
+    end
+
+    defp html_format?(""), do: false
   end
 end
