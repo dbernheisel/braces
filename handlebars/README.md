@@ -201,7 +201,10 @@ if doesn't match each - 1:3
 
 A syntax error has its own description instead, on the line Handlebars.js reports, with the
 caret at the start of the tag that doesn't parse, even inside blocks (Handlebars.js points at
-the token inside the tag):
+the token inside the tag). That includes an `{{else}}`, `{{^}}` or `{{else if}}` its block can't
+have, and a `{{!--` comment with no `--}}`. When a block closes with another block's name, or
+has an invalid path, before the syntax error, that error is reported instead, as Handlebars.js
+does. The caret counts a wide character, such as an emoji or a CJK character, as two columns:
 
 ```
 Parse error on line 3, column 2: unexpected "{{foo bar=}}\n{{/each"

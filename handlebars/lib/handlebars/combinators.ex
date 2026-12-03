@@ -1,9 +1,25 @@
 # Generated from lib/handlebars/combinators.ex.exs, do not edit.
-# Generated at 2026-12-03 00:58:48Z.
+# Generated at 2026-12-03 03:36:49Z.
 
 defmodule Handlebars.Combinators do
   @moduledoc false
 
+  @doc """
+  Parses the given `binary` as statements.
+
+  Returns `{:ok, [token], rest, context, position, byte_offset}` or
+  `{:error, reason, rest, context, line, byte_offset}` where `position`
+  describes the location of the statements (start position) as `{line, offset_to_start_of_line}`.
+
+  To column where the error occurred can be inferred from `byte_offset - offset_to_start_of_line`.
+
+  ## Options
+
+    * `:byte_offset` - the byte offset for the whole binary, defaults to 0
+    * `:line` - the line and the byte offset into that line, defaults to `{1, byte_offset}`
+    * `:context` - the initial context value. It will be converted to a map
+
+  """
   @spec statements(binary, keyword) ::
           {:ok, [term], rest, context, line, byte_offset}
           | {:error, reason, rest, context, line, byte_offset}
@@ -12,7 +28,7 @@ defmodule Handlebars.Combinators do
              rest: binary,
              reason: String.t(),
              context: map
-  defp statements(binary, opts \\ []) when is_binary(binary) do
+  def statements(binary, opts \\ []) when is_binary(binary) do
     context = Map.new(Keyword.get(opts, :context, []))
     byte_offset = Keyword.get(opts, :byte_offset, 0)
 
@@ -45,6 +61,22 @@ defmodule Handlebars.Combinators do
     {:ok, acc, rest, context, line, offset}
   end
 
+  @doc """
+  Parses the given `binary` as block_tag.
+
+  Returns `{:ok, [token], rest, context, position, byte_offset}` or
+  `{:error, reason, rest, context, line, byte_offset}` where `position`
+  describes the location of the block_tag (start position) as `{line, offset_to_start_of_line}`.
+
+  To column where the error occurred can be inferred from `byte_offset - offset_to_start_of_line`.
+
+  ## Options
+
+    * `:byte_offset` - the byte offset for the whole binary, defaults to 0
+    * `:line` - the line and the byte offset into that line, defaults to `{1, byte_offset}`
+    * `:context` - the initial context value. It will be converted to a map
+
+  """
   @spec block_tag(binary, keyword) ::
           {:ok, [term], rest, context, line, byte_offset}
           | {:error, reason, rest, context, line, byte_offset}
@@ -53,7 +85,7 @@ defmodule Handlebars.Combinators do
              rest: binary,
              reason: String.t(),
              context: map
-  defp block_tag(binary, opts \\ []) when is_binary(binary) do
+  def block_tag(binary, opts \\ []) when is_binary(binary) do
     context = Map.new(Keyword.get(opts, :context, []))
     byte_offset = Keyword.get(opts, :byte_offset, 0)
 
@@ -73,7 +105,7 @@ defmodule Handlebars.Combinators do
   end
 
   defp block_tag__0(rest, acc, stack, context, line, offset) do
-    block_tag__27(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+    block_tag__29(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
   end
 
   defp block_tag__2(rest, acc, stack, context, line, offset) do
@@ -92,7 +124,21 @@ defmodule Handlebars.Combinators do
 
   defp block_tag__4(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    block_tag__5(rest, [:close] ++ acc, stack, context, line, offset)
+
+    block_tag__5(
+      rest,
+      [
+        close:
+          case :lists.reverse(user_acc) do
+            [one] -> one
+            many -> raise "unwrap_and_tag/3 expected a single token, got: #{inspect(many)}"
+          end
+      ] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
   end
 
   defp block_tag__5(rest, acc, [_, previous_acc | stack], context, line, offset) do
@@ -120,7 +166,7 @@ defmodule Handlebars.Combinators do
 
   defp block_tag__9(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    block_tag__10(rest, [:else] ++ acc, stack, context, line, offset)
+    block_tag__10(rest, [:chain] ++ acc, stack, context, line, offset)
   end
 
   defp block_tag__10(rest, acc, [_, previous_acc | stack], context, line, offset) do
@@ -148,7 +194,7 @@ defmodule Handlebars.Combinators do
 
   defp block_tag__14(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    block_tag__15(rest, [:else] ++ acc, stack, context, line, offset)
+    block_tag__15(rest, [:inverse] ++ acc, stack, context, line, offset)
   end
 
   defp block_tag__15(rest, acc, [_, previous_acc | stack], context, line, offset) do
@@ -164,78 +210,137 @@ defmodule Handlebars.Combinators do
   end
 
   defp block_tag__18(rest, acc, stack, context, line, offset) do
+    block_tag__19(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp block_tag__19(rest, acc, stack, context, line, offset) do
     case partial_block_open__0(rest, acc, [], context, line, offset) do
       {:ok, acc, rest, context, line, offset} ->
-        block_tag__19(rest, acc, stack, context, line, offset)
+        block_tag__20(rest, acc, stack, context, line, offset)
 
       {:error, _, _, _, _, _} = _error ->
-        [acc | stack] = stack
+        [_, acc | stack] = stack
         block_tag__16(rest, acc, stack, context, line, offset)
     end
   end
 
-  defp block_tag__19(rest, user_acc, [acc | stack], context, line, offset) do
+  defp block_tag__20(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    block_tag__20(rest, [:open] ++ acc, stack, context, line, offset)
+
+    block_tag__21(
+      rest,
+      [partial_open: :lists.reverse(user_acc)] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
   end
 
-  defp block_tag__20(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp block_tag__21(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+
+    block_tag__22(
+      rest,
+      [
+        partial_block:
+          case :lists.reverse(user_acc) do
+            [one] -> one
+            many -> raise "unwrap_and_tag/3 expected a single token, got: #{inspect(many)}"
+          end
+      ] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp block_tag__22(rest, acc, [_, previous_acc | stack], context, line, offset) do
     block_tag__1(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp block_tag__21(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+  defp block_tag__23(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
     block_tag__17(rest, [], stack, context, line, offset)
   end
 
-  defp block_tag__22(rest, acc, stack, context, line, offset) do
-    block_tag__23(rest, [], [acc | stack], context, line, offset)
+  defp block_tag__24(rest, acc, stack, context, line, offset) do
+    block_tag__25(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp block_tag__23(rest, acc, stack, context, line, offset) do
+  defp block_tag__25(rest, acc, stack, context, line, offset) do
     case open_inverse__0(rest, acc, [], context, line, offset) do
       {:ok, acc, rest, context, line, offset} ->
-        block_tag__24(rest, acc, stack, context, line, offset)
+        block_tag__26(rest, acc, stack, context, line, offset)
 
       {:error, _, _, _, _, _} = _error ->
         [acc | stack] = stack
-        block_tag__21(rest, acc, stack, context, line, offset)
+        block_tag__23(rest, acc, stack, context, line, offset)
     end
   end
 
-  defp block_tag__24(rest, user_acc, [acc | stack], context, line, offset) do
+  defp block_tag__26(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    block_tag__25(rest, [:open] ++ acc, stack, context, line, offset)
+
+    block_tag__27(
+      rest,
+      [
+        inverted:
+          case :lists.reverse(user_acc) do
+            [one] -> one
+            many -> raise "unwrap_and_tag/3 expected a single token, got: #{inspect(many)}"
+          end
+      ] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
   end
 
-  defp block_tag__25(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp block_tag__27(rest, acc, [_, previous_acc | stack], context, line, offset) do
     block_tag__1(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp block_tag__26(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    block_tag__22(rest, [], stack, context, line, offset)
+  defp block_tag__28(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    block_tag__24(rest, [], stack, context, line, offset)
   end
 
-  defp block_tag__27(rest, acc, stack, context, line, offset) do
-    block_tag__28(rest, [], [acc | stack], context, line, offset)
+  defp block_tag__29(rest, acc, stack, context, line, offset) do
+    block_tag__30(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp block_tag__28(rest, acc, stack, context, line, offset) do
+  defp block_tag__30(rest, acc, stack, context, line, offset) do
     case open_block__0(rest, acc, [], context, line, offset) do
       {:ok, acc, rest, context, line, offset} ->
-        block_tag__29(rest, acc, stack, context, line, offset)
+        block_tag__31(rest, acc, stack, context, line, offset)
 
       {:error, _, _, _, _, _} = _error ->
         [acc | stack] = stack
-        block_tag__26(rest, acc, stack, context, line, offset)
+        block_tag__28(rest, acc, stack, context, line, offset)
     end
   end
 
-  defp block_tag__29(rest, user_acc, [acc | stack], context, line, offset) do
+  defp block_tag__31(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    block_tag__30(rest, [:open] ++ acc, stack, context, line, offset)
+
+    block_tag__32(
+      rest,
+      [
+        block:
+          case :lists.reverse(user_acc) do
+            [one] -> one
+            many -> raise "unwrap_and_tag/3 expected a single token, got: #{inspect(many)}"
+          end
+      ] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
   end
 
-  defp block_tag__30(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp block_tag__32(rest, acc, [_, previous_acc | stack], context, line, offset) do
     block_tag__1(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
@@ -9261,7 +9366,7 @@ defmodule Handlebars.Combinators do
   end
 
   defp program__1039(rest, acc, stack, context, line, offset) do
-    program__1052(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
+    program__1053(rest, [], [{rest, context, line, offset}, acc | stack], context, line, offset)
   end
 
   defp program__1041(rest, acc, stack, context, line, offset) do
@@ -9307,16 +9412,25 @@ defmodule Handlebars.Combinators do
     )
   end
 
-  defp program__1046(<<"}}", _::binary>> = rest, acc, stack, context, line, offset) do
-    program__1047(rest, acc, stack, context, line, offset)
+  defp program__1046(<<"--", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, _, _, _, acc | stack] = stack
+    program__1034(rest, acc, stack, context, line, offset)
   end
 
   defp program__1046(rest, acc, stack, context, line, offset) do
+    program__1047(rest, acc, stack, context, line, offset)
+  end
+
+  defp program__1047(<<"}}", _::binary>> = rest, acc, stack, context, line, offset) do
     program__1048(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1048(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1049(
+  defp program__1047(rest, acc, stack, context, line, offset) do
+    program__1049(rest, acc, stack, context, line, offset)
+  end
+
+  defp program__1049(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1050(
       rest,
       [<<x0::utf8>>] ++ acc,
       stack,
@@ -9333,65 +9447,65 @@ defmodule Handlebars.Combinators do
     )
   end
 
-  defp program__1048(rest, acc, stack, context, line, offset) do
+  defp program__1049(rest, acc, stack, context, line, offset) do
+    program__1048(rest, acc, stack, context, line, offset)
+  end
+
+  defp program__1050(rest, acc, stack, context, line, offset) do
     program__1047(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1049(rest, acc, stack, context, line, offset) do
-    program__1046(rest, acc, stack, context, line, offset)
+  defp program__1048(<<"}}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1051(rest, ["}}"] ++ acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp program__1047(<<"}}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1050(rest, ["}}"] ++ acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp program__1047(rest, _acc, stack, context, line, offset) do
+  defp program__1048(rest, _acc, stack, context, line, offset) do
     [_, _, _, _, acc | stack] = stack
     program__1034(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1050(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp program__1051(rest, acc, [_, previous_acc | stack], context, line, offset) do
     program__1040(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp program__1051(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+  defp program__1052(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
     program__1041(rest, [], stack, context, line, offset)
   end
 
-  defp program__1052(rest, acc, stack, context, line, offset) do
-    program__1053(rest, [], [acc | stack], context, line, offset)
+  defp program__1053(rest, acc, stack, context, line, offset) do
+    program__1054(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp program__1053(<<"{{", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1054(rest, ["{{"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  defp program__1054(<<"{{", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1055(rest, ["{{"] ++ acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp program__1053(rest, _acc, stack, context, line, offset) do
+  defp program__1054(rest, _acc, stack, context, line, offset) do
     [acc | stack] = stack
-    program__1051(rest, acc, stack, context, line, offset)
+    program__1052(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1054(<<"~", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1055(rest, ["~"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  defp program__1055(<<"~", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1056(rest, ["~"] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp program__1054(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1055(rest, [] ++ acc, stack, context, comb__line, comb__offset)
+  defp program__1055(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1056(rest, [] ++ acc, stack, context, comb__line, comb__offset)
   end
 
-  defp program__1055(<<"!", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1056(rest, ["!"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  defp program__1056(<<"!", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1057(rest, ["!"] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp program__1055(rest, _acc, stack, context, line, offset) do
+  defp program__1056(rest, _acc, stack, context, line, offset) do
     [acc | stack] = stack
-    program__1051(rest, acc, stack, context, line, offset)
+    program__1052(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1056(rest, user_acc, [acc | stack], context, line, offset) do
+  defp program__1057(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
 
-    program__1057(
+    program__1058(
       rest,
       [Enum.join(:lists.reverse(user_acc))] ++ acc,
       stack,
@@ -9401,56 +9515,56 @@ defmodule Handlebars.Combinators do
     )
   end
 
-  defp program__1057(<<"--", _::binary>> = rest, acc, stack, context, line, offset) do
-    program__1058(rest, acc, stack, context, line, offset)
-  end
-
-  defp program__1057(rest, acc, stack, context, line, offset) do
-    program__1051(rest, acc, stack, context, line, offset)
-  end
-
-  defp program__1058(rest, acc, stack, context, line, offset) do
-    program__1060(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp program__1060(rest, acc, stack, context, line, offset) do
-    program__1061(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
-  end
-
-  defp program__1061(<<"--", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1063(rest, ["--"] ++ acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp program__1061(rest, acc, stack, context, line, offset) do
-    program__1062(rest, acc, stack, context, line, offset)
-  end
-
-  defp program__1063(<<"~", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1064(rest, ["~"] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp program__1063(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1064(rest, [] ++ acc, stack, context, comb__line, comb__offset)
-  end
-
-  defp program__1064(<<"}}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1065(rest, ["}}"] ++ acc, stack, context, comb__line, comb__offset + 2)
-  end
-
-  defp program__1064(rest, acc, stack, context, line, offset) do
-    program__1062(rest, acc, stack, context, line, offset)
-  end
-
-  defp program__1065(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+  defp program__1058(<<"--", _::binary>> = rest, acc, stack, context, line, offset) do
     program__1059(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1062(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    program__1066(rest, acc, stack, context, line, offset)
+  defp program__1058(rest, acc, stack, context, line, offset) do
+    program__1052(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1066(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1067(
+  defp program__1059(rest, acc, stack, context, line, offset) do
+    program__1061(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp program__1061(rest, acc, stack, context, line, offset) do
+    program__1062(rest, [], [{rest, acc, context, line, offset} | stack], context, line, offset)
+  end
+
+  defp program__1062(<<"--", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1064(rest, ["--"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp program__1062(rest, acc, stack, context, line, offset) do
+    program__1063(rest, acc, stack, context, line, offset)
+  end
+
+  defp program__1064(<<"~", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1065(rest, ["~"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp program__1064(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1065(rest, [] ++ acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp program__1065(<<"}}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1066(rest, ["}}"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  end
+
+  defp program__1065(rest, acc, stack, context, line, offset) do
+    program__1063(rest, acc, stack, context, line, offset)
+  end
+
+  defp program__1066(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    program__1060(rest, acc, stack, context, line, offset)
+  end
+
+  defp program__1063(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    program__1067(rest, acc, stack, context, line, offset)
+  end
+
+  defp program__1067(<<x0::utf8, rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1068(
       rest,
       [<<x0::utf8>>] ++ acc,
       stack,
@@ -9467,15 +9581,15 @@ defmodule Handlebars.Combinators do
     )
   end
 
-  defp program__1066(rest, acc, stack, context, line, offset) do
-    program__1059(rest, acc, stack, context, line, offset)
+  defp program__1067(rest, acc, stack, context, line, offset) do
+    program__1060(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1059(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    program__1068(rest, acc, stack, context, line, offset)
+  defp program__1060(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    program__1069(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1067(
+  defp program__1068(
          inner_rest,
          inner_acc,
          [{rest, acc, context, line, offset} | stack],
@@ -9485,7 +9599,7 @@ defmodule Handlebars.Combinators do
        ) do
     _ = {rest, acc, context, line, offset}
 
-    program__1060(
+    program__1061(
       inner_rest,
       [],
       [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
@@ -9495,38 +9609,38 @@ defmodule Handlebars.Combinators do
     )
   end
 
-  defp program__1068(<<"--", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1069(rest, ["--"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  defp program__1069(<<"--", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1070(rest, ["--"] ++ acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp program__1068(rest, acc, stack, context, line, offset) do
-    program__1051(rest, acc, stack, context, line, offset)
+  defp program__1069(rest, acc, stack, context, line, offset) do
+    program__1052(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1069(<<"~", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1070(rest, ["~"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  defp program__1070(<<"~", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1071(rest, ["~"] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp program__1069(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1070(rest, [] ++ acc, stack, context, comb__line, comb__offset)
+  defp program__1070(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1071(rest, [] ++ acc, stack, context, comb__line, comb__offset)
   end
 
-  defp program__1070(<<"}}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    program__1071(rest, ["}}"] ++ acc, stack, context, comb__line, comb__offset + 2)
+  defp program__1071(<<"}}", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    program__1072(rest, ["}}"] ++ acc, stack, context, comb__line, comb__offset + 2)
   end
 
-  defp program__1070(rest, acc, stack, context, line, offset) do
-    program__1051(rest, acc, stack, context, line, offset)
+  defp program__1071(rest, acc, stack, context, line, offset) do
+    program__1052(rest, acc, stack, context, line, offset)
   end
 
-  defp program__1071(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp program__1072(rest, acc, [_, previous_acc | stack], context, line, offset) do
     program__1040(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
   defp program__1040(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
 
-    program__1072(
+    program__1073(
       rest,
       [Enum.join(:lists.reverse(user_acc))] ++ acc,
       stack,
@@ -9536,22 +9650,22 @@ defmodule Handlebars.Combinators do
     )
   end
 
-  defp program__1072(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    program__1073(rest, [{:lists.reverse(user_acc), offset}] ++ acc, stack, context, line, offset)
-  end
-
   defp program__1073(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    program__1074(rest, [comment: :lists.reverse(user_acc)] ++ acc, stack, context, line, offset)
+    program__1074(rest, [{:lists.reverse(user_acc), offset}] ++ acc, stack, context, line, offset)
   end
 
-  defp program__1074(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp program__1074(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    program__1075(rest, [comment: :lists.reverse(user_acc)] ++ acc, stack, context, line, offset)
+  end
+
+  defp program__1075(rest, acc, [_, previous_acc | stack], context, line, offset) do
     program__6(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
   defp program__4(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    program__1075(rest, acc, stack, context, line, offset)
+    program__1076(rest, acc, stack, context, line, offset)
   end
 
   defp program__6(
@@ -9574,17 +9688,17 @@ defmodule Handlebars.Combinators do
     )
   end
 
-  defp program__1075(rest, user_acc, [acc | stack], context, line, offset) do
-    _ = user_acc
-    program__1076(rest, [{:lists.reverse(user_acc), offset}] ++ acc, stack, context, line, offset)
-  end
-
   defp program__1076(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    program__1077(rest, [program: :lists.reverse(user_acc)] ++ acc, stack, context, line, offset)
+    program__1077(rest, [{:lists.reverse(user_acc), offset}] ++ acc, stack, context, line, offset)
   end
 
-  defp program__1077(rest, acc, _stack, context, line, offset) do
+  defp program__1077(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+    program__1078(rest, [program: :lists.reverse(user_acc)] ++ acc, stack, context, line, offset)
+  end
+
+  defp program__1078(rest, acc, _stack, context, line, offset) do
     {:ok, acc, rest, context, line, offset}
   end
 
@@ -32199,37 +32313,38 @@ defmodule Handlebars.Combinators do
   def parse(source) do
     case template(source) do
       {:ok, [program], "", _context, _line, _offset} -> {:ok, program}
-      {:error, _reason, _rest, _context, _line, offset} -> {:error, failure(source, offset, 0)}
+      {:error, _reason, _rest, _context, _line, _offset} -> failure(source, 0, [], [])
     end
   end
 
-  defp failure(source, offset, depth) do
-    rest = binary_part(source, offset, byte_size(source) - offset)
+  defp failure(source, offset, open, parsed) do
+    {:ok, [program], rest, _context, _line, _offset} =
+      statements(binary_slice(source, offset..-1//1), byte_offset: offset)
 
-    case block_tag(rest) do
-      {:ok, [:close], _rest, _context, _line, _offset} when depth == 0 ->
-        offset
+    offset = byte_size(source) - byte_size(rest)
 
-      {:ok, [:else], _rest, _context, _line, _offset} when depth == 0 ->
-        offset
-
-      {:ok, [tag], after_tag, _context, _line, _offset} ->
-        body(source, after_tag, depth(tag, depth))
-
-      {:error, _reason, _rest, _context, _line, _offset} ->
-        offset
+    with {:ok, [tag], after_tag, _context, _line, _offset} <- block_tag(rest, byte_offset: offset),
+         {:ok, open, parsed} <- step(tag, open, [program | parsed]) do
+      failure(source, byte_size(source) - byte_size(after_tag), open, parsed)
+    else
+      _error -> {:error, offset, Enum.reverse([program | parsed])}
     end
   end
 
-  defp body(source, rest, depth) do
-    {:ok, _program, after_body, _context, _line, _offset} = statements(rest)
-    offset = byte_size(source) - byte_size(after_body)
-    if after_body == "", do: offset, else: failure(source, offset, depth)
-  end
+  defp step({:close, close}, [{_kind, block, _branch} | open], parsed),
+    do: {:ok, open, [{:closed, [block, close]} | parsed]}
 
-  defp depth(:open, depth), do: depth + 1
-  defp depth(:else, depth), do: depth
-  defp depth(:close, depth), do: depth - 1
+  defp step(:inverse, [{kind, block, branch} | open], parsed)
+       when (kind == :block and branch != :inverse) or (kind == :inverted and branch == :none),
+       do: {:ok, [{kind, block, :inverse} | open], parsed}
+
+  defp step(:chain, [{:block, block, branch} | open], parsed) when branch != :inverse,
+    do: {:ok, [{:block, block, :chain} | open], parsed}
+
+  defp step({kind, block}, open, parsed) when kind in [:block, :inverted, :partial_block],
+    do: {:ok, [{kind, block, :none} | open], parsed}
+
+  defp step(_tag, _open, _parsed), do: :error
 
   defp unescape_literal(literal), do: Regex.replace(~r/\\([\\\]])/, literal, "\\1")
 

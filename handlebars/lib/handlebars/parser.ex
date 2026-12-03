@@ -7,27 +7,31 @@ defmodule Handlebars.Parser do
   @no_strip %{open: false, close: false}
 
   def parse(source) when is_binary(source) do
-    lines = line_starts(source)
+    ctx = %{source: source, lines: line_starts(source)}
 
-    case Combinators.parse(source) do
-      {:ok, program} ->
-        try do
-          {:ok, program(unpack(program), %{source: source, lines: lines})}
-        catch
-          {:parse_error, message, loc} -> {:error, error(message, loc, source)}
-        end
+    try do
+      case Combinators.parse(source) do
+        {:ok, program} ->
+          {:ok, program(unpack(program), ctx)}
 
-      {:error, offset} ->
-        position = position(%{source: source, lines: lines}, offset)
-        snippet = source |> binary_part(offset, min(20, byte_size(source) - offset))
-
-        {:error,
-         error(
-           "Parse error on line #{position.line}, column #{position.column}: unexpected #{inspect(snippet)}",
-           %{start: position, end: position},
-           source
-         )}
+        {:error, offset, parsed} ->
+          Enum.each(parsed, &check!(unpack(&1), ctx))
+          {:error, syntax_error(offset, ctx)}
+      end
+    catch
+      {:parse_error, message, loc} -> {:error, error(message, loc, source)}
     end
+  end
+
+  defp syntax_error(offset, %{source: source} = ctx) do
+    position = position(ctx, offset)
+    snippet = source |> binary_part(offset, min(20, byte_size(source) - offset))
+
+    error(
+      "Parse error on line #{position.line}, column #{position.column}: unexpected #{inspect(snippet)}",
+      %{start: position, end: position},
+      source
+    )
   end
 
   defp unpack({tag, [{[], start}, {values, finish}]})
@@ -178,6 +182,16 @@ defmodule Handlebars.Parser do
       strip: strip_flags(open, close)
     }
   end
+
+  defp check!({:program, _statements, _span} = program, ctx), do: program(program, ctx)
+
+  defp check!({:closed, [{:partial_open, [_open | rest]}, close]}, ctx) do
+    {name, _params, _hash, _rest} = call(rest, ctx)
+    validate_close!(name, close_block(close, ctx))
+  end
+
+  defp check!({:closed, [open, close]}, ctx),
+    do: validate_close!(open_block(open, ctx).path, close_block(close, ctx))
 
   defp close_block({:close, [open, path, close], _span}, ctx) do
     %{path: expr(path, ctx), strip: strip_flags(open, close), chain: false}

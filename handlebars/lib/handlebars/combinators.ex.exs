@@ -310,6 +310,7 @@ defmodule Handlebars.Combinators do
         |> repeat(lookahead_not(comment_end) |> utf8_string([], 1))
         |> concat(comment_end),
         open.(string("!"))
+        |> lookahead_not(string("--"))
         |> repeat(lookahead_not(string("}}")) |> utf8_string([], 1))
         |> string("}}")
       ])
@@ -383,56 +384,57 @@ defmodule Handlebars.Combinators do
 
   defparsec(:template, parsec(:program) |> eos())
 
-  defparsecp(
+  defparsec(
     :block_tag,
     choice([
-      parsec(:open_block) |> replace(:open),
-      parsec(:open_inverse) |> replace(:open),
-      parsec(:partial_block_open) |> replace(:open),
-      parsec(:inverse) |> replace(:else),
-      parsec(:open_inverse_chain) |> replace(:else),
-      parsec(:close_block) |> replace(:close)
+      parsec(:open_block) |> unwrap_and_tag(:block),
+      parsec(:open_inverse) |> unwrap_and_tag(:inverted),
+      parsec(:partial_block_open) |> tag(:partial_open) |> unwrap_and_tag(:partial_block),
+      parsec(:inverse) |> replace(:inverse),
+      parsec(:open_inverse_chain) |> replace(:chain),
+      parsec(:close_block) |> unwrap_and_tag(:close)
     ])
   )
 
-  defparsecp(:statements, parsec(:program))
+  defparsec(:statements, parsec(:program))
 
   # parsec:Handlebars.Combinators
 
   def parse(source) do
     case template(source) do
       {:ok, [program], "", _context, _line, _offset} -> {:ok, program}
-      {:error, _reason, _rest, _context, _line, offset} -> {:error, failure(source, offset, 0)}
+      {:error, _reason, _rest, _context, _line, _offset} -> failure(source, 0, [], [])
     end
   end
 
-  defp failure(source, offset, depth) do
-    rest = binary_part(source, offset, byte_size(source) - offset)
+  defp failure(source, offset, open, parsed) do
+    {:ok, [program], rest, _context, _line, _offset} =
+      statements(binary_slice(source, offset..-1//1), byte_offset: offset)
 
-    case block_tag(rest) do
-      {:ok, [:close], _rest, _context, _line, _offset} when depth == 0 ->
-        offset
+    offset = byte_size(source) - byte_size(rest)
 
-      {:ok, [:else], _rest, _context, _line, _offset} when depth == 0 ->
-        offset
-
-      {:ok, [tag], after_tag, _context, _line, _offset} ->
-        body(source, after_tag, depth(tag, depth))
-
-      {:error, _reason, _rest, _context, _line, _offset} ->
-        offset
+    with {:ok, [tag], after_tag, _context, _line, _offset} <- block_tag(rest, byte_offset: offset),
+         {:ok, open, parsed} <- step(tag, open, [program | parsed]) do
+      failure(source, byte_size(source) - byte_size(after_tag), open, parsed)
+    else
+      _error -> {:error, offset, Enum.reverse([program | parsed])}
     end
   end
 
-  defp body(source, rest, depth) do
-    {:ok, _program, after_body, _context, _line, _offset} = statements(rest)
-    offset = byte_size(source) - byte_size(after_body)
-    if after_body == "", do: offset, else: failure(source, offset, depth)
-  end
+  defp step({:close, close}, [{_kind, block, _branch} | open], parsed),
+    do: {:ok, open, [{:closed, [block, close]} | parsed]}
 
-  defp depth(:open, depth), do: depth + 1
-  defp depth(:else, depth), do: depth
-  defp depth(:close, depth), do: depth - 1
+  defp step(:inverse, [{kind, block, branch} | open], parsed)
+       when (kind == :block and branch != :inverse) or (kind == :inverted and branch == :none),
+       do: {:ok, [{kind, block, :inverse} | open], parsed}
+
+  defp step(:chain, [{:block, block, branch} | open], parsed) when branch != :inverse,
+    do: {:ok, [{:block, block, :chain} | open], parsed}
+
+  defp step({kind, block}, open, parsed) when kind in [:block, :inverted, :partial_block],
+    do: {:ok, [{kind, block, :none} | open], parsed}
+
+  defp step(_tag, _open, _parsed), do: :error
 
   defp unescape_literal(literal), do: Regex.replace(~r/\\([\\\]])/, literal, "\\1")
 

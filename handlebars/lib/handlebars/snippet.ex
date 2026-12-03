@@ -28,12 +28,17 @@ defmodule Handlebars.Snippet do
       prefix
       |> visible()
       |> String.graphemes()
-      |> Enum.map_join(fn
-        "\t" -> "\t"
-        _grapheme -> " "
-      end)
+      |> Enum.map_join(&padding/1)
 
     "\n\n    " <> visible(text) <> "\n    " <> padding <> "^"
+  end
+
+  defp padding("\t"), do: "\t"
+
+  defp padding(grapheme) do
+    if grapheme |> String.to_charlist() |> Enum.any?(&:unicode_util.is_wide/1),
+      do: "  ",
+      else: " "
   end
 
   defp visible(text) do

@@ -470,6 +470,13 @@ defmodule Handlebars.LiquidTest do
                "Tag or Object not properly terminated on line 1, column 4\n\n    é {{ x \n      ^"
     end
 
+    test "the caret counts wide characters as two columns" do
+      assert {:error, error} = Handlebars.from_liquid("🎉🎉{{ x | nope }}")
+
+      assert error.message ==
+               "Unknown filter 'nope' on line 1, column 16\n\n    🎉🎉{{ x | nope }}\n               ^"
+    end
+
     test "control characters show as symbols, so a bare \\r doesn't move the caret" do
       assert {:error, error} = Handlebars.from_liquid("Hi\r{{ name | shout }}\e")
 
