@@ -20,10 +20,10 @@ defmodule Handlebars.HandlebarsJS do
       raise "Handlebars.js isn't installed: run `npm ci --prefix test/js` with Node.js on the PATH"
     end
 
-    path =
-      Path.join(System.tmp_dir!(), "handlebars_js_#{System.unique_integer([:positive])}.json")
+    name = "handlebars_js_#{System.pid()}_#{System.unique_integer([:positive])}.json"
+    path = Path.join(System.tmp_dir!(), name)
 
-    File.write!(path, JSON.encode!(Enum.map(cases, &encode_case/1), &encode/2))
+    File.write!(path, JSON.encode!(Enum.map(cases, &encode_case/1), &encode/2), [:exclusive])
 
     try do
       {output, 0} = System.cmd("node", [@script, path])
