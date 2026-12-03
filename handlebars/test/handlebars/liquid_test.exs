@@ -433,34 +433,50 @@ defmodule Handlebars.LiquidTest do
   end
 
   describe "errors" do
-    test "give the line and column of what can't be converted" do
+    test "give Solid's description, line and column, and the line with a caret" do
       for {liquid, description, line, column} <- [
             {"a\n  {{ x | shout }}", "Unknown filter 'shout'", 2, 10},
             {"{% render 'footer' %}", "The 'render' tag isn't supported", 1, 1},
-            {"{% include 'footer' %}", "The 'include' tag isn't supported", 1, 1},
-            {"ok\n{% frobnicate %}", "Unknown tag 'frobnicate'", 2, 1},
-            {"{% if vip %}x", "'if' tag was never closed with 'endif'", 1, 1},
-            {"x{% endif %}", "Unexpected 'endif' tag", 1, 2},
-            {"{% if %}{% endif %}", "Syntax error in 'if' tag", 1, 1},
-            {"é {{ x ", "Output not closed with '}}'", 1, 3},
-            {"{% comment %}x", "'comment' tag was never closed with 'endcomment'", 1, 1},
-            {"{{ x | }}", "Syntax error in output", 1, 1},
-            {"{% if a %}{% else %}{% else %}{% elsif b %}{% endif %}", "Unexpected 'elsif' tag",
-             1, 31}
+            {"{% include 'footer' %}", "Unexpected tag 'include'", 1, 1},
+            {"ok\n{% frobnicate %}", "Unexpected tag 'frobnicate'", 2, 1},
+            {"{% if vip %}x", "Expected 'endif'", 1, 14},
+            {"x{% endif %}", "Unexpected tag 'endif'", 1, 2},
+            {"{% if %}{% endif %}", "Argument expected", 1, 7},
+            {"é {{ x ", "Tag or Object not properly terminated", 1, 4},
+            {"{% comment %}x", "Comment tag not terminated", 1, 15},
+            {"{{ x | }}", "Filter expected", 1, 6},
+            {"{% if a %}{% else %}{% else %}{% elsif b %}{% endif %}",
+             "Expected 'endif'. Got: Unexpected tag 'elsif'", 1, 31},
+            {"{% tablerow i in l %}{{ i | nope }}{% endtablerow %}", "Unknown filter 'nope'", 1,
+             29},
+            {"{% assign a = b | nope: c | upcase %}", "Unknown filter 'nope'", 1, 19},
+            {"{{ a | default: b | nope }}", "Unknown filter 'nope'", 1, 21}
           ] do
         assert {:error, %Liquid.Error{} = error} = Handlebars.from_liquid(liquid)
         assert {error.description, error.line, error.column} == {description, line, column}
-        assert error.message == "#{description} on line #{line}, column #{column}"
+        assert error.message =~ "#{description} on line #{line}, column #{column}\n\n    "
       end
+    end
+
+    test "the caret is under the error's column, counting bytes as Solid does" do
+      assert {:error, error} = Handlebars.from_liquid("Grüße\n\t{{ name | shout }}")
+
+      assert error.message ==
+               "Unknown filter 'shout' on line 2, column 12\n\n    \t{{ name | shout }}\n    \t          ^"
+
+      assert {:error, error} = Handlebars.from_liquid("é {{ x ")
+
+      assert error.message ==
+               "Tag or Object not properly terminated on line 1, column 4\n\n    é {{ x \n      ^"
     end
 
     test "in liquid tags, at the line and column in the template" do
       for {liquid, description, line, column} <- [
-            {"{% liquid render 'footer' %}", "The 'render' tag isn't supported", 1, 11},
-            {"{% liquid frobnicate %}", "Unknown tag 'frobnicate'", 1, 11},
+            {"{% liquid render 'footer' %}", "The 'render' tag isn't supported", 1, 10},
+            {"{% liquid frobnicate %}", "Unexpected tag 'frobnicate'", 1, 10},
             {"a\n{% liquid\n  assign x = 1\n  if x\n    echo x | shout\n  endif\n%}",
              "Unknown filter 'shout'", 5, 14},
-            {"{% liquid if a %}", "'if' tag was never closed with 'endif'", 1, 11},
+            {"{% liquid if a %}", "Expected 'endif'", 1, 18},
             {"{% liquid\n  liquid echo x | nope\n%}", "Unknown filter 'nope'", 2, 19}
           ] do
         assert {:error, error} = Handlebars.from_liquid(liquid)
@@ -472,16 +488,19 @@ defmodule Handlebars.LiquidTest do
       assert {:ok, _conversion} = Handlebars.from_liquid("{{ x | shout }}", filters: [:shout])
     end
 
-    test "convert! raises" do
-      assert_raise Liquid.Error, "Unknown tag 'x' on line 1, column 1", fn ->
-        Handlebars.from_liquid!("{% x %}")
-      end
+    test "from_liquid! raises" do
+      assert_raise Liquid.Error,
+                   "Unexpected tag 'x' on line 1, column 1\n\n    {% x %}\n    ^",
+                   fn ->
+                     Handlebars.from_liquid!("{% x %}")
+                   end
     end
 
-    test "variables/1 rejects what the values template doesn't produce" do
-      assert {:error, _} = Liquid.variables("Vname=not base64;")
-      assert {:error, _} = Liquid.variables("[list;(")
-      assert {:error, _} = Liquid.variables("hello")
+    test "Solid's strict options give the errors Solid collects" do
+      conversion = Handlebars.from_liquid!("{% if vip %}{{ missing }}{% endif %}")
+
+      assert {:error, [%Solid.UndefinedVariableError{}]} =
+               Liquid.render_variables(conversion, %{"vip" => true}, strict_variables: true)
     end
   end
 end

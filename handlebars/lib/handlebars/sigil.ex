@@ -11,7 +11,8 @@ defmodule Handlebars.Sigil do
       iex> [_content, %Handlebars.AST.MustacheStatement{}, _bang] = template.ast.body
 
   A template that doesn't parse raises a `CompileError` at its line in your file. The message
-  ends with the line and column in the template:
+  gives the line and column in the template, then the template's line with a caret under the
+  error:
 
       # lib/my_app/email.ex, line 3
       ~HANDLEBARS\"\"\"
@@ -20,6 +21,9 @@ defmodule Handlebars.Sigil do
       {{/unless}}
       \"\"\"
       # ** (CompileError) lib/my_app/email.ex:4: Handlebars template error: if doesn't match unless - 1:3
+      #
+      #     {{#if member}}
+      #        ^
   """
 
   alias Handlebars.Template

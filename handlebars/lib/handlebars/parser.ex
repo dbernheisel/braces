@@ -2,7 +2,7 @@ defmodule Handlebars.Parser do
   @moduledoc false
 
   alias Handlebars.AST
-  alias Handlebars.{Combinators, ParseError}
+  alias Handlebars.{Combinators, ParseError, Snippet}
 
   @no_strip %{open: false, close: false}
 
@@ -14,7 +14,7 @@ defmodule Handlebars.Parser do
         try do
           {:ok, program(unpack(program), %{source: source, lines: lines})}
         catch
-          {:parse_error, message, loc} -> {:error, error(message, loc)}
+          {:parse_error, message, loc} -> {:error, error(message, loc, source)}
         end
 
       {:error, offset} ->
@@ -24,7 +24,8 @@ defmodule Handlebars.Parser do
         {:error,
          error(
            "Parse error on line #{position.line}, column #{position.column}: unexpected #{inspect(snippet)}",
-           %{start: position, end: position}
+           %{start: position, end: position},
+           source
          )}
     end
   end
@@ -37,11 +38,12 @@ defmodule Handlebars.Parser do
   defp unpack(values) when is_list(values), do: Enum.map(values, &unpack/1)
   defp unpack(value), do: value
 
-  defp error(message, nil), do: %ParseError{message: message}
+  defp error(message, nil, _source), do: %ParseError{message: message, description: message}
 
-  defp error(message, loc) do
+  defp error(message, loc, source) do
     %ParseError{
-      message: message,
+      message: message <> Snippet.at_utf16_column(source, loc.start.line, loc.start.column),
+      description: message,
       line: loc.start.line,
       column: loc.start.column,
       end_line: loc.end.line,
@@ -469,9 +471,7 @@ defmodule Handlebars.Parser do
 
   defp line_starts(source) do
     breaks =
-      ~r/\r\n|\r|\n/
-      |> Regex.scan(source, return: :index)
-      |> Enum.map(fn [{index, length}] -> index + length end)
+      for {index, length} <- :binary.matches(source, ["\r\n", "\r", "\n"]), do: index + length
 
     Enum.with_index([0 | breaks], fn start, index -> {index + 1, start} end)
   end

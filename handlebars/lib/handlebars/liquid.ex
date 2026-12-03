@@ -1,119 +1,139 @@
-defmodule Handlebars.Liquid do
-  @moduledoc """
-  How `Handlebars.from_liquid/2` converts Liquid templates, in Solid's dialect, to Handlebars
-  templates that Mailtrap can render, and how to compute their variables.
+if Code.ensure_loaded?(Solid) do
+  defmodule Handlebars.Liquid do
+    @moduledoc """
+    How `Handlebars.from_liquid/2` converts Liquid templates to Handlebars templates, and how to
+    compute their variables. Both need [Solid](https://hex.pm/packages/solid): Solid parses
+    the Liquid, and Solid renders the variables.
 
-  Mailtrap's Handlebars has no helpers, filters or comparisons: only variables, `#if`,
-  `#unless`, `#each` and `#with`. So the text of the Liquid template stays in the Handlebars
-  template, and everything Liquid computes becomes a variable that the caller supplies for
-  each recipient:
+    The Handlebars it writes uses only variables, `#if` and `#each`, with no helpers, filters or
+    comparisons. So the text of the Liquid template stays in the Handlebars template, and
+    everything Liquid computes becomes a variable that the caller supplies for each recipient:
 
-    * Each output, such as `{{ first_name | capitalize }}`, becomes `{{{first_name_capitalize}}}`.
-      Triple braces, because Liquid doesn't HTML-escape output.
-    * `{{ x | default: "there" }}` becomes `{{#if x}}{{{x}}}{{else}}there{{/if}}`.
-    * Each `if`, `elsif`, `unless` and `when` branch becomes `{{#if flag}}`, where `flag` is
-      true when Liquid would take that branch.
-    * A `for` loop becomes `{{#each list}}`, a list holding one set of variables per
-      iteration; its `else` becomes `{{else}}`.
-    * `assign` and `capture` produce no output, so they're left out.
-    * `tablerow`, `ifchanged`, `liquid`, `cycle`, `increment`, `decrement`, and `for` loops that
-      use `break` or `continue` become one variable holding their output.
+      * Each output, such as `{{ first_name | capitalize }}`, becomes `{{{first_name_capitalize}}}`.
+        Triple braces, because Liquid doesn't HTML-escape output.
+      * `{{ x | default: "there" }}` becomes `{{#if x}}{{{x}}}{{else}}there{{/if}}`.
+      * Each `if`, `elsif`, `unless` and `when` branch becomes `{{#if flag}}`, where `flag` is
+        true when Liquid would take that branch.
+      * A `for` loop becomes `{{#each list}}`, a list holding one set of variables per
+        iteration; its `else` becomes `{{else}}`.
+      * `assign` and `capture` produce no output, so they're left out.
+      * `tablerow`, `ifchanged`, `cycle`, `increment`, `decrement`, and `for` loops that use
+        `break` or `continue` become one variable holding their output.
 
-  The variables are computed by Liquid itself: `Handlebars.from_liquid/2` also returns a values template,
-  your template with its text left out and every output, branch and loop recorded. Render it
-  with Solid, with the same data, and `variables/1` reads the variables from the result. With
-  Solid installed, `render_variables/3` does both.
+    The variables are computed by Solid itself: the conversion's `values_template` is your
+    template's parse tree with its text left out and every output, branch and loop recorded.
+    `render_variables/3` renders it with the data the Liquid template would get.
 
-      iex> {:ok, conversion} = Handlebars.from_liquid(~s(Hi {{ first_name | default: "there" }}!))
-      iex> conversion.handlebars
-      "Hi {{#if first_name}}{{{first_name}}}{{else}}there{{/if}}!"
-      iex> Handlebars.Liquid.render_variables(conversion, %{"first_name" => "Ada"})
-      {:ok, %{"first_name" => "Ada"}}
-  """
-
-  @doc """
-  Reads a recipient's variables from the rendered values template: a map of names to strings,
-  `true` for branches taken, and lists of maps for loops, ready to send to Mailtrap as
-  template variables.
-
-      iex> Handlebars.Liquid.variables("Vname=QWRh;Tif_vip;[for_item_in_items;(Vitem=YQ==;)(Vitem=Yg==;)]")
-      {:ok, %{"name" => "Ada", "if_vip" => true, "for_item_in_items" => [%{"item" => "a"}, %{"item" => "b"}]}}
-  """
-  def variables(rendered) when is_binary(rendered), do: decode(rendered, [{:frame, %{}}])
-
-  if Code.ensure_loaded?(Solid) do
-    @doc """
-    Renders the conversion's values template with Solid and reads the variables from it.
-    `data` and `opts` are what `Solid.render/3` takes for the original template.
-
-    Only defined when Solid is installed.
+        iex> {:ok, conversion} = Handlebars.from_liquid(~s(Hi {{ first_name | default: "there" }}!))
+        iex> conversion.handlebars
+        "Hi {{#if first_name}}{{{first_name}}}{{else}}there{{/if}}!"
+        iex> Handlebars.Liquid.render_variables(conversion, %{"first_name" => "Ada"})
+        {:ok, %{"first_name" => "Ada"}}
     """
-    def render_variables(
-          %Handlebars.Liquid.Conversion{values_template: values_template},
-          data,
-          opts \\ []
-        ) do
-      with {:ok, template} <- Solid.parse(values_template),
-           {:ok, rendered, _errors} <- Solid.render(template, data, opts) do
-        variables(IO.iodata_to_binary(rendered))
+
+    alias Handlebars.Liquid.{Conversion, Converter, Error}
+
+    @doc false
+    def convert(liquid, opts) do
+      with {:ok, template} <- parse(liquid),
+           :ok <- check(template, liquid, Keyword.get(opts, :filters, [])) do
+        {ast, values} = Converter.convert(template.parsed_template)
+
+        {:ok,
+         %Conversion{
+           ast: ast,
+           handlebars: Handlebars.to_string(ast),
+           values_template: %{template | parsed_template: values}
+         }}
       end
     end
-  end
 
-  defp decode(<<c, rest::binary>>, stack) when c in ~c" \t\r\n", do: decode(rest, stack)
+    defp parse(liquid) do
+      case Solid.parse(liquid) do
+        {:ok, template} ->
+          {:ok, template}
 
-  defp decode("V" <> rest, stack) do
-    with {:ok, name, "=" <> rest} <- name(rest),
-         [encoded, rest] <- :binary.split(rest, ";"),
-         {:ok, value} <- Base.decode64(encoded) do
-      decode(rest, put(stack, name, value))
-    else
-      _ -> {:error, "Invalid value record"}
+        {:error, %Solid.TemplateError{errors: [error | _]}} ->
+          {:error,
+           Error.exception(
+             description: error.reason,
+             line: error.meta.line,
+             column: error.meta.column,
+             source: liquid
+           )}
+      end
+    end
+
+    defp check(template, liquid, filters) do
+      case Converter.unsupported(template.parsed_template, filters) do
+        nil ->
+          :ok
+
+        {loc, description} ->
+          {:error,
+           Error.exception(
+             description: description,
+             line: loc.line,
+             column: loc.column,
+             source: liquid
+           )}
+      end
+    end
+
+    @doc """
+    Renders a conversion's variables for one recipient: a map of names to strings, `true` for
+    branches taken, and lists of maps for loops, ready to pass to a Handlebars renderer with the
+    conversion's `handlebars`. `data` and `opts` are what `Solid.render/3` takes for the
+    original template.
+
+    When Solid reports an error rendering a tag, such as comparing a string with a number, the
+    result is that error's text, `{:error, "Liquid error (line 7): …"}`. Errors in an output,
+    such as dividing by zero, become its text, as Solid renders them. With Solid's
+    `strict_variables` or `strict_filters` options, what Solid collects is
+    `{:error, [exception]}`.
+    """
+    def render_variables(%Conversion{values_template: template}, data, opts \\ []) do
+      case Solid.render(template, data, opts) do
+        {:ok, output, _errors} -> collect(output, %{})
+        {:error, errors, _output} -> {:error, errors}
+      end
+    end
+
+    defp collect([], variables), do: {:ok, variables}
+
+    defp collect([head | tail], variables) do
+      with {:ok, variables} <- collect(head, variables), do: collect(tail, variables)
+    end
+
+    defp collect({:value, name, value}, variables), do: {:ok, Map.put(variables, name, value)}
+    defp collect({:flag, name}, variables), do: {:ok, Map.put(variables, name, true)}
+
+    defp collect({:loop, name, output}, variables) do
+      with {:ok, variables, frames} <- frames(output, variables, []) do
+        {:ok, Map.put(variables, name, Enum.reverse(frames))}
+      end
+    end
+
+    defp collect(text, variables) when is_binary(text) do
+      case String.trim(text) do
+        "" -> {:ok, variables}
+        error -> {:error, error}
+      end
+    end
+
+    defp frames([], variables, frames), do: {:ok, variables, frames}
+
+    defp frames([head | tail], variables, frames) do
+      with {:ok, variables, frames} <- frames(head, variables, frames),
+           do: frames(tail, variables, frames)
+    end
+
+    defp frames({:frame, nil, output}, variables, frames) do
+      with {:ok, frame} <- collect(output, %{}), do: {:ok, variables, [frame | frames]}
+    end
+
+    defp frames(output, variables, frames) do
+      with {:ok, variables} <- collect(output, variables), do: {:ok, variables, frames}
     end
   end
-
-  defp decode("T" <> rest, stack) do
-    case name(rest) do
-      {:ok, name, ";" <> rest} -> decode(rest, put(stack, name, true))
-      _ -> {:error, "Invalid branch record"}
-    end
-  end
-
-  defp decode("[" <> rest, stack) do
-    case name(rest) do
-      {:ok, name, ";" <> rest} -> decode(rest, [{:list, name, []} | stack])
-      _ -> {:error, "Invalid loop record"}
-    end
-  end
-
-  defp decode("(" <> rest, [{:list, _, _} | _] = stack), do: decode(rest, [{:frame, %{}} | stack])
-
-  defp decode(")" <> rest, [{:frame, frame}, {:list, name, frames} | stack]),
-    do: decode(rest, [{:list, name, [frame | frames]} | stack])
-
-  defp decode("]" <> rest, [{:list, name, frames} | stack]),
-    do: decode(rest, put(stack, name, Enum.reverse(frames)))
-
-  defp decode("Liquid error" <> _ = rendered, _stack),
-    do: {:error, hd(Regex.run(~r/\ALiquid error \(line \d+\): [^\n\[\]();]*/, rendered))}
-
-  defp decode("", [{:frame, variables}]), do: {:ok, variables}
-  defp decode("", _stack), do: {:error, "Unexpected end of the rendered values"}
-
-  defp decode(<<c::utf8, _::binary>>, _stack),
-    do: {:error, "Unexpected #{inspect(<<c::utf8>>)} in the rendered values"}
-
-  defp decode(_rendered, _stack), do: {:error, "Invalid rendered values"}
-
-  defp name(text) do
-    case Regex.run(~r/\A[a-z0-9_]+/, text) do
-      [name] -> {:ok, name, binary_part(text, byte_size(name), byte_size(text) - byte_size(name))}
-      nil -> :error
-    end
-  end
-
-  defp put([{:frame, frame} | stack], name, value),
-    do: [{:frame, Map.put(frame, name, value)} | stack]
-
-  defp put([list | stack], name, value), do: [list | put(stack, name, value)]
 end

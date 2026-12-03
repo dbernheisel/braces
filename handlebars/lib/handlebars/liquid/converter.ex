@@ -1,382 +1,476 @@
-defmodule Handlebars.Liquid.Converter do
-  @moduledoc false
+if Code.ensure_loaded?(Solid) do
+  defmodule Handlebars.Liquid.Converter do
+    @moduledoc false
 
-  alias Handlebars.AST
-  alias Handlebars.Liquid.Parser
+    alias Handlebars.{AST, WhitespaceControl}
+    alias Handlebars.Liquid.Record
+    alias Solid.Tags
 
-  @capture "__hbs_value"
-  @reserved ~w(this true false null undefined else if unless each with lookup log)
-  @operators [
-    {"==", " eq "},
-    {"!=", " ne "},
-    {"<>", " ne "},
-    {">=", " ge "},
-    {"<=", " le "},
-    {">", " gt "},
-    {"<", " lt "}
-  ]
+    @reserved ~w(this true false null undefined else if unless each with lookup log)
+    @operators %{
+      ==: "eq",
+      !=: "ne",
+      <>: "ne",
+      >=: "ge",
+      <=: "le",
+      >: "gt",
+      <: "lt",
+      contains: "contains"
+    }
 
-  def convert(nodes, source) do
-    state = %{source: source, keys: %{}, used: MapSet.new()}
+    def unsupported(entries, custom_filters) do
+      filters = standard_filters() ++ Enum.map(custom_filters, &to_string/1)
 
-    {items, values, state} =
-      if Parser.breaks?(nodes) do
-        once = ["{% for __hbs_once in (1..1) %}", source, "{% endfor %}"]
-        {[{:out, "template"}], capture(0, once, "template"), state}
-      else
-        nodes(nodes, state)
-      end
+      entries
+      |> problems(filters)
+      |> Enum.min_by(fn {loc, _description} -> {loc.line, loc.column} end, fn -> nil end)
+    end
 
-    {items, constants, _state} = escape(items, false, state)
-    {%AST.Program{body: ast(items)}, lay_out([constants, values], source)}
-  end
+    def convert(entries) do
+      state = %{keys: %{}, used: MapSet.new()}
 
-  defp lay_out(values, source) do
-    newlines = for {offset, 1} <- :binary.matches(source, "\n"), do: offset
-
-    {laid_out, _line} =
-      values
-      |> List.flatten()
-      |> Enum.map_reduce(0, fn
-        {:at, offset}, line ->
-          target = Enum.count(newlines, &(&1 < offset))
-          padding = max(target - line, 0)
-          {String.duplicate("\n", padding), line + padding}
-
-        text, line ->
-          {text, line + length(:binary.matches(text, "\n"))}
-      end)
-
-    IO.iodata_to_binary(laid_out)
-  end
-
-  defp nodes(nodes, state) do
-    {items, {values, state}} =
-      Enum.flat_map_reduce(nodes, {[], state}, fn node, {values, state} ->
-        {items, node_values, state} = node(node, state)
-        {items, {[values, node_values], state}}
-      end)
-
-    {items, values, state}
-  end
-
-  defp node(%{type: type, text: text}, state) when type in [:text, :raw],
-    do: {[{:text, text}], [], state}
-
-  defp node(%{type: :comment}, state), do: {[], [], state}
-
-  defp node(%{type: :output, expression: expression}, state) do
-    source = slice(state, expression.start, expression.finish)
-
-    case expression do
-      %{argument: {:literal, [string: text], _}, filters: []} ->
-        {[{:text, text}], [], state}
-
-      %{filters: [_ | _] = filters} ->
-        case List.last(filters) do
-          %{name: "default", arguments: [{:literal, [string: fallback], _}]} ->
-            default(expression, fallback, state)
-
-          _filter ->
-            output(expression, source, state)
+      {items, values, state} =
+        if breaks?(entries) do
+          {[{:out, "template"}], [Record.value("template", entries)], state}
+        else
+          nodes(entries, state)
         end
 
-      _expression ->
-        output(expression, source, state)
+      {items, constants, _state} = escape(items, false, state)
+      {%AST.Program{body: ast(items)}, List.flatten([constants, values])}
     end
-  end
 
-  defp node(%{type: type, name: name} = node, state)
-       when type == :capture or (type == :tag and name == "assign"),
-       do: {[], [{:at, node.start}, slice(state, node)], clear(state)}
-
-  defp node(%{type: :for, breaks: false} = node, state) do
-    {list, state} = unique(state, slug(markup(slice(state, node.tag))))
-    frame = %{state | keys: %{}, used: MapSet.new()}
-    {items, values, frame} = nodes(node.body, frame)
-    {items, constants, _frame} = escape(items, true, frame)
-
-    {else_items, else_values, state} = otherwise(node.else, state)
-
-    values = [
-      ["[", list, ";", tag(state, node.tag), "(", constants, values, ")"],
-      else_values,
-      [tag(state, node.end_tag), "]"]
-    ]
-
-    {[{:each, list, items, else_items}], values, clear(state)}
-  end
-
-  defp node(%{type: :if} = node, state) do
-    {branches, state} =
-      Enum.map_reduce(node.branches, state, fn branch, state ->
-        {flag, state} = unique(state, slug(markup(slice(state, branch.tag))))
-        {items, values, state} = body(branch.body, state)
-        {{flag, items, [tag(state, branch.tag), "T", flag, ";", values]}, state}
-      end)
-
-    {else_items, else_values, state} = otherwise(node.else, state)
-
-    items =
-      List.foldr(branches, else_items, fn {flag, items, _values}, else_items ->
-        [{:if, flag, items, else_items}]
-      end)
-
-    values = [Enum.map(branches, &elem(&1, 2)), else_values, tag(state, node.end_tag)]
-    {items, values, state}
-  end
-
-  defp node(%{type: :case} = node, state) do
-    subject = markup(slice(state, node.tag))
-
-    {clauses, state} =
-      node.clauses
-      |> Enum.flat_map(&when_values(state, &1))
-      |> Enum.map_reduce(state, fn {markup, tag, clause}, state ->
-        {flag, state} = unique(state, slug(subject <> " " <> markup))
-        {items, values, state} = body(clause.body, state)
-        {{{:if, flag, items, nil}, [tag, "T", flag, ";", values]}, state}
-      end)
-
-    values = [tag(state, node.tag), Enum.map(clauses, &elem(&1, 1)), tag(state, node.end_tag)]
-    {Enum.map(clauses, &elem(&1, 0)), values, state}
-  end
-
-  defp node(node, state) do
-    source = slice(state, node)
-    {name, state} = unique(state, slug(markup(source)))
-    {[{:out, name}], capture(node.start, source, name), clear(state)}
-  end
-
-  defp when_values(state, %{tag: %{name: "when", values: [_, _ | _] = values}} = clause) do
-    for {start, finish} <- values do
-      value = slice(state, start, finish)
-      {"when " <> value, [{:at, start}, "{% when ", value, " %}"], clause}
+    defp standard_filters do
+      Solid.StandardFilter.__info__(:functions)
+      |> Keyword.keys()
+      |> List.delete(:apply)
+      |> Enum.map(&Atom.to_string/1)
     end
-  end
 
-  defp when_values(state, clause),
-    do: [{markup(slice(state, clause.tag)), tag(state, clause.tag), clause}]
+    defp problems(%Tags.RenderTag{loc: loc}, _filters),
+      do: [{loc, "The 'render' tag isn't supported"}]
 
-  defp otherwise(nil, state), do: {nil, [], state}
+    defp problems(%Solid.Filter{function: name, loc: loc} = filter, filters) do
+      arguments = problems([filter.positional_arguments, filter.named_arguments], filters)
+      if name in filters, do: arguments, else: [{loc, "Unknown filter '#{name}'"} | arguments]
+    end
 
-  defp otherwise(%{tag: tag, body: body}, state) do
-    {items, values, state} = body(body, state)
-    {items, [tag(state, tag), values], state}
-  end
+    defp problems(%_{} = struct, filters), do: struct |> Map.from_struct() |> problems(filters)
+    defp problems(map, filters) when is_map(map), do: map |> Map.values() |> problems(filters)
 
-  defp body(nodes, state) do
-    {items, values, state} = nodes(nodes, state)
-    {items, constants, state} = escape(items, true, state)
-    {items, [constants, values], state}
-  end
+    defp problems(list, filters) when is_list(list),
+      do: Enum.flat_map(list, &problems(&1, filters))
 
-  defp output(expression, source, state) do
-    {name, state} = keyed(state, {:output, source}, slug(source))
-    {[{:out, name}], capture(expression.start, ["{{ ", source, " }}"], name), state}
-  end
+    defp problems(tuple, filters) when is_tuple(tuple),
+      do: tuple |> Tuple.to_list() |> problems(filters)
 
-  defp default(expression, fallback, state) do
-    finish =
-      case Enum.drop(expression.filters, -1) do
-        [] -> argument_finish(expression.argument)
-        filters -> List.last(filters).finish
+    defp problems(_value, _filters), do: []
+
+    defp nodes(entries, state) do
+      {items, {values, state}} =
+        Enum.flat_map_reduce(entries, {[], state}, fn entry, {values, state} ->
+          {items, entry_values, state} = node(entry, state)
+          {items, {[values, entry_values], state}}
+        end)
+
+      {items, values, state}
+    end
+
+    defp node(%Solid.Text{text: text}, state), do: {[{:text, text}], [], state}
+    defp node(%Tags.RawTag{text: text}, state), do: {[{:text, text}], [], state}
+
+    defp node(%tag{}, state) when tag in [Tags.CommentTag, Tags.DocTag, Tags.InlineCommentTag],
+      do: {[], [], state}
+
+    defp node(%Solid.Object{} = object, state), do: output(object, state)
+    defp node(%Tags.EchoTag{object: object}, state), do: output(object, state)
+
+    defp node(%tag{} = entry, state) when tag in [Tags.AssignTag, Tags.CaptureTag],
+      do: {[], [entry], clear(state)}
+
+    defp node(%Tags.IfTag{} = tag, state) do
+      branches = [
+        {"#{tag.tag_name} #{describe(tag.condition)}", tag.condition, tag.body}
+        | for(
+            {condition, body} <- tag.elsifs,
+            do: {"elsif #{describe(condition)}", condition, body}
+          )
+      ]
+
+      {branches, state} =
+        Enum.map_reduce(branches, state, fn {label, condition, body}, state ->
+          {flag, state} = unique(state, slug(label))
+          {items, values, state} = body(body, state)
+          {{flag, items, condition, List.flatten([Record.flag(flag), values])}, state}
+        end)
+
+      {else_items, else_values, state} = otherwise(tag.else_body, state)
+
+      items =
+        List.foldr(branches, else_items, fn {flag, items, _condition, _values}, else_items ->
+          [{:if, flag, items, else_items}]
+        end)
+
+      [{_flag, _items, _condition, body} | elsifs] = branches
+
+      tag = %{
+        tag
+        | body: body,
+          elsifs: for({_flag, _items, condition, values} <- elsifs, do: {condition, values}),
+          else_body: List.flatten(else_values)
+      }
+
+      {items, [tag], state}
+    end
+
+    defp node(%Tags.CaseTag{} = tag, state) do
+      subject = describe(tag.argument)
+
+      {cases, state} =
+        tag.cases
+        |> Enum.flat_map(fn
+          {:else, body} -> [{:else, "else", body}]
+          {values, body} -> for value <- values, do: {[value], "when #{describe(value)}", body}
+        end)
+        |> Enum.map_reduce(state, fn {values, label, body}, state ->
+          {flag, state} = unique(state, slug(subject <> " " <> label))
+          {items, body_values, state} = body(body, state)
+          when_case = {values, List.flatten([Record.flag(flag), body_values])}
+          {{{:if, flag, items, nil}, when_case}, state}
+        end)
+
+      {Enum.map(cases, &elem(&1, 0)), [%{tag | cases: Enum.map(cases, &elem(&1, 1))}], state}
+    end
+
+    defp node(%Tags.ForTag{} = tag, state) do
+      if breaks?(tag.body), do: opaque(tag, state), else: loop(tag, state)
+    end
+
+    defp node(entry, state), do: opaque(entry, state)
+
+    defp opaque(entry, state) do
+      {name, state} = unique(state, slug(describe(entry)))
+      {[{:out, name}], [Record.value(name, [entry])], clear(state)}
+    end
+
+    defp loop(tag, state) do
+      {list, state} = unique(state, slug(describe(tag)))
+      frame = %{state | keys: %{}, used: MapSet.new()}
+      {items, values, frame} = nodes(tag.body, frame)
+      {items, constants, _frame} = escape(items, true, frame)
+      {else_items, else_values, state} = otherwise(tag.else_body, state)
+
+      tag = %{
+        tag
+        | body: [Record.frame([constants, values])],
+          else_body: List.flatten(else_values)
+      }
+
+      {[{:each, list, items, else_items}], [Record.loop(list, [tag])], clear(state)}
+    end
+
+    defp breaks?(entries) when is_list(entries), do: Enum.any?(entries, &breaks?/1)
+    defp breaks?(%tag{}) when tag in [Tags.BreakTag, Tags.ContinueTag], do: true
+
+    defp breaks?(%Tags.IfTag{} = tag),
+      do: breaks?([tag.body, tag.else_body | Enum.map(tag.elsifs, &elem(&1, 1))])
+
+    defp breaks?(%Tags.CaseTag{cases: cases}), do: breaks?(Enum.map(cases, &elem(&1, 1)))
+
+    defp breaks?(%tag{body: body}) when tag in [Tags.CaptureTag, Tags.IfchangedTag],
+      do: breaks?(body)
+
+    defp breaks?(_entry), do: false
+
+    defp otherwise([], state), do: {nil, [], state}
+    defp otherwise(body, state), do: body(body, state)
+
+    defp body(entries, state) do
+      {items, values, state} = nodes(entries, state)
+      {items, constants, state} = escape(items, true, state)
+      {items, [constants, values], state}
+    end
+
+    defp output(%Solid.Object{argument: %Solid.Literal{value: text}, filters: []}, state)
+         when is_binary(text),
+         do: {[{:text, text}], [], state}
+
+    defp output(%Solid.Object{} = object, state) do
+      case List.last(object.filters) do
+        %Solid.Filter{
+          function: "default",
+          positional_arguments: [%Solid.Literal{value: fallback}],
+          named_arguments: named
+        }
+        when is_binary(fallback) and map_size(named) == 0 ->
+          default(object, fallback, state)
+
+        _filter ->
+          {name, state} = keyed(state, {:output, without_locs(object)}, slug(describe(object)))
+          {[{:out, name}], [Record.value(name, [object])], state}
       end
-
-    prefix = slice(state, expression.start, finish)
-    {name, state} = keyed(state, {:default, prefix}, slug(prefix))
-    values = capture(expression.start, ["{{ ", prefix, ~s( | default: "" }})], name)
-
-    case fallback do
-      "" ->
-        {[{:out, name}], values, state}
-
-      fallback ->
-        {else_items, constants, state} = escape([{:text, fallback}], true, state)
-        {[{:if, name, [{:out, name}], else_items}], [constants, values], state}
     end
-  end
 
-  defp argument_finish({_type, _values, {_start, finish}}), do: finish
+    defp default(object, fallback, state) do
+      {filters, [default]} = Enum.split(object.filters, -1)
+      prefix = %{object | filters: filters}
+      {name, state} = keyed(state, {:default, without_locs(prefix)}, slug(describe(prefix)))
+      empty = %Solid.Literal{value: "", loc: default.loc}
+      default = %{default | positional_arguments: [empty]}
+      values = [Record.value(name, [%{object | filters: filters ++ [default]}])]
 
-  defp capture(offset, liquid, name) do
-    [
-      {:at, offset},
-      "{% capture ",
-      @capture,
-      " %}",
-      liquid,
-      "{% endcapture %}V",
-      name,
-      "={{ ",
-      @capture,
-      " | base64_encode }};"
-    ]
-  end
+      case fallback do
+        "" ->
+          {[{:out, name}], values, state}
 
-  defp escape(items, nested, state) do
-    items = merge_text(items)
-    last = length(items) - 1
+        fallback ->
+          {else_items, constants, state} = escape([{:text, fallback}], true, state)
+          {[{:if, name, [{:out, name}], else_items}], [constants, values], state}
+      end
+    end
 
-    {escaped, {values, state}} =
-      items
-      |> Enum.with_index()
-      |> Enum.flat_map_reduce({[], state}, fn
-        {{:text, text}, index}, {values, state} ->
-          after_mustache =
-            if index == 0, do: nested, else: not match?({:text, _}, Enum.at(items, index - 1))
+    defp escape(items, nested, state) do
+      items = merge_text(items)
+      last = length(items) - 1
 
-          followed = index < last or nested
-          {pieces, constants, state} = escape_text(text, followed, state)
-          guard = if after_mustache and String.starts_with?(text, "}"), do: [:guard], else: []
-          {guard ++ pieces, {[values, constants], state}}
+      {escaped, {values, state}} =
+        items
+        |> Enum.with_index()
+        |> Enum.flat_map_reduce({[], state}, fn
+          {{:text, text}, index}, {values, state} ->
+            after_mustache =
+              if index == 0, do: nested, else: not match?({:text, _}, Enum.at(items, index - 1))
 
-        {item, _index}, acc ->
-          {[item], acc}
-      end)
+            followed = index < last or nested
+            {pieces, constants, state} = escape_text(text, followed, state)
+            guard = if after_mustache and String.starts_with?(text, "}"), do: [:guard], else: []
+            {guard ++ pieces, {[values, constants], state}}
 
-    escaped = merge_content(escaped)
-    escaped = if nested, do: standalone_guards(escaped), else: escaped
-    {escaped, values, state}
-  end
+          {item, _index}, acc ->
+            {[item], acc}
+        end)
 
-  defp escape_text(text, followed, state) do
-    {parts, [last]} = text |> String.split("{{") |> Enum.split(-1)
+      escaped = merge_content(escaped)
+      escaped = if nested, do: standalone_guards(escaped), else: escaped
+      {escaped, values, state}
+    end
 
-    {pieces, {values, state}} =
-      Enum.flat_map_reduce(parts, {[], state}, fn part, {values, state} ->
-        {part, trailing} = split_trailing(part, ~c"\\")
-        {constant, constant_values, state} = constant(trailing, state)
-        {[{:content, part}] ++ constant ++ [{:content, "{{"}], {[values, constant_values], state}}
-      end)
+    defp escape_text(text, followed, state) do
+      {parts, [last]} = text |> String.split("{{") |> Enum.split(-1)
 
-    {last, trailing} = if followed, do: split_trailing(last, ~c"{"), else: {last, ""}
-    {constant, constant_values, state} = constant(trailing, state)
-    {pieces ++ [{:content, last} | constant], [values, constant_values], state}
-  end
+      {pieces, {values, state}} =
+        Enum.flat_map_reduce(parts, {[], state}, fn part, {values, state} ->
+          {part, trailing} = split_trailing(part, ~c"\\")
+          {constant, constant_values, state} = constant(trailing, state)
 
-  defp split_trailing(text, chars) do
-    kept =
-      text
-      |> :binary.bin_to_list()
-      |> Enum.reverse()
-      |> Enum.drop_while(&(&1 in chars))
-      |> length()
+          {[{:content, part}] ++ constant ++ [{:content, "{{"}],
+           {[values, constant_values], state}}
+        end)
 
-    {binary_part(text, 0, kept), binary_part(text, kept, byte_size(text) - kept)}
-  end
+      {last, trailing} = if followed, do: split_trailing(last, ~c"{"), else: {last, ""}
+      {constant, constant_values, state} = constant(trailing, state)
+      {pieces ++ [{:content, last} | constant], [values, constant_values], state}
+    end
 
-  defp constant("", state), do: {[], [], state}
+    defp split_trailing(text, chars) do
+      kept =
+        text
+        |> :binary.bin_to_list()
+        |> Enum.reverse()
+        |> Enum.drop_while(&(&1 in chars))
+        |> length()
 
-  defp constant(text, state) do
-    {name, state} = keyed(state, {:constant, text}, "text")
-    {[{:out, name}], ["V", name, "=", Base.encode64(text), ";"], state}
-  end
+      {binary_part(text, 0, kept), binary_part(text, kept, byte_size(text) - kept)}
+    end
 
-  defp merge_text([{:text, a}, {:text, b} | rest]), do: merge_text([{:text, a <> b} | rest])
-  defp merge_text([item | rest]), do: [item | merge_text(rest)]
-  defp merge_text([]), do: []
+    defp constant("", state), do: {[], [], state}
 
-  defp merge_content([{:content, a}, {:content, b} | rest]),
-    do: merge_content([{:content, a <> b} | rest])
+    defp constant(text, state) do
+      {name, state} = keyed(state, {:constant, text}, "text")
+      {[{:out, name}], [Record.value(name, [text])], state}
+    end
 
-  defp merge_content([{:content, ""} | rest]), do: merge_content(rest)
-  defp merge_content([item | rest]), do: [item | merge_content(rest)]
-  defp merge_content([]), do: []
+    defp merge_text([{:text, a}, {:text, b} | rest]), do: merge_text([{:text, a <> b} | rest])
+    defp merge_text([item | rest]), do: [item | merge_text(rest)]
+    defp merge_text([]), do: []
 
-  defp standalone_guards(items) do
-    items =
-      case items do
-        [{:content, text} | _] ->
-          if String.match?(text, ~r/\A\s*?\n/u), do: [:guard | items], else: items
+    defp merge_content([{:content, a}, {:content, b} | rest]),
+      do: merge_content([{:content, a <> b} | rest])
 
-        _items ->
+    defp merge_content([{:content, ""} | rest]), do: merge_content(rest)
+    defp merge_content([item | rest]), do: [item | merge_content(rest)]
+    defp merge_content([]), do: []
+
+    defp standalone_guards(items) do
+      items =
+        case items do
+          [{:content, text} | _] ->
+            if WhitespaceControl.leading_newline?(text), do: [:guard | items], else: items
+
+          _items ->
+            items
+        end
+
+      case List.last(items) do
+        {:content, text} ->
+          if WhitespaceControl.trailing_newline?(text), do: items ++ [:guard], else: items
+
+        _item ->
           items
       end
+    end
 
-    case List.last(items) do
-      {:content, text} ->
-        if String.match?(text, ~r/\n\s*?\z/u), do: items ++ [:guard], else: items
+    defp ast(items), do: Enum.map(items, &ast_item/1)
 
-      _item ->
-        items
+    defp ast_item({:content, text}), do: %AST.ContentStatement{value: text, original: text}
+    defp ast_item({:out, name}), do: %AST.MustacheStatement{path: path(name), escaped: false}
+    defp ast_item(:guard), do: %AST.CommentStatement{value: ""}
+    defp ast_item({:if, name, items, else_items}), do: block("if", name, items, else_items)
+    defp ast_item({:each, name, items, else_items}), do: block("each", name, items, else_items)
+
+    defp block(helper, name, items, else_items) do
+      strip = %{open: false, close: false}
+
+      %AST.BlockStatement{
+        path: path(helper),
+        params: [path(name)],
+        program: %AST.Program{body: ast(items)},
+        inverse: else_items && %AST.Program{body: ast(else_items)},
+        open_strip: strip,
+        inverse_strip: else_items && strip,
+        close_strip: strip
+      }
+    end
+
+    defp path(name), do: %AST.PathExpression{head: name, original: name, parts: [name]}
+
+    defp keyed(state, key, base) do
+      case state.keys do
+        %{^key => name} ->
+          {name, state}
+
+        _keys ->
+          {name, state} = unique(state, base)
+          {name, %{state | keys: Map.put(state.keys, key, name)}}
+      end
+    end
+
+    defp unique(state, base) do
+      name =
+        [base]
+        |> Stream.concat(Stream.map(Stream.iterate(2, &(&1 + 1)), &"#{base}_#{&1}"))
+        |> Enum.find(&(not MapSet.member?(state.used, &1)))
+
+      {name, %{state | used: MapSet.put(state.used, name)}}
+    end
+
+    defp clear(state), do: %{state | keys: %{}}
+
+    defp without_locs(%Solid.Parser.Loc{}), do: nil
+
+    defp without_locs(%struct{} = value),
+      do: struct(struct, value |> Map.from_struct() |> without_locs())
+
+    defp without_locs(map) when is_map(map),
+      do: Map.new(map, fn {key, value} -> {key, without_locs(value)} end)
+
+    defp without_locs(list) when is_list(list), do: Enum.map(list, &without_locs/1)
+
+    defp without_locs(tuple) when is_tuple(tuple),
+      do: tuple |> Tuple.to_list() |> without_locs() |> List.to_tuple()
+
+    defp without_locs(value), do: value
+
+    defp describe(%Solid.Object{argument: argument, filters: filters}),
+      do: Enum.map_join([argument | filters], " | ", &describe/1)
+
+    defp describe(%Solid.Filter{function: name} = filter) do
+      named =
+        for {key, value} <- Enum.sort(filter.named_arguments), do: "#{key}: #{describe(value)}"
+
+      case Enum.map(filter.positional_arguments, &describe/1) ++ named do
+        [] -> name
+        arguments -> name <> ": " <> Enum.join(arguments, ", ")
+      end
+    end
+
+    defp describe(%Solid.Literal{value: %Solid.Literal.Empty{}}), do: "empty"
+    defp describe(%Solid.Literal{value: %Solid.Literal.Blank{}}), do: "blank"
+    defp describe(%Solid.Literal{value: value}), do: to_string(value)
+    defp describe(%Solid.Variable{} = variable), do: to_string(variable)
+
+    defp describe(%Solid.Range{start: start, finish: finish}),
+      do: "#{describe(start)}..#{describe(finish)}"
+
+    defp describe(%Solid.UnaryCondition{} = condition) do
+      describe(condition.argument, condition.argument_filters) <>
+        describe_child(condition.child_condition)
+    end
+
+    defp describe(%Solid.BinaryCondition{} = condition) do
+      left = describe(condition.left_argument, condition.left_argument_filters)
+      right = describe(condition.right_argument, condition.right_argument_filters)
+
+      "#{left} #{@operators[condition.operator]} #{right}" <>
+        describe_child(condition.child_condition)
+    end
+
+    defp describe(%Tags.ForTag{} = tag),
+      do: describe_loop("for", tag, if(tag.reversed, do: ["reversed"], else: []))
+
+    defp describe(%Tags.TablerowTag{} = tag), do: describe_loop("tablerow", tag, [])
+
+    defp describe(%Tags.CycleTag{name: name, values: values}),
+      do: Enum.map_join(["cycle" | List.wrap(name)] ++ values, " ", &describe/1)
+
+    defp describe(%Tags.CounterTag{operation: operation, argument: argument}),
+      do: "#{operation} #{describe(argument)}"
+
+    defp describe(%Tags.IfchangedTag{}), do: "ifchanged"
+    defp describe(text) when is_binary(text), do: text
+    defp describe(_entry), do: "value"
+
+    defp describe(argument, filters), do: Enum.map_join([argument | filters], " | ", &describe/1)
+
+    defp describe_child(nil), do: ""
+    defp describe_child({relation, condition}), do: " #{relation} #{describe(condition)}"
+
+    defp describe_loop(name, tag, modifiers) do
+      parameters =
+        for {key, value} <- Enum.sort(tag.parameters), do: "#{key}: #{describe(value)}"
+
+      Enum.join(
+        [name, describe(tag.variable), "in", describe(tag.enumerable)] ++ modifiers ++ parameters,
+        " "
+      )
+    end
+
+    defp slug(text) do
+      slug =
+        text
+        |> String.downcase()
+        |> underscore()
+        |> String.trim("_")
+        |> String.slice(0, 48)
+        |> String.trim_trailing("_")
+
+      cond do
+        slug == "" -> "value"
+        :binary.first(slug) in ?0..?9 -> "v_" <> slug
+        slug in @reserved -> slug <> "_value"
+        true -> slug
+      end
+    end
+
+    defp underscore(text) do
+      for <<byte <- text>>, reduce: "" do
+        slug ->
+          cond do
+            byte in ?a..?z or byte in ?0..?9 -> slug <> <<byte>>
+            String.ends_with?(slug, "_") -> slug
+            true -> slug <> "_"
+          end
+      end
     end
   end
-
-  defp ast(items), do: Enum.map(items, &ast_item/1)
-
-  defp ast_item({:content, text}), do: %AST.ContentStatement{value: text, original: text}
-  defp ast_item({:out, name}), do: %AST.MustacheStatement{path: path(name), escaped: false}
-  defp ast_item(:guard), do: %AST.CommentStatement{value: ""}
-  defp ast_item({:if, name, items, else_items}), do: block("if", name, items, else_items)
-  defp ast_item({:each, name, items, else_items}), do: block("each", name, items, else_items)
-
-  defp block(helper, name, items, else_items) do
-    strip = %{open: false, close: false}
-
-    %AST.BlockStatement{
-      path: path(helper),
-      params: [path(name)],
-      program: %AST.Program{body: ast(items)},
-      inverse: else_items && %AST.Program{body: ast(else_items)},
-      open_strip: strip,
-      inverse_strip: else_items && strip,
-      close_strip: strip
-    }
-  end
-
-  defp path(name), do: %AST.PathExpression{head: name, original: name, parts: [name]}
-
-  defp keyed(state, key, base) do
-    case state.keys do
-      %{^key => name} ->
-        {name, state}
-
-      _keys ->
-        {name, state} = unique(state, base)
-        {name, %{state | keys: Map.put(state.keys, key, name)}}
-    end
-  end
-
-  defp unique(state, base) do
-    name =
-      [base]
-      |> Stream.concat(Stream.map(Stream.iterate(2, &(&1 + 1)), &"#{base}_#{&1}"))
-      |> Enum.find(&(not MapSet.member?(state.used, &1)))
-
-    {name, %{state | used: MapSet.put(state.used, name)}}
-  end
-
-  defp clear(state), do: %{state | keys: %{}}
-
-  defp slug(text) do
-    slug =
-      @operators
-      |> Enum.reduce(String.downcase(text), fn {operator, word}, text ->
-        String.replace(text, operator, word)
-      end)
-      |> String.replace(~r/[^a-z0-9]+/, "_")
-      |> String.trim("_")
-      |> String.slice(0, 48)
-      |> String.trim_trailing("_")
-
-    cond do
-      slug == "" -> "value"
-      String.match?(slug, ~r/\A[0-9]/) -> "v_" <> slug
-      slug in @reserved -> slug <> "_value"
-      true -> slug
-    end
-  end
-
-  defp markup(source) do
-    case Regex.run(~r/\A\{%-?\s*(.*?)\s*-?%\}/s, source) do
-      [_, markup] -> markup
-      nil -> source
-    end
-  end
-
-  defp tag(state, tag), do: [{:at, tag.start}, slice(state, tag)]
-
-  defp slice(state, %{start: start, finish: finish}), do: slice(state, start, finish)
-  defp slice(state, start, finish), do: binary_part(state.source, start, finish - start)
 end

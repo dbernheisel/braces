@@ -32,6 +32,8 @@ defmodule Handlebars.SigilTest do
     error = assert_raise CompileError, fn -> Code.compile_string(code, "email.ex") end
     assert error.file =~ "email.ex"
     assert error.line == 6
-    assert Exception.message(error) =~ "Handlebars template error: if doesn't match unless - 1:3"
+
+    assert Exception.message(error) =~
+             "Handlebars template error: if doesn't match unless - 1:3\n\n    {{#if member}}\n       ^"
   end
 end

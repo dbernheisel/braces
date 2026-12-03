@@ -1,6 +1,6 @@
 defmodule Handlebars.TestRenderer do
   @moduledoc """
-  Renders Mailtrap's Handlebars subset (variables, `#if`, `#unless`, `#each`, `#with`, each
+  Renders Handlebars without custom helpers (variables, `#if`, `#unless`, `#each`, `#with`, each
   with `else`) from `Handlebars.parse/2`'s AST, the way Handlebars.js does.
   """
 

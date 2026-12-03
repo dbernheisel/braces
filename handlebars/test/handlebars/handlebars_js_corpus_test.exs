@@ -29,7 +29,7 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
     assert tuple_size(parses) > 700
   end
 
-  describe "renders in Mailtrap's subset" do
+  describe "renders without custom helpers" do
     subset =
       for {%{"template" => template} = render, index} <- Enum.with_index(renders),
           Map.has_key?(render, "output") and TestRenderer.supports?(template),
@@ -90,7 +90,9 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
     case parse do
       %{"error" => message} ->
         assert {:error, %Handlebars.ParseError{} = error} = Handlebars.parse(template)
-        unless String.starts_with?(message, "Parse error"), do: assert(error.message == message)
+
+        unless String.starts_with?(message, "Parse error"),
+          do: assert(error.description == message)
 
       %{"ast" => ast, "print" => print} ->
         assert {:ok, program} = Handlebars.parse(template)

@@ -1,7 +1,7 @@
 defmodule Handlebars.Template do
   @moduledoc """
   A Handlebars template checked at compile time by `Handlebars.Sigil`: its `source`, which is
-  what a renderer such as Mailtrap takes, and its parsed `ast`. `to_string/1` gives the source.
+  what a Handlebars renderer takes, and its parsed `ast`. `to_string/1` gives the source.
   """
   @enforce_keys [:source, :ast]
   defstruct [:source, :ast]

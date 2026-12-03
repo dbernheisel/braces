@@ -297,11 +297,11 @@ defmodule Handlebars.WhitespaceControl do
     end
   end
 
-  defp trailing_newline?(text) do
+  def trailing_newline?(text) do
     text |> trailing_space() |> String.contains?("\n")
   end
 
-  defp leading_newline?(text) do
+  def leading_newline?(text) do
     text |> String.to_charlist() |> Enum.take_while(&(&1 in @js_spaces)) |> Enum.member?(?\n)
   end
 

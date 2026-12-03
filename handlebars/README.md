@@ -1,24 +1,33 @@
 # Handlebars
 
-Handlebars templates in Elixir, and converters between Liquid and the Handlebars that
-Mailtrap's email templates render. The Handlebars AST is the hub: Liquid converts to it, and it
-prints as Handlebars source or converts to Liquid.
+Handlebars templates in Elixir, and converters between Handlebars and Liquid. The library
+parses only Handlebars; Liquid is read and checked by [Solid](https://hex.pm/packages/solid),
+an optional dependency. The Handlebars AST is the hub: Liquid converts to it, and it prints as
+Handlebars source or converts to Liquid.
 
 - `Handlebars.parse/2`: a port of Handlebars.js's
   [handlebars-parser](https://github.com/handlebars-lang/handlebars-parser) (2.2.4, commit
   `c3c048f`). It gives the same AST, locations and whitespace control.
 - `Handlebars.to_string/1`: an AST as Handlebars source.
 - `~HANDLEBARS`: a template checked at compile time (`Handlebars.Sigil`).
-- `Handlebars.from_liquid/2`: Liquid, in [Solid](https://hex.pm/packages/solid)'s dialect, to
-  a Handlebars AST and its source.
-- `Handlebars.to_liquid/1`: a Handlebars AST, in Mailtrap's subset, to Liquid that Solid
-  renders as Handlebars.js renders the Handlebars.
+- `Handlebars.from_liquid/2`: Liquid, as Solid parses it, to a Handlebars AST and its source.
+  Only defined when Solid is installed.
+- `Handlebars.to_liquid/1`: a Handlebars AST without custom helpers to Liquid that Solid
+  renders as Handlebars.js renders the Handlebars. When Solid is installed, the Liquid is
+  checked with `Solid.parse/2`.
+
+| | Without Solid | With Solid |
+| --- | --- | --- |
+| `parse/2`, `to_string/1`, `~HANDLEBARS` | ✓ | ✓ |
+| `to_liquid/1` | ✓ | ✓, its Liquid checked by Solid |
+| `from_liquid/2`, `Handlebars.Liquid.render_variables/3` | not defined | ✓ |
 
 ## Liquid to Handlebars
 
-Mailtrap's Handlebars has variables, `#if`, `#unless`, `#each` and `#with`, but no helpers,
-filters or comparisons. So the converter keeps the Liquid template's text in the Handlebars
-template and turns everything Liquid computes into a variable, filled in for each recipient.
+The Handlebars it writes uses only variables, `#if` and `#each`: no helpers, filters or
+comparisons, which many Handlebars renderers don't offer. So the converter keeps the Liquid
+template's text in the Handlebars template and turns everything Liquid computes into a
+variable, filled in for each recipient.
 
 ```elixir
 {:ok, conversion} = Handlebars.from_liquid(~s(Hi {{ first_name | default: "there" }}!))
@@ -29,16 +38,17 @@ conversion.ast
 conversion.handlebars
 #=> "Hi {{#if first_name}}{{{first_name}}}{{else}}there{{/if}}!"
 
-# For each recipient, with Solid installed:
+# For each recipient:
 Handlebars.Liquid.render_variables(conversion, %{"first_name" => "Ada"})
 #=> {:ok, %{"first_name" => "Ada"}}
 ```
 
-Liquid computes the variables itself. `conversion.values_template` is your template with its
-text left out and every output, branch and loop recorded. Render it with the data the Liquid
-template would get, using Solid's default tags, and `Handlebars.Liquid.variables/1` reads the
-variables from the result. `render_variables/3` does both when Solid is installed. Solid is an
-optional dependency; the converter itself doesn't use it.
+Solid computes the variables itself. `Solid.parse/2` reads the Liquid, and the converter walks
+Solid's parse tree. `conversion.values_template` is a `Solid.Template` built from that same
+tree: your template with its text left out and every output, branch and loop wrapped in a
+record of its variable. `render_variables/3` renders it with Solid, with the data and options
+the Liquid template would get, and collects the records into the variables. No Liquid is
+printed or parsed again on the way.
 
 Rendering the Handlebars template with these variables gives exactly what Solid renders for
 the Liquid template. The tests check this by rendering with Handlebars.js 4.7.10:
@@ -50,7 +60,8 @@ the Liquid template. The tests check this by rendering with Handlebars.js 4.7.10
 When Solid reports an error while rendering a tag, such as comparing a string with a number,
 `render_variables/3` returns that error, `{:error, "Liquid error (line 7): …"}`, with the
 line in your template. Errors in an output, such as dividing by zero, become its text, as in
-Solid.
+Solid. With Solid's `strict_variables` or `strict_filters` options, it returns the errors Solid
+collects, `{:error, [exception]}`.
 
 ### Converted
 
@@ -66,6 +77,7 @@ Solid.
 | `{% assign %}`, `{% capture %}`, `{% comment %}`, `{% # %}`, `{% doc %}` | Nothing: they print nothing. |
 | `{% raw %}` | Its text, escaped. |
 | `{%-`, `-%}`, `{{-`, `-}}` | Applied, as Solid applies them. |
+| `{% liquid %}` | Its tags, converted like any others, as Solid parses them. |
 
 Variables are named after their Liquid: `{{ user.name | upcase }}` is `user_name_upcase` and
 `{% if count > 2 %}` is `if_count_gt_2`. When a name is taken, a number is added: `x_2`. Names
@@ -87,22 +99,31 @@ These become a single `{{{variable}}}` holding their whole output, because Handl
 express them:
 
 - `{% tablerow %}`, `{% ifchanged %}`, `{% cycle %}`, `{% increment %}`, `{% decrement %}`
-- `{% liquid %}`, whose lines are checked like any other tags
 - a `{% for %}` loop that uses `{% break %}` or `{% continue %}`
 - the whole template, when it has a `{% break %}` or `{% continue %}` outside a loop, which in
   Solid ends the template
 
 ### Not converted
 
-`from_liquid/2` returns a `Handlebars.Liquid.Error` with the line and column (both from 1) for:
+`from_liquid/2` returns a `Handlebars.Liquid.Error` with the line and column (both from 1, the
+column in bytes, as Solid counts) for:
 
-- `{% render %}` and `{% include %}`, which need a file system
-- unknown tags
-- filters that aren't Solid's standard filters, unless named in the `:filters` option. Solid
+- what `Solid.parse/2` rejects, with Solid's description: syntax errors, blocks that aren't
+  closed, and tags Solid doesn't know, such as `{% include %}`
+- `{% render %}`, which needs a file system
+- filters that aren't in `Solid.StandardFilter`, unless named in the `:filters` option. Solid
   renders an unknown filter as if it weren't there; the converter won't guess.
-- syntax errors, and blocks that aren't closed
 
 Filters inside `if` conditions, which Solid allows with an option, are a syntax error.
+
+The error's message shows the template's line with a caret under the column:
+
+```
+Unknown filter 'shout' on line 2, column 11
+
+    {{ name | shout }}
+              ^
+```
 
 ## Handlebars to Liquid
 
@@ -116,10 +137,11 @@ control is already applied, and writes Liquid that renders the same text:
 #=> {:ok, "{% for __each_1 in items %}{{ forloop.index0 | join: \",\" | escape | … }}: …{% endfor %}"}
 ```
 
-It converts Mailtrap's subset: text, `{{value}}` and `{{{value}}}` with paths (`a.b`, `a.[0]`,
-`this`, `../`), `{{#if}}`, `{{#unless}}`, `{{#each}}` and `{{#with}}` with `{{else}}` and
-`{{else if …}}`, block parameters, and `@index`, `@first`, `@last`, `@key` and `@root`.
-Comments are left out.
+It converts templates without custom helpers: text, `{{value}}` and `{{{value}}}` with paths
+(`a.b`, `a.[0]`, `this`, `../`), `{{#if}}`, `{{#unless}}`, `{{#each}}` and `{{#with}}` with
+`{{else}}` and `{{else if …}}`, block parameters, and `@index`, `@first`, `@last`, `@key` and
+`@root`. Comments are left out. When Solid is installed, `to_liquid/1` parses its Liquid with
+`Solid.parse/2` before returning it, and a Liquid Solid rejects is a `Handlebars.ConversionError`.
 
 The Liquid does what Handlebars does, not what Liquid would:
 
@@ -160,9 +182,20 @@ handlebars.js's spec that the subset covers, and random templates from StreamDat
 ## Handlebars parser
 
 `Handlebars.parse/2` gives `Handlebars.AST` structs, with each node's `loc` (`line` from 1,
-`column` from 0, in UTF-16 code units as Handlebars.js counts them). `Handlebars.Printer.print/1` prints an AST as
-handlebars-parser's `PrintVisitor` does, and `Handlebars.to_string/1` prints it as Handlebars
-source.
+`column` from 0, in UTF-16 code units as Handlebars.js counts them).
+`Handlebars.Printer.print/1` prints an AST as handlebars-parser's `PrintVisitor` does, and
+`Handlebars.to_string/1` prints it as Handlebars source.
+
+A template that doesn't parse is a `Handlebars.ParseError`. Its `description` is
+Handlebars.js's message, and its `message` adds the template's line with a caret under the
+error, as does the `CompileError` from `~HANDLEBARS`:
+
+```
+if doesn't match each - 1:3
+
+    {{#if a}}{{/each}}
+       ^
+```
 
 The tests compare it with upstream:
 
@@ -170,7 +203,7 @@ The tests compare it with upstream:
   spec files and its Mustache spec, 731 of them. Our AST, locations included, and its printed
   form must equal what @handlebars/parser 2.2.4 gives, and templates it rejects we reject.
   `Handlebars.to_string/1` of each AST must parse back to the same AST.
-  209 of them are rendered by Handlebars.js in the spec; the ones in Mailtrap's subset must
+  209 of them are rendered by Handlebars.js in the spec; the ones without custom helpers must
   render the same with the tests' renderer. `test/fixtures/handlebars_js_corpus.json` holds
   upstream's results; `test/js/extract_handlebars_corpus.js` rebuilds it from a handlebars.js
   checkout.
@@ -180,16 +213,15 @@ The tests compare it with upstream:
 
 ## Development
 
-Both parsers are written with [NimbleParsec](https://hex.pm/packages/nimble_parsec), in
-`lib/handlebars/combinators.ex.exs` and `lib/handlebars/liquid/combinators.ex.exs`. The `.ex`
-files beside them are generated, so the library doesn't need NimbleParsec at runtime. After
-changing a grammar, regenerate them:
+The Handlebars parser is written with [NimbleParsec](https://hex.pm/packages/nimble_parsec), in
+`lib/handlebars/combinators.ex.exs`. The `.ex` file beside it is generated, so the library
+doesn't need NimbleParsec at runtime. After changing the grammar, regenerate it:
 
 ```sh
 mix compile.nimble
 ```
 
-The tests render with Handlebars.js, so they need Node.js and the packages pinned in
+The tests render with Handlebars.js and with Solid, so they need Node.js and the packages pinned in
 `test/js/package.json`:
 
 ```sh

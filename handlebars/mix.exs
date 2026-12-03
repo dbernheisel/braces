@@ -1,7 +1,7 @@
 defmodule Handlebars.MixProject do
   use Mix.Project
 
-  @generated_parsers ["lib/handlebars/combinators.ex", "lib/handlebars/liquid/combinators.ex"]
+  @generated_parsers ["lib/handlebars/combinators.ex"]
 
   def project do
     [
