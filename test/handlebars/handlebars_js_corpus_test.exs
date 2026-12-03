@@ -6,7 +6,7 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
   """
   use ExUnit.Case, async: true
 
-  alias Handlebars.{ASTCase, Printer, TestRenderer}
+  alias Handlebars.{ASTCase, HandlebarsJS, Printer}
 
   @corpus "test/fixtures/handlebars_js_corpus.json"
   @external_resource @corpus
@@ -29,23 +29,47 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
     assert tuple_size(parses) > 700
   end
 
-  describe "renders without custom helpers" do
-    subset =
-      for {%{"template" => template} = render, index} <- Enum.with_index(renders),
-          Map.has_key?(render, "output") and TestRenderer.supports?(template),
-          do: {template, index}
+  describe "Handlebars.render/3" do
+    @ordered_renders @corpus
+                     |> File.read!()
+                     |> JSON.decode(nil, object_finish: &{{:object, Enum.reverse(&1)}, &2})
+                     |> elem(0)
+                     |> then(fn {:object, pairs} -> :proplists.get_value("renders", pairs) end)
+                     |> Enum.map(fn {:object, pairs} -> :proplists.get_value("input", pairs) end)
 
-    for {template, index} <- subset do
+    for {%{"template" => template} = render, index} <- Enum.with_index(renders),
+        Map.has_key?(render, "output") do
       @index index
+      @kind (cond do
+               template =~ "{{#*inline" ->
+                 :inline_partials
+
+               template =~ "{{#each" and
+                   HandlebarsJS.keys_unsorted?(Enum.at(@ordered_renders, index)) ->
+                 :map_order
+
+               true ->
+                 :render
+             end)
 
       test "render #{index}: #{inspect(String.slice(template, 0, 60))}", %{renders: renders} do
         %{"template" => template, "input" => input, "output" => output} = elem(renders, @index)
-        assert TestRenderer.render(template, input) == output
-      end
-    end
+        rendered = Handlebars.render_to_string(Handlebars.compile!(template), input)
 
-    test "there are enough of them to mean something" do
-      assert unquote(length(subset)) > 40
+        case @kind do
+          :render ->
+            assert rendered == {:ok, output}
+
+          :map_order ->
+            assert [rendered] == HandlebarsJS.render_many([{template, input}]),
+                   "with the keys of each map sorted"
+
+          :inline_partials ->
+            assert {:error,
+                    %Handlebars.RenderError{description: "Inline partials aren't supported"}} =
+                     rendered
+        end
+      end
     end
   end
 

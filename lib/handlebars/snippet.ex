@@ -36,9 +36,13 @@ defmodule Handlebars.Snippet do
   defp padding("\t"), do: "\t"
 
   defp padding(grapheme) do
-    if grapheme |> String.to_charlist() |> Enum.any?(&:unicode_util.is_wide/1),
-      do: "  ",
-      else: " "
+    case :unicode.characters_to_list(grapheme) do
+      codepoints when is_list(codepoints) ->
+        if Enum.any?(codepoints, &:unicode_util.is_wide/1), do: "  ", else: " "
+
+      _partial ->
+        ""
+    end
   end
 
   defp visible(text) do

@@ -9,6 +9,8 @@ and it prints as Handlebars source or converts to Liquid.
   [handlebars-parser](https://github.com/handlebars-lang/handlebars-parser) (2.2.4, commit
   `c3c048f`). It gives the same AST, locations and whitespace control.
 - `Handlebars.to_string/1`: an AST as Handlebars source.
+- `Handlebars.compile/2` and `Handlebars.render/3`: render a template with data, as
+  Handlebars.js 4.7.10 renders it.
 - `~HANDLEBARS`: a template checked at compile time (`Handlebars.Sigil`).
 - `Handlebars.from_liquid/2`: Liquid, as Solid parses it, to a Handlebars AST and its source.
   Only defined when Solid is available.
@@ -18,9 +20,77 @@ and it prints as Handlebars source or converts to Liquid.
 
 | | Without Solid | With Solid |
 | --- | --- | --- |
-| `parse/2`, `to_string/1`, `~HANDLEBARS` | ✓ | ✓ |
+| `parse/2`, `to_string/1`, `~HANDLEBARS`, `compile/2`, `render/3` | ✓ | ✓ |
 | `to_liquid/1` | ✓ | ✓, its Liquid checked by Solid |
 | `from_liquid/2`, `Handlebars.Liquid.render_variables/3` | not defined | ✓ |
+
+## Rendering
+
+```elixir
+template = Handlebars.compile!("<ul>{{#each items}}<li>{{name}}</li>{{else}}None{{/each}}</ul>")
+
+Handlebars.render_to_string(template, %{"items" => [%{"name" => "Tea & cake"}]})
+#=> {:ok, "<ul><li>Tea &amp; cake</li></ul>"}
+
+Handlebars.render(template, %{items: [%{name: "Ada"}]})
+#=> {:ok, iodata}
+```
+
+`compile/2` parses once; render the template as many times as you like. `render/3` also takes
+a `~HANDLEBARS` template, checked at compile time, or an AST from `parse/2`. It walks the AST:
+no code is generated and no atoms are created.
+
+Data is looked up and written as Handlebars.js does:
+
+- Each key is looked up in maps, then in struct fields. A key is tried as a string first, then
+  as an atom that already exists, so decoded JSON and atom-keyed maps both work. Lists have
+  `length` and indexes (`items.[0]`), and strings have `length`.
+- `false`, `nil`, `""`, `0` and `[]` are false in `#if`, `#unless` and `#with`.
+- Numbers and booleans are written as JavaScript writes them (`1.0` is `1`), lists as their
+  elements joined with commas, and maps as `[object Object]`. Structs that implement
+  `String.Chars`, such as `Date`, are written with it.
+- `{{value}}` escapes `&`, `<`, `>`, `"`, `'`, `` ` `` and `=`. `{{{value}}}`, `{{&value}}`,
+  values made with `Handlebars.safe/1` and `{:safe, iodata}` tuples are written as they are.
+
+The helpers are Handlebars.js's built-ins: `if`, `unless`, `each`, `with`, `lookup` and `log`
+(to `Logger`), with `{{else}}`, `{{else if}}`, block params (`{{#each items as |item i|}}`),
+`@index`, `@key`, `@first`, `@last`, `@root` and `../`. A block named after a value renders as
+a Mustache section. `{{#> name}}…{{/name}}` renders its block, since no partial is registered.
+
+Options: `strict: true` makes a missing value an error, `no_escape: true` turns escaping off,
+and `data: %{...}` adds `@` variables, as Handlebars.js's options of the same names do.
+
+What can't be rendered is a `Handlebars.RenderError`, at the tag that failed, with the line and
+the same caret as a `ParseError`:
+
+```
+"name" not defined in [object Object] - 1:5
+
+    Hi {{name}}
+         ^
+```
+
+Where it differs from Handlebars.js:
+
+- Other helpers, partials, inline partials (`{{#*inline}}`) and decorators are errors. A value
+  called with arguments, like `{{name "x"}}`, is `name is not a function`, where Handlebars.js
+  reports a JavaScript `TypeError` from its generated code.
+- `#each` over a map can't follow the order keys were added in, since Elixir maps don't keep
+  it. It walks keys that are array indexes in numeric order, then the others sorted.
+- `#with` and blocks only step into a new context, for `../`, when the value isn't equal to
+  the current one. Handlebars.js compares objects by identity, and we compare them by value,
+  so a block over an equal copy of the context doesn't add a level: in
+  `{{#with a}}{{#with ../b}}{{../k}}{{/with}}{{/with}}` with equal `a` and `b`, `../k` is
+  `a.k` in Handlebars.js and the root's `k` here.
+- Output is joined as text. Handlebars.js joins a block's outputs with JavaScript's `+`, which
+  adds numbers: `{{{a}}}{{{b}}}` with 1 and 2 gives `3` there, and `12` here.
+- Templates are parsed by our port of @handlebars/parser 2.2.4, not by the parser Handlebars.js
+  4.7.10 bundles. That parser rejects a few templates 2.2.4 accepts (`{{a.0}}`, `{{(helper)}}`),
+  and strips the whitespace around a few `{{else if}}` chains differently.
+
+The tests compare it with Handlebars.js 4.7.10 rendering @handlebars/parser 2.2.4's AST: the
+spec's renders without custom helpers, cases for each feature in strict mode and not, and a
+StreamData property of random templates and data.
 
 ## Liquid to Handlebars
 
@@ -220,7 +290,7 @@ The tests compare it with upstream:
   form must equal what @handlebars/parser 2.2.4 gives, and templates it rejects we reject.
   `Handlebars.to_string/1` of each AST must parse back to the same AST.
   209 of them are rendered by Handlebars.js in the spec; the ones without custom helpers must
-  render the same with the tests' renderer. `test/fixtures/handlebars_js_corpus.json` holds
+  render the same with `Handlebars.render/3`, and inline partials must be its error. `test/fixtures/handlebars_js_corpus.json` holds
   upstream's results; `test/js/extract_handlebars_corpus.js` rebuilds it from a handlebars.js
   checkout.
 - `test/handlebars/parser_spec_test.exs` runs handlebars-parser's `spec/parser.js`, whose 105

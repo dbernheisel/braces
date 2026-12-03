@@ -1,12 +1,12 @@
 defmodule Handlebars.LiquidCase do
   @moduledoc """
-  Checks that converted Liquid renders as Solid renders the Liquid: in Handlebars.js, and in
-  `Handlebars.TestRenderer`.
+  Checks that converted Liquid renders as Solid renders the Liquid: in Handlebars.js, and with
+  `Handlebars.render/3`.
   """
 
   import ExUnit.Assertions
 
-  alias Handlebars.{ASTCase, HandlebarsJS, Liquid, TestRenderer}
+  alias Handlebars.{ASTCase, HandlebarsJS, Liquid}
 
   def assert_same(liquid, datasets, opts \\ []) do
     [conversion] = assert_same_many([{liquid, datasets}], opts)
@@ -68,7 +68,8 @@ defmodule Handlebars.LiquidCase do
       """
 
       assert handlebars_js == {:ok, expected}, "Handlebars.js\n" <> message
-      assert TestRenderer.render(conversion.handlebars, variables) == expected, message
+      template = Handlebars.compile!(conversion.handlebars)
+      assert Handlebars.render_to_string(template, variables) == {:ok, expected}, message
     end)
 
     Enum.map(checks, &elem(&1, 1))

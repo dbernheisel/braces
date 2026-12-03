@@ -14,7 +14,8 @@ defmodule Handlebars do
 
   import Kernel, except: [to_string: 1]
 
-  alias Handlebars.{Parser, Source, WhitespaceControl}
+  alias Handlebars.{AST, Parser, Renderer, RenderError, SafeString, Source, Template}
+  alias Handlebars.WhitespaceControl
 
   @doc """
   Parses a Handlebars template into its AST, after whitespace control.
@@ -52,6 +53,113 @@ defmodule Handlebars do
   `Handlebars.AST.ContentStatement`'s `value` is the text as written.
   """
   def parse_without_processing(source) when is_binary(source), do: Parser.parse(source)
+
+  @doc """
+  Parses a template for `render/3`: a `Handlebars.Template` with its source and AST. Takes the
+  options of `parse/2`. A `~HANDLEBARS` template (`Handlebars.Sigil`) is the same struct,
+  parsed at compile time.
+
+      iex> {:ok, template} = Handlebars.compile("Hi {{name}}")
+      iex> Handlebars.render_to_string(template, %{"name" => "Ana"})
+      {:ok, "Hi Ana"}
+  """
+  def compile(source, opts \\ []) when is_binary(source) do
+    with {:ok, ast} <- parse(source, opts), do: {:ok, %Template{source: source, ast: ast}}
+  end
+
+  @doc """
+  Like `compile/2`, raising `Handlebars.ParseError` when the template doesn't parse.
+  """
+  def compile!(source, opts \\ []) do
+    case compile(source, opts) do
+      {:ok, template} -> template
+      {:error, error} -> raise error
+    end
+  end
+
+  @doc """
+  Renders a template with `data`, as Handlebars.js 4.7.10 renders it, to iodata.
+
+  Takes a `Handlebars.Template`, from `compile/2` or `~HANDLEBARS`, or an AST from `parse/2`.
+  It reads the AST as it renders: nothing is compiled to code and no atoms are created.
+
+  Values are looked up and written as Handlebars.js does:
+
+    * a path looks up each key in maps, then in struct fields; a key is tried as a string
+      first, then as an atom that already exists, so decoded JSON and atom-keyed maps both
+      work. Lists have `length` and indexes (`items.[0]`), and strings have `length`;
+    * `false`, `nil`, `""`, `0` and `[]` are false in `#if`, `#unless` and `#with`
+      (`includeZero=true` counts `0` as true in `#if`);
+    * numbers, `true` and `false` are written as JavaScript writes them, lists as their
+      elements joined with commas, and maps as `[object Object]`. Structs that implement
+      `String.Chars`, such as `Date`, are written with it;
+    * `{{value}}` escapes `&<>"'` `` ` `` and `=` as Handlebars.js does. `{{{value}}}`,
+      `{{&value}}` and values made with `safe/1`, or `{:safe, iodata}` tuples, aren't escaped.
+
+  The built-in helpers are those of Handlebars.js: `if`, `unless`, `each`, `with`, `lookup` and
+  `log` (to `Logger`), with `{{else}}` and `{{else if}}`. `#each` over a map walks keys that are
+  array indexes in numeric order, then the others in sorted order, since Elixir maps don't keep
+  the order keys were added in. Partials, decorators and other helpers are `RenderError`s.
+
+  Options:
+
+    * `strict: true` makes a missing value an error, as Handlebars.js's `strict` option does;
+    * `no_escape: true` writes `{{value}}` without escaping;
+    * `data: %{...}` adds `@` variables, as Handlebars.js's `data` runtime option does.
+
+  Returns `{:error, %Handlebars.RenderError{}}` with the line and column of what failed.
+
+      iex> template = Handlebars.compile!("{{#each items}}<li>{{name}}</li>{{else}}None{{/each}}")
+      iex> {:ok, iodata} = Handlebars.render(template, %{"items" => [%{"name" => "Tea & cake"}]})
+      iex> IO.iodata_to_binary(iodata)
+      "<li>Tea &amp; cake</li>"
+
+      iex> {:error, error} = Handlebars.render(Handlebars.compile!("Hi {{name}}"), %{}, strict: true)
+      iex> error.message
+      ~s("name" not defined in [object Object] - 1:5\\n\\n    Hi {{name}}\\n         ^)
+  """
+  def render(template, data, opts \\ [])
+
+  def render(%Template{source: source, ast: ast}, data, opts), do: render(ast, source, data, opts)
+  def render(%AST.Program{} = ast, data, opts), do: render(ast, nil, data, opts)
+
+  defp render(ast, source, data, opts) do
+    opts = Keyword.validate!(opts, strict: false, no_escape: false, data: nil)
+
+    case Renderer.render(ast, data, opts) do
+      {:ok, iodata} ->
+        {:ok, iodata}
+
+      {:error, description, loc} ->
+        {:error, RenderError.exception(description: description, loc: loc, source: source)}
+    end
+  end
+
+  @doc """
+  Like `render/3`, raising `Handlebars.RenderError` when the template can't be rendered.
+  """
+  def render!(template, data, opts \\ []) do
+    case render(template, data, opts) do
+      {:ok, iodata} -> iodata
+      {:error, error} -> raise error
+    end
+  end
+
+  @doc """
+  Like `render/3`, giving a string.
+  """
+  def render_to_string(template, data, opts \\ []) do
+    with {:ok, iodata} <- render(template, data, opts), do: {:ok, IO.iodata_to_binary(iodata)}
+  end
+
+  @doc """
+  Marks text as safe, so `render/3` writes it without escaping, even in `{{value}}`.
+
+      iex> template = Handlebars.compile!("{{link}}")
+      iex> Handlebars.render_to_string(template, %{link: Handlebars.safe(~s(<a href="/">Home</a>))})
+      {:ok, ~s(<a href="/">Home</a>)}
+  """
+  def safe(iodata), do: %SafeString{value: iodata}
 
   @doc """
   Prints an AST as Handlebars source.

@@ -152,6 +152,7 @@ defmodule Handlebars.Printer do
   def js_number(:infinity), do: "Infinity"
   def js_number(:negative_infinity), do: "-Infinity"
   def js_number(integer) when is_integer(integer), do: Integer.to_string(integer)
+  def js_number(zero) when zero == 0, do: "0"
   def js_number(float) when float < 0, do: "-" <> js_number(-float)
 
   def js_number(float) do

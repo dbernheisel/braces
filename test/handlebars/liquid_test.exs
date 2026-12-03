@@ -477,6 +477,16 @@ defmodule Handlebars.LiquidTest do
                "Unknown filter 'nope' on line 1, column 16\n\n    🎉🎉{{ x | nope }}\n               ^"
     end
 
+    test "a column inside a character, as Solid gives after a line break in a string, puts the caret under it" do
+      liquid =
+        ~s({% if a %}{{ a | default: "d\n" }}{% else %}{% if a %}{{{% else %}{%- unless b -%}ᒕ) <>
+          ~s({% else %}{% endunless %}{% endif %}{% endif %})
+
+      assert {:error, error} = Handlebars.from_liquid(liquid)
+      assert {error.line, error.column} == {2, 55}
+      assert String.ends_with?(error.message, "\n    " <> String.duplicate(" ", 52) <> "^")
+    end
+
     test "control characters show as symbols, so a bare \\r doesn't move the caret" do
       assert {:error, error} = Handlebars.from_liquid("Hi\r{{ name | shout }}\e")
 
