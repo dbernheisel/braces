@@ -18,6 +18,11 @@ File.mkdir_p!(fixtures)
 File.cp!(Path.join(checkout, "LICENSE.md"), Path.join(fixtures, "LICENSE.md"))
 File.cp_r!(scenarios, Path.join(fixtures, "scenarios"))
 
+fixtures
+|> Path.join("scenarios/**/_*.liquid")
+|> Path.wildcard()
+|> Enum.each(&File.rm!/1)
+
 whitespace =
   checkout
   |> Path.join("test/solid/integration/whitespace/*_test.exs")
