@@ -141,10 +141,23 @@ defmodule Handlebars do
 
     if compiled?(render),
       do: __render__(render, source, data, opts),
-      else: __render__(ast, source, data, opts)
+      else: __render__(ast, source, data, opts ++ compiling_module_options(render))
   end
 
   def render(%AST.Program{} = ast, data, opts), do: __render__(ast, nil, data, opts)
+
+  defp compiling_module_options(nil), do: []
+
+  defp compiling_module_options(render) do
+    with {:type, :external} <- Function.info(render, :type),
+         {:module, module} <- Function.info(render, :module),
+         true <- Module.open?(module),
+         true <- Module.has_attribute?(module, :handlebars_render_options) do
+      Module.get_attribute(module, :handlebars_render_options)
+    else
+      _not_compiling -> []
+    end
+  end
 
   defp compiled?(nil), do: false
 
@@ -299,6 +312,12 @@ defmodule Handlebars do
         do: {Macro.escape(helpers), quote(do: unquote(module).__handlebars_partials__())}
 
     Module.put_attribute(module, :handlebars_env, Compiler.env(helpers, names, module_env))
+
+    Module.put_attribute(module, :handlebars_render_options,
+      helpers: helper_modules,
+      partials: Map.new(partials, fn {name, path} -> {name, File.read!(path)} end)
+    )
+
     Module.register_attribute(module, :handlebars_inline_names, accumulate: true)
     Module.register_attribute(module, :handlebars_partial_refs, accumulate: true)
     partial_env = Compiler.env(helpers, :any)
@@ -312,7 +331,8 @@ defmodule Handlebars do
       Module.register_attribute(__MODULE__, :handlebars_embeds, accumulate: true)
       @before_compile Handlebars
       unquote_splicing(
-        for embed <- partial_embeds, do: quote(do: @handlebars_embeds(unquote(embed)))
+        for embed <- partial_embeds,
+            do: quote(do: @handlebars_embeds(unquote(Macro.escape(embed))))
       )
 
       unquote_splicing(functions)
@@ -477,7 +497,6 @@ defmodule Handlebars do
 
   defp check_partial_refs!(module) do
     inline_names = Module.get_attribute(module, :handlebars_inline_names)
-    Module.get_attribute(module, :handlebars_env)
 
     for {name, loc, path, source} <- Module.get_attribute(module, :handlebars_partial_refs),
         name not in inline_names do

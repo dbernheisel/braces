@@ -1,0 +1,9 @@
+{{#> layout title=subject}}
+  {{#*inline "sidebar"}}More from {{../site}}{{/inline}}
+  <ul>
+    {{#each items}}
+      {{> item}}
+    {{/each}}
+  </ul>
+  {{#link url}}Read {{join items=tags}}{{/link}}
+{{/layout}}
