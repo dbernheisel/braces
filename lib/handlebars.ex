@@ -125,13 +125,27 @@ defmodule Handlebars do
   """
   def render(template, data, opts \\ [])
 
-  def render(%Template{render: render, source: source}, data, opts) when is_function(render, 2),
-    do: __render__(render, source, data, opts)
-
-  def render(%Template{source: source, ast: ast}, data, opts),
-    do: __render__(ast, source, data, opts)
+  def render(%Template{render: render, source: source, ast: ast}, data, opts) do
+    if compiled?(render),
+      do: __render__(render, source, data, opts),
+      else: __render__(ast, source, data, opts)
+  end
 
   def render(%AST.Program{} = ast, data, opts), do: __render__(ast, nil, data, opts)
+
+  defp compiled?(nil), do: false
+
+  defp compiled?(render) do
+    case Function.info(render, :type) do
+      {:type, :external} ->
+        {:module, module} = Function.info(render, :module)
+        {:name, name} = Function.info(render, :name)
+        function_exported?(module, name, 2) or Code.ensure_loaded?(module)
+
+      {:type, :local} ->
+        true
+    end
+  end
 
   @doc false
   def __render__(template, source, data, opts) do
@@ -230,8 +244,11 @@ defmodule Handlebars do
   @doc """
   Compiles each Handlebars file that matches `pattern` into a function of your module, named
   after the file up to its first dot: `emails/welcome.hbs` becomes `welcome(data, opts \\\\ [])`,
-  which renders it as `render/3` does, with the same options and results, running code
-  compiled from the template as `~HANDLEBARS` does. Call it after `use Handlebars`.
+  which renders it to iodata as `render!/3` does, running code compiled from the template as
+  `~HANDLEBARS` does, so what can't be rendered raises a `Handlebars.RenderError`. It renders in
+  strict mode unless you pass `strict: false`: a missing value is an error. It takes the other
+  options of `render/3` too. This is the signature of the functions Phoenix's `embed_templates`
+  defines. Call it after `use Handlebars`.
 
   `pattern` is a wildcard (`Path.wildcard/1`) relative to the directory of the module's file, or
   to `:root`, itself relative to that directory. Each file is an `@external_resource`, so editing
@@ -281,15 +298,19 @@ defmodule Handlebars do
 
     quote do
       @external_resource unquote(path)
-      @doc "Renders `#{unquote(Path.basename(path))}` with `data`, as `Handlebars.render/3` does."
-      def unquote(name)(data, opts \\ []),
-        do:
-          Handlebars.__render__(
-            &(unquote(Macro.var(render, nil)) / 2),
-            unquote(source),
-            data,
-            opts
-          )
+      @doc """
+      Renders `#{unquote(Path.basename(path))}` with `data` to iodata, in strict mode unless
+      `opts` has `strict: false`. Raises `Handlebars.RenderError`. See `Handlebars.embed_templates/2`.
+      """
+      def unquote(name)(data, opts \\ []) do
+        template = &(unquote(Macro.var(render, nil)) / 2)
+        opts = Keyword.put_new(opts, :strict, true)
+
+        case Handlebars.__render__(template, unquote(source), data, opts) do
+          {:ok, iodata} -> iodata
+          {:error, error} -> raise error
+        end
+      end
 
       defp unquote(render)(unquote_splicing(args)), do: unquote(body)
     end

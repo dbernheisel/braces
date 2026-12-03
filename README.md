@@ -119,21 +119,32 @@ defmodule MyApp.Emails do
 end
 
 MyApp.Emails.welcome(%{first_name: "Ana", items: [%{name: "Tea & cake"}]})
-#=> {:ok, iodata}
+#=> iodata
+
+MyApp.Emails.welcome(%{})
+#=> ** (Handlebars.RenderError) "first_name" not defined in [object Object] - 1:5 …
+
+MyApp.Emails.welcome(%{}, strict: false)
+#=> iodata, with "" for first_name
 ```
 
 - `~HANDLEBARS` gives a `Handlebars.Template`, as `compile/2` does, with a `render` function
   generated from it, which `render/3` runs. In a module the function is a hidden function of
-  the module, so the template can be kept in a module attribute.
+  the module, so the template can be kept in a module attribute. While the module compiles,
+  before that function exists, `render/3` reads the template's AST instead.
 - `embed_templates "emails/*.hbs"` turns each file that matches into a function named after
   the file up to its first dot: `welcome.hbs` and `welcome.html.hbs` are `welcome/1` and
-  `welcome/2`. They take `render/3`'s options and give its results. The pattern is relative to
+  `welcome/2`. They render to iodata and raise a `Handlebars.RenderError` for what can't be
+  rendered, as `render!/3` does, the signature of the functions Phoenix's `embed_templates`
+  defines. They render in strict mode unless you pass `strict: false`, so a missing value is an
+  error, and they take `render/3`'s other options. The pattern is relative to
   the module's file, or to `root: "…"`. Each file is an `@external_resource`, so editing one
   recompiles the module, as does adding or removing a file that matches.
   `use Handlebars` imports `embed_templates/2` and `~HANDLEBARS`.
 - Compiled code renders exactly as `render/3` renders the AST, data, options, errors and
   carets included. A path's segments are compiled to atoms, so `{{user.name}}` finds
-  `:user` and `:name` in atom-keyed data without looking atoms up at render time.
+  `:user` and `:name` in atom-keyed data without looking atoms up at render time. A segment
+  longer than an atom can be (255 characters) is looked up as a string only, as at runtime.
 - A template that doesn't parse, or that can't render whatever its data, is a `CompileError`
   at its line in your file, or in the `.hbs` file, with the line and a caret under the error:
   a syntax error, a built-in helper with the wrong number of arguments (`{{#if}}`,

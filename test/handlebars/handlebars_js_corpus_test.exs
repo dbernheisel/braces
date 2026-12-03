@@ -91,8 +91,13 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
     end
 
     test "compile errors are only the templates that can't render" do
-      assert [{_index, {:compile_error, "Inline partials aren't supported"}} | _rest] =
-               Enum.reject(unquote(Macro.escape(compiled)), &(elem(&1, 1) == :compiled))
+      rejected = Enum.reject(unquote(Macro.escape(compiled)), &(elem(&1, 1) == :compiled))
+      assert length(rejected) == 10
+
+      assert Enum.all?(
+               rejected,
+               &(elem(&1, 1) == {:compile_error, "Inline partials aren't supported"})
+             )
 
       assert length(unquote(Macro.escape(compiled))) > 200
     end

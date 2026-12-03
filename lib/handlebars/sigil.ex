@@ -30,7 +30,9 @@ defmodule Handlebars.Sigil do
       #        ^
 
   In a module, each template's code is a hidden function of the module, so the template can be
-  kept in a module attribute. Outside a module, such as in IEx, it's an anonymous function.
+  kept in a module attribute. While the module compiles, before that function exists, such as in
+  `@preview Handlebars.render!(@template, data)`, `Handlebars.render/3` reads the template's AST
+  instead. Outside a module, such as in IEx, the code is an anonymous function.
   """
 
   alias Handlebars.{Compiler, Template}
@@ -60,10 +62,17 @@ defmodule Handlebars.Sigil do
       Module.put_attribute(module, :before_compile, __MODULE__)
     end
 
-    count = module |> Module.get_attribute(:handlebars_templates) |> length()
-    name = :"__handlebars_template_#{count}__"
-    Module.put_attribute(module, :handlebars_templates, {name, args, body})
-    name
+    defined = Module.get_attribute(module, :handlebars_templates)
+
+    case List.keyfind(defined, body, 2) do
+      {name, _args, _body} ->
+        name
+
+      nil ->
+        name = :"__handlebars_template_#{length(defined)}__"
+        Module.put_attribute(module, :handlebars_templates, {name, args, body})
+        name
+    end
   end
 
   @doc false

@@ -6,6 +6,7 @@ defmodule Handlebars.CompiledTest do
 
   @attribute ~HANDLEBARS"{{#each items as |item|}}{{item.name}} {{/each}}"
   @resources @external_resource
+  @preview Handlebars.render_to_string(@attribute, %{items: [%{name: "A"}, %{"name" => "B"}]})
 
   describe "~HANDLEBARS" do
     test "renders with the function compiled from it, as the AST renders" do
@@ -33,6 +34,28 @@ defmodule Handlebars.CompiledTest do
       assert {:arity, 2} = Function.info(template.render, :arity)
       assert {:type, :local} = Function.info(template.render, :type)
       assert Handlebars.render_to_string(template, %{a: 1}) == {:ok, "1"}
+    end
+
+    test "renders while its module compiles, before its function exists, from the AST" do
+      assert @preview == {:ok, "A B "}
+    end
+
+    test "identical templates in a module share their function" do
+      assert ~HANDLEBARS"{{a}} {{b}}" == ~HANDLEBARS"{{a}} {{b}}"
+    end
+
+    test "a segment too long to be an atom is looked up as a string, as at runtime" do
+      long = String.duplicate("é", 300)
+
+      template =
+        ~HANDLEBARS"{{[éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé]}}{{a.[éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé]}}"
+
+      assert template.source =~ long
+
+      assert Handlebars.render_to_string(template, %{long => "x", "a" => %{long => "y"}}) ==
+               {:ok, "xy"}
+
+      assert Handlebars.render_to_string(template, %{}) == {:ok, ""}
     end
 
     test "path segments compile to atoms, so atom keys need no lookup at render time" do
@@ -113,28 +136,37 @@ defmodule Handlebars.CompiledTest do
   end
 
   describe "embed_templates" do
-    test "defines a function per file, named up to its first dot" do
-      assert {:ok, iodata} = welcome(%{first_name: "Ana", items: [%{name: "Tea & cake"}]})
-
+    test "defines a function per file, named up to its first dot, that renders to iodata" do
+      iodata = welcome(%{first_name: "Ana", items: [%{name: "Tea & cake"}]})
       assert IO.iodata_to_binary(iodata) == "Hi Ana!\n  <li>Tea &amp; cake</li>\n"
-      assert {:ok, receipt} = receipt(%{"paid" => false, "due" => "<today>"}, no_escape: true)
-      assert IO.iodata_to_binary(receipt) == "Due <today>\n"
 
-      assert {:error, %Handlebars.RenderError{line: 1, column: 5}} =
-               welcome(%{}, strict: true)
+      receipt = receipt(%{"paid" => false, "due" => "<today>"}, no_escape: true)
+      assert IO.iodata_to_binary(receipt) == "Due <today>\n"
 
       assert function_exported?(__MODULE__, :welcome, 1)
       assert function_exported?(__MODULE__, :welcome, 2)
       refute function_exported?(__MODULE__, :__handlebars_welcome__, 2)
     end
 
-    test "renders as the runtime renderer does" do
-      source = File.read!("test/fixtures/embed/welcome.hbs")
-      data = %{"first_name" => "<b>", "items" => [%{"name" => "A"}, %{name: 1.0}]}
-      assert {:ok, iodata} = welcome(data)
+    test "renders in strict mode unless told otherwise, raising what can't be rendered" do
+      error = assert_raise Handlebars.RenderError, fn -> welcome(%{"items" => []}) end
+      assert {error.line, error.column} == {1, 5}
 
-      assert {:ok, IO.iodata_to_binary(iodata)} ==
-               Handlebars.render_to_string(Handlebars.compile!(source), data)
+      assert error.message =~
+               ~s("first_name" not defined in [object Object] - 1:5\n\n    Hi {{first_name}}!\n         ^)
+
+      assert IO.iodata_to_binary(welcome(%{}, strict: false)) == "Hi !\n"
+    end
+
+    test "renders as the runtime renderer does" do
+      template = Handlebars.compile!(File.read!("test/fixtures/embed/welcome.hbs"))
+      data = %{"first_name" => "<b>", "items" => [%{"name" => "A"}, %{name: 1.0}]}
+
+      assert {:ok, IO.iodata_to_binary(welcome(data))} ==
+               Handlebars.render_to_string(template, data, strict: true)
+
+      assert {:ok, IO.iodata_to_binary(welcome(%{}, strict: false))} ==
+               Handlebars.render_to_string(template, %{})
     end
 
     test "each file is an external resource, and adding a file recompiles the module" do

@@ -223,7 +223,13 @@ defmodule Handlebars.Compiler do
     end
   end
 
-  defp keys(parts), do: Enum.map(parts, &{&1, String.to_atom(&1)})
+  defp keys(parts), do: Enum.map(parts, &key/1)
+
+  defp key(part) do
+    if length(String.to_charlist(part)) > 255,
+      do: part,
+      else: {part, String.to_atom(part)}
+  end
 
   defp loc(%{loc: %{start: start}}), do: Macro.escape(%{start: start})
   defp loc(_node), do: nil
