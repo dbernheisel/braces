@@ -60,6 +60,7 @@ defmodule Handlebars.RenderTest do
               "{{#if empty}}e{{else if none}}n{{else if list}}l{{else}}x{{/if}}",
               "{{#if map}}m{{/if}}{{#if items.[5]}}i{{/if}}{{#if no}}{{else}}f{{/if}}",
               "{{#unless none}}u{{/unless}}{{#unless a}}{{else}}A{{/unless}}",
+              "{{#unless zero}}u{{/unless}}{{#unless zero includeZero=true}}u{{else}}U{{/unless}}",
               "{{#with zero}}w{{this}}{{else}}W{{/with}}{{#with empty}}w{{else}}W{{/with}}",
               "{{#with map as |m|}}{{m.k}}{{k}}{{/with}}{{#with none}}x{{else}}none{{/with}}",
               "{{#with a as |x y|}}{{x}}[{{y}}]{{/with}}",
@@ -86,6 +87,31 @@ defmodule Handlebars.RenderTest do
             ],
             do: {template, @data}
       )
+    end
+
+    test "objects decoded with decode_json/1 keep their order" do
+      {:ok, data} =
+        Handlebars.decode_json(~s"""
+        {"o": {"b": 1, "10": "ten", "a": {"k": "v"}, "b": 2, "9": "nine", "01": [1]},
+         "e": {}, "length": 3, "items": [{"z": 1, "y": 2}, {"y": 3}]}
+        """)
+
+      assert_renders_like_js(
+        for template <- [
+              "{{#each o}}{{@key}}={{this}}({{@index}}{{@first}}{{@last}}) {{/each}}",
+              "{{#each o as |value key|}}{{key}}:{{value}} {{/each}}{{#each e}}x{{else}}none{{/each}}",
+              "{{o}} {{{o}}} {{e}} {{o.b}} {{o.[10]}} {{o.a.k}} {{o.length}} {{length}}",
+              "{{#if e}}E{{/if}}{{#with e}}W{{else}}w{{/with}}{{#e}}S{{/e}}{{^e}}s{{/e}}{{#o}}{{b}}{{a.k}}{{/o}}",
+              "{{#with o.a}}{{k}}{{../length}}{{/with}}{{lookup o 'b'}}{{lookup o.a 'k'}}",
+              "{{#each items}}{{#each this}}{{@key}}{{this}}{{../../length}}{{/each}};{{/each}}",
+              "{{#> header o extra=1}}{{#each this}}{{@key}}{{/each}}{{/header}}",
+              "{{#with o}}{{#with ../o}}{{../b}}{{/with}}{{/with}}"
+            ],
+            opts <- [[], [strict: true]],
+            do: {template, data, opts}
+      )
+
+      assert_renders_like_js([{"{{o.missing}}", data, [strict: true]}])
     end
 
     test "sections, inverted sections and raw blocks" do
@@ -433,7 +459,7 @@ defmodule Handlebars.RenderTest do
         ])
 
       value = one_of([scalar, list_of(scalar, max_length: 3)])
-      item = fixed_map(%{"a" => value, "b" => value})
+      item = one_of([fixed_map(%{"a" => value, "b" => value}), ordered_object(value)])
 
       fixed_map(%{
         "a" => value,
@@ -442,6 +468,17 @@ defmodule Handlebars.RenderTest do
         "l" => one_of([list_of(one_of([item, scalar]), max_length: 3), constant(nil)]),
         "s" => one_of([string(:printable, max_length: 4), list_of(scalar, max_length: 3)])
       })
+      |> bind(fn data -> member_of([data, data |> Enum.to_list() |> Enum.reverse()]) end)
+    end
+
+    defp ordered_object(value) do
+      gen all(
+            keys <- list_of(member_of(["b", "a", "10", "2", "01", "c"]), min_length: 1),
+            keys = Enum.uniq(keys),
+            values <- list_of(value, length: length(keys))
+          ) do
+        Enum.zip(keys, values)
+      end
     end
   end
 end

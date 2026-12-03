@@ -88,18 +88,21 @@ defmodule Handlebars do
     * a path looks up each key in maps, then in struct fields; a key is tried as a string
       first, then as an atom that already exists, so decoded JSON and atom-keyed maps both
       work. Lists have `length` and indexes (`items.[0]`), and strings have `length`;
-    * `false`, `nil`, `""`, `0` and `[]` are false in `#if`, `#unless` and `#with`
-      (`includeZero=true` counts `0` as true in `#if`);
+    * a list of `{key, value}` tuples with string keys, as `decode_json/1` gives, is an object
+      whose keys keep their order;
+    * `false`, `nil`, `""`, `0` and `[]` are false in `#if` and `#unless` (`includeZero=true`
+      counts `0` as true), and all but `0` are empty in `#with`;
     * numbers, `true` and `false` are written as JavaScript writes them, lists as their
-      elements joined with commas, and maps as `[object Object]`. Structs that implement
-      `String.Chars`, such as `Date`, are written with it;
+      elements joined with commas, and maps and objects as `[object Object]`. Structs that
+      implement `String.Chars`, such as `Date`, are written with it;
     * `{{value}}` escapes `&<>"'` `` ` `` and `=` as Handlebars.js does. `{{{value}}}`,
       `{{&value}}` and values made with `safe/1`, or `{:safe, iodata}` tuples, aren't escaped.
 
   The built-in helpers are those of Handlebars.js: `if`, `unless`, `each`, `with`, `lookup` and
-  `log` (to `Logger`), with `{{else}}` and `{{else if}}`. `#each` over a map walks keys that are
-  array indexes in numeric order, then the others in sorted order, since Elixir maps don't keep
-  the order keys were added in. Partials, decorators and other helpers are `RenderError`s.
+  `log` (to `Logger`), with `{{else}}` and `{{else if}}`. `#each` over an object walks keys that
+  are array indexes in numeric order, as JavaScript does, then the others in the list's order,
+  or sorted in a map, since Elixir maps don't keep the order keys were added in. Partials,
+  decorators and other helpers are `RenderError`s.
 
   Options:
 
@@ -150,6 +153,50 @@ defmodule Handlebars do
   """
   def render_to_string(template, data, opts \\ []) do
     with {:ok, iodata} <- render(template, data, opts), do: {:ok, IO.iodata_to_binary(iodata)}
+  end
+
+  @doc """
+  Decodes JSON for `render/3`, keeping each object's keys in the order they're written, which
+  Elixir maps don't keep. An object is a list of `{key, value}` tuples, which `render/3` reads
+  as an object, so `#each` walks it as Handlebars.js does. A key written twice keeps its first
+  place and its last value, as `JSON.parse` does. An empty object is `%{}`, since `[]` is an
+  empty array. Errors are those of `JSON.decode/1`.
+
+      iex> Handlebars.decode_json(~s({"b": 1, "a": {"c": [true, null]}, "e": {}, "b": 2}))
+      {:ok, [{"b", 2}, {"a", [{"c", [true, nil]}]}, {"e", %{}}]}
+
+      iex> Handlebars.decode_json(~s({"a": 1}x))
+      {:error, {:invalid_byte, 8, ?x}}
+  """
+  def decode_json(json) when is_binary(json) do
+    case JSON.decode(json, :ok, object_finish: &object_finish/2) do
+      {decoded, :ok, rest} ->
+        if json_whitespace?(rest),
+          do: {:ok, decoded},
+          else: {:error, {:invalid_byte, byte_size(json) - byte_size(rest), :binary.at(rest, 0)}}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp json_whitespace?(<<char, rest::binary>>) when char in ~c" \t\n\r",
+    do: json_whitespace?(rest)
+
+  defp json_whitespace?(rest), do: rest == ""
+
+  defp object_finish([], old_acc), do: {%{}, old_acc}
+
+  defp object_finish(reversed_pairs, old_acc) do
+    pairs = Enum.reverse(reversed_pairs)
+    values = Map.new(pairs)
+
+    pairs =
+      if map_size(values) == length(pairs),
+        do: pairs,
+        else: for({key, _value} <- pairs, uniq: true, do: {key, Map.fetch!(values, key)})
+
+    {pairs, old_acc}
   end
 
   @doc """

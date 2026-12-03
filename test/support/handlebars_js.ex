@@ -3,7 +3,8 @@ defmodule Handlebars.HandlebarsJS do
   Renders templates with Handlebars.js, the handlebars package pinned in test/js/package.json.
   Install it with `npm ci --prefix test/js`.
 
-  A case is `{template, data}` or `{template, data, opts}`, where `opts` takes `strict`,
+  A case is `{template, data}` or `{template, data, opts}`, where `data` may hold objects as
+  lists of `{key, value}` pairs, as `Handlebars.decode_json/1` gives, and `opts` takes `strict`,
   `no_escape` and `data` as `Handlebars.render/3` does, `text_joins: true` to join a block's
   outputs as text, and `handlebars_parser: true` to render the AST @handlebars/parser gives
   (see test/js/render.js).
@@ -22,10 +23,7 @@ defmodule Handlebars.HandlebarsJS do
     path =
       Path.join(System.tmp_dir!(), "handlebars_js_#{System.unique_integer([:positive])}.json")
 
-    File.write!(
-      path,
-      JSON.encode!(Enum.map(cases, &encode_case/1))
-    )
+    File.write!(path, JSON.encode!(Enum.map(cases, &encode_case/1), &encode/2))
 
     try do
       {output, 0} = System.cmd("node", [@script, path])
@@ -63,16 +61,8 @@ defmodule Handlebars.HandlebarsJS do
     %{template: template, data: data, options: options}
   end
 
-  @doc """
-  Whether JSON decoded with `object_finish: &{{:object, Enum.reverse(&1)}, &2}` has an object
-  whose keys, other than array indexes, aren't in sorted order. Handlebars.js's `#each` walks
-  such an object in that order, and `Handlebars.render/3` in sorted order.
-  """
-  def keys_unsorted?({:object, pairs}) do
-    keys = for {key, _value} <- pairs, not match?({_index, ""}, Integer.parse(key)), do: key
-    keys != Enum.sort(keys) or Enum.any?(pairs, fn {_key, value} -> keys_unsorted?(value) end)
-  end
+  defp encode([{key, _value} | _rest] = pairs, encoder) when is_binary(key),
+    do: :json.encode_key_value_list(pairs, encoder)
 
-  def keys_unsorted?(list) when is_list(list), do: Enum.any?(list, &keys_unsorted?/1)
-  def keys_unsorted?(_value), do: false
+  defp encode(term, encoder), do: JSON.protocol_encode(term, encoder)
 end

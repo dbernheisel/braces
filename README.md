@@ -34,6 +34,10 @@ Handlebars.render_to_string(template, %{"items" => [%{"name" => "Tea & cake"}]})
 
 Handlebars.render(template, %{items: [%{name: "Ada"}]})
 #=> {:ok, iodata}
+
+{:ok, data} = Handlebars.decode_json(~s({"items": [{"name": "Bo"}]}))
+Handlebars.render_to_string(template, data)
+#=> {:ok, "<ul><li>Bo</li></ul>"}
 ```
 
 `compile/2` parses once; render the template as many times as you like. `render/3` also takes
@@ -45,10 +49,14 @@ Data is looked up and written as Handlebars.js does:
 - Each key is looked up in maps, then in struct fields. A key is tried as a string first, then
   as an atom that already exists, so decoded JSON and atom-keyed maps both work. Lists have
   `length` and indexes (`items.[0]`), and strings have `length`.
-- `false`, `nil`, `""`, `0` and `[]` are false in `#if`, `#unless` and `#with`.
+- A list of `{key, value}` tuples with string keys is an object whose keys keep their order.
+  `Handlebars.decode_json/1` decodes JSON objects into such lists (and `{}` into `%{}`), so
+  `#each` walks them as Handlebars.js does. Keyword lists are lists, not objects.
+- `false`, `nil`, `""`, `0` and `[]` are false in `#if` and `#unless`, where `includeZero=true`
+  counts `0` as true. `#with` renders its `{{else}}` for all of them but `0`.
 - Numbers and booleans are written as JavaScript writes them (`1.0` is `1`), lists as their
-  elements joined with commas, and maps as `[object Object]`. Structs that implement
-  `String.Chars`, such as `Date`, are written with it.
+  elements joined with commas, and maps and objects as `[object Object]`. Structs that
+  implement `String.Chars`, such as `Date`, are written with it.
 - `{{value}}` escapes `&`, `<`, `>`, `"`, `'`, `` ` `` and `=`. `{{{value}}}`, `{{&value}}`,
   values made with `Handlebars.safe/1` and `{:safe, iodata}` tuples are written as they are.
 
@@ -76,7 +84,8 @@ Where it differs from Handlebars.js:
   called with arguments, like `{{name "x"}}`, is `name is not a function`, where Handlebars.js
   reports a JavaScript `TypeError` from its generated code.
 - `#each` over a map can't follow the order keys were added in, since Elixir maps don't keep
-  it. It walks keys that are array indexes in numeric order, then the others sorted.
+  it. It walks keys that are array indexes in numeric order, then the others sorted. Decode
+  JSON with `Handlebars.decode_json/1` to keep its order.
 - `#with` and blocks only step into a new context, for `../`, when the value isn't equal to
   the current one. Handlebars.js compares objects by identity, and we compare them by value,
   so a block over an equal copy of the context doesn't add a level: in

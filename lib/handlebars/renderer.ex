@@ -11,6 +11,10 @@ defmodule Handlebars.Renderer do
   @null_context %{}
   @max_array_index 4_294_967_295
 
+  defguardp is_pairs(value)
+            when is_list(value) and value != [] and is_tuple(hd(value)) and
+                   tuple_size(hd(value)) == 2 and is_binary(elem(hd(value), 0))
+
   def render(%AST.Program{} = program, context, opts) do
     check!(program)
     state = %{strict: opts[:strict], escape: not opts[:no_escape]}
@@ -350,6 +354,15 @@ defmodule Handlebars.Renderer do
     end
   end
 
+  defp entries(pairs) when is_pairs(pairs) do
+    {indexes, keys} =
+      pairs
+      |> Enum.filter(&match?({key, _value} when is_binary(key), &1))
+      |> Enum.split_with(fn {key, _value} -> array_index(key) end)
+
+    Enum.sort_by(indexes, fn {key, _value} -> array_index(key) end) ++ keys
+  end
+
   defp entries(list) when is_list(list),
     do: list |> Enum.with_index(fn value, index -> {index, value} end)
 
@@ -374,6 +387,9 @@ defmodule Handlebars.Renderer do
 
   defp section(value, options, scope, state) when value in [false, nil],
     do: call_local(options, :inverse, options.this, [], scope, state)
+
+  defp section(pairs, options, scope, state) when is_pairs(pairs),
+    do: call_local(options, :fn, pairs, [data: options.data], scope, state)
 
   defp section([], options, scope, state),
     do: call_local(options, :inverse, options.this, [], scope, state)
@@ -538,6 +554,13 @@ defmodule Handlebars.Renderer do
     end
   end
 
+  defp property(pairs, key) when is_pairs(pairs) do
+    case List.keyfind(pairs, key, 0) do
+      {^key, value} -> {:ok, value}
+      nil -> :error
+    end
+  end
+
   defp property(list, "length") when is_list(list), do: {:ok, length(list)}
 
   defp property(list, key) when is_list(list) do
@@ -614,6 +637,11 @@ defmodule Handlebars.Renderer do
 
   defp own(data, key) when is_map(data), do: Map.get(data, key)
   defp own(_data, _key), do: nil
+
+  defp extend(pairs, hash) when is_pairs(pairs) do
+    replaced = Enum.map(pairs, fn {key, value} -> {key, Map.get(hash, key, value)} end)
+    replaced ++ Enum.reject(hash, fn {key, _value} -> List.keymember?(pairs, key, 0) end)
+  end
 
   defp extend(context, hash) do
     base =
@@ -699,6 +727,7 @@ defmodule Handlebars.Renderer do
 
   defp log_text(text) when is_binary(text), do: text
   defp log_text(value) when is_map(value) and not is_struct(value), do: inspect(value)
+  defp log_text(pairs) when is_pairs(pairs), do: inspect(pairs)
   defp log_text(value), do: js_string(value)
 
   defp append({:rendered, iodata}), do: iodata
@@ -744,6 +773,8 @@ defmodule Handlebars.Renderer do
   def js_string({:rendered, iodata}), do: IO.iodata_to_binary(iodata)
   def js_string({:safe, iodata}), do: IO.iodata_to_binary(iodata)
   def js_string(%SafeString{value: value}), do: IO.iodata_to_binary(value)
+
+  def js_string(pairs) when is_pairs(pairs), do: "[object Object]"
 
   def js_string(list) when is_list(list) do
     Enum.map_join(list, ",", fn

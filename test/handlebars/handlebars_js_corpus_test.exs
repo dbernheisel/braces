@@ -6,7 +6,7 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
   """
   use ExUnit.Case, async: true
 
-  alias Handlebars.{ASTCase, HandlebarsJS, Printer}
+  alias Handlebars.{ASTCase, Printer}
 
   @corpus "test/fixtures/handlebars_js_corpus.json"
   @external_resource @corpus
@@ -30,39 +30,21 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
   end
 
   describe "Handlebars.render/3" do
-    @ordered_renders @corpus
-                     |> File.read!()
-                     |> JSON.decode(nil, object_finish: &{{:object, Enum.reverse(&1)}, &2})
-                     |> elem(0)
-                     |> then(fn {:object, pairs} -> :proplists.get_value("renders", pairs) end)
-                     |> Enum.map(fn {:object, pairs} -> :proplists.get_value("input", pairs) end)
+    {:ok, ordered} = @corpus |> File.read!() |> Handlebars.decode_json()
+    {"renders", ordered_renders} = List.keyfind(ordered, "renders", 0)
 
-    for {%{"template" => template} = render, index} <- Enum.with_index(renders),
-        Map.has_key?(render, "output") do
-      @index index
-      @kind (cond do
-               template =~ "{{#*inline" ->
-                 :inline_partials
+    for {render, index} <- Enum.with_index(ordered_renders),
+        List.keymember?(render, "output", 0) do
+      @render Map.new(render)
+      @kind if(@render["template"] =~ "{{#*inline", do: :inline_partials, else: :render)
 
-               template =~ "{{#each" and
-                   HandlebarsJS.keys_unsorted?(Enum.at(@ordered_renders, index)) ->
-                 :map_order
-
-               true ->
-                 :render
-             end)
-
-      test "render #{index}: #{inspect(String.slice(template, 0, 60))}", %{renders: renders} do
-        %{"template" => template, "input" => input, "output" => output} = elem(renders, @index)
+      test "render #{index}: #{inspect(String.slice(@render["template"], 0, 60))}" do
+        %{"template" => template, "input" => input, "output" => output} = @render
         rendered = Handlebars.render_to_string(Handlebars.compile!(template), input)
 
         case @kind do
           :render ->
             assert rendered == {:ok, output}
-
-          :map_order ->
-            assert [rendered] == HandlebarsJS.render_many([{template, input}]),
-                   "with the keys of each map sorted"
 
           :inline_partials ->
             assert {:error,
