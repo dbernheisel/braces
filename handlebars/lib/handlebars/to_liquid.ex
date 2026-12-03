@@ -136,8 +136,7 @@ defmodule Handlebars.ToLiquid do
   end
 
   defp block_tag(open, bodies, close) do
-    bodies =
-      if Enum.all?(bodies, &blank?/1), do: Enum.map(bodies, &keep_whitespace/1), else: bodies
+    bodies = Enum.map(bodies, &keep_whitespace/1)
 
     liquid =
       case bodies do
@@ -154,11 +153,15 @@ defmodule Handlebars.ToLiquid do
   defp keep_whitespace(nil), do: nil
 
   defp keep_whitespace(items) do
-    Enum.map(items, fn
+    if blank?(items), do: Enum.map(items, &whitespace_output/1), else: items
+  end
+
+  defp whitespace_output(item) do
+    case item do
       {:text, ""} -> {:text, ""}
       {:text, text} -> {:liquid, ["{{ \"", text, "\" }}"], false}
       item -> item
-    end)
+    end
   end
 
   defp blank?(nil), do: true

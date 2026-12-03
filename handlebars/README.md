@@ -1,9 +1,9 @@
 # Handlebars
 
 Handlebars templates in Elixir, and converters between Handlebars and Liquid. The library
-parses only Handlebars; Liquid is read and checked by [Solid](https://hex.pm/packages/solid),
-an optional dependency. The Handlebars AST is the hub: Liquid converts to it, and it prints as
-Handlebars source or converts to Liquid.
+parses only Handlebars; Liquid is read and checked by [Solid](https://hex.pm/packages/solid)
+1.4 or later, an optional dependency. The Handlebars AST is the hub: Liquid converts to it,
+and it prints as Handlebars source or converts to Liquid.
 
 - `Handlebars.parse/2`: a port of Handlebars.js's
   [handlebars-parser](https://github.com/handlebars-lang/handlebars-parser) (2.2.4, commit
@@ -55,6 +55,8 @@ the Liquid template. The tests check this by rendering with Handlebars.js 4.7.10
 
 - every construct below, with values that contain HTML, quotes and Handlebars syntax;
 - Solid 1.5.0's own integration scenarios and whitespace cases, in `test/fixtures/solid`;
+  with Solid 1.4, the scenarios for what 1.4 lacks (`ifchanged`, `liquid` inside `liquid`,
+  comparing with `empty` in `cycle` and `if`) are excluded;
 - random templates from StreamData properties, which shrink a failure to a small template.
 
 When Solid reports an error while rendering a tag, such as comparing a string with a number,
@@ -154,7 +156,7 @@ The Liquid does what Handlebars does, not what Liquid would:
 | `{{#each list}}` | `{% for __each_1 in list %}`, with paths inside it rewritten, since Liquid has no context |
 | `{{x.length}}` | `x.size`, the same for lists and most strings |
 | Text with `{{` or `{%` | `{{ "{{" }}`, `{{ "{%" }}` |
-| Whitespace-only text in a block with no output | `{{ " " }}`, since Solid would remove it |
+| Whitespace-only text in a block body with no output | `{{ " " }}`, since Solid would remove it |
 
 `to_liquid/1` returns a `Handlebars.ConversionError` with the line (from 1) and column (from 0)
 for helpers with arguments, other block helpers, partials, decorators, `{{^…}}`, raw blocks,
@@ -195,6 +197,17 @@ if doesn't match each - 1:3
 
     {{#if a}}{{/each}}
        ^
+```
+
+A syntax error has its own description instead, on the line Handlebars.js reports, with the
+caret at the start of the tag that doesn't parse, even inside blocks (Handlebars.js points at
+the token inside the tag):
+
+```
+Parse error on line 3, column 2: unexpected "{{foo bar=}}\n{{/each"
+
+      {{foo bar=}}
+      ^
 ```
 
 The tests compare it with upstream:

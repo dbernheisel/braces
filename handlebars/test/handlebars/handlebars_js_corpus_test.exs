@@ -91,8 +91,10 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
       %{"error" => message} ->
         assert {:error, %Handlebars.ParseError{} = error} = Handlebars.parse(template)
 
-        unless String.starts_with?(message, "Parse error"),
-          do: assert(error.description == message)
+        case Regex.run(~r/\AParse error on line (\d+):/, message) do
+          [_match, line] -> assert error.line == String.to_integer(line)
+          nil -> assert error.description == message
+        end
 
       %{"ast" => ast, "print" => print} ->
         assert {:ok, program} = Handlebars.parse(template)

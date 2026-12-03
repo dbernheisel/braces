@@ -470,18 +470,30 @@ defmodule Handlebars.LiquidTest do
                "Tag or Object not properly terminated on line 1, column 4\n\n    é {{ x \n      ^"
     end
 
+    test "control characters show as symbols, so a bare \\r doesn't move the caret" do
+      assert {:error, error} = Handlebars.from_liquid("Hi\r{{ name | shout }}\e")
+
+      assert error.message ==
+               "Unknown filter 'shout' on line 1, column 14\n\n    Hi␍{{ name | shout }}␛\n                 ^"
+    end
+
     test "in liquid tags, at the line and column in the template" do
       for {liquid, description, line, column} <- [
             {"{% liquid render 'footer' %}", "The 'render' tag isn't supported", 1, 10},
             {"{% liquid frobnicate %}", "Unexpected tag 'frobnicate'", 1, 10},
             {"a\n{% liquid\n  assign x = 1\n  if x\n    echo x | shout\n  endif\n%}",
              "Unknown filter 'shout'", 5, 14},
-            {"{% liquid if a %}", "Expected 'endif'", 1, 18},
-            {"{% liquid\n  liquid echo x | nope\n%}", "Unknown filter 'nope'", 2, 19}
+            {"{% liquid if a %}", "Expected 'endif'", 1, 18}
           ] do
         assert {:error, error} = Handlebars.from_liquid(liquid)
         assert {error.description, error.line, error.column} == {description, line, column}
       end
+    end
+
+    @tag solid: "1.5"
+    test "in nested liquid tags" do
+      assert {:error, error} = Handlebars.from_liquid("{% liquid\n  liquid echo x | nope\n%}")
+      assert {error.description, error.line, error.column} == {"Unknown filter 'nope'", 2, 19}
     end
 
     test "custom filters can be allowed" do

@@ -214,32 +214,45 @@ defmodule Handlebars.Combinators do
       :open
     )
 
-  close_block =
+  defcombinatorp(
+    :close_block,
     located.(open.(string("/")) |> concat(ws) |> concat(helper_name) |> concat(close), :close)
+  )
+
+  defcombinatorp(:open_block, open_block)
+  defcombinatorp(:open_inverse, open_inverse)
+  defcombinatorp(:open_inverse_chain, open_inverse_chain)
+  defcombinatorp(:inverse, inverse)
+
+  partial_block_open = open.(string("#>")) |> concat(ws) |> concat(call) |> concat(close)
+  defcombinatorp(:partial_block_open, partial_block_open)
 
   defcombinatorp(
     :inverse_chain,
     choice([
-      located.(inverse |> parsec(:program), :inverse_and_program),
-      located.(open_inverse_chain |> parsec(:program) |> optional(parsec(:inverse_chain)), :chain)
+      located.(parsec(:inverse) |> parsec(:program), :inverse_and_program),
+      located.(
+        parsec(:open_inverse_chain) |> parsec(:program) |> optional(parsec(:inverse_chain)),
+        :chain
+      )
     ])
   )
 
   block =
     located.(
-      open_block
+      parsec(:open_block)
       |> parsec(:program)
       |> optional(parsec(:inverse_chain))
-      |> concat(close_block),
+      |> parsec(:close_block),
       :block
     )
 
   inverted_block =
     located.(
-      open_inverse
+      parsec(:open_inverse)
       |> parsec(:program)
-      |> optional(located.(inverse |> parsec(:program), :inverse_and_program))
-      |> concat(close_block),
+      |> optional(located.(parsec(:inverse) |> parsec(:program), :inverse_and_program))
+      |> parsec(:close_block),
       :inverted_block
     )
 
@@ -281,12 +294,9 @@ defmodule Handlebars.Combinators do
 
   partial_block =
     located.(
-      open.(string("#>"))
-      |> concat(ws)
-      |> concat(call)
-      |> concat(close)
+      parsec(:partial_block_open)
       |> parsec(:program)
-      |> concat(close_block),
+      |> parsec(:close_block),
       :partial_block
     )
 
@@ -373,14 +383,56 @@ defmodule Handlebars.Combinators do
 
   defparsec(:template, parsec(:program) |> eos())
 
+  defparsecp(
+    :block_tag,
+    choice([
+      parsec(:open_block) |> replace(:open),
+      parsec(:open_inverse) |> replace(:open),
+      parsec(:partial_block_open) |> replace(:open),
+      parsec(:inverse) |> replace(:else),
+      parsec(:open_inverse_chain) |> replace(:else),
+      parsec(:close_block) |> replace(:close)
+    ])
+  )
+
+  defparsecp(:statements, parsec(:program))
+
   # parsec:Handlebars.Combinators
 
   def parse(source) do
     case template(source) do
       {:ok, [program], "", _context, _line, _offset} -> {:ok, program}
-      {:error, _reason, _rest, _context, _line, offset} -> {:error, offset}
+      {:error, _reason, _rest, _context, _line, offset} -> {:error, failure(source, offset, 0)}
     end
   end
+
+  defp failure(source, offset, depth) do
+    rest = binary_part(source, offset, byte_size(source) - offset)
+
+    case block_tag(rest) do
+      {:ok, [:close], _rest, _context, _line, _offset} when depth == 0 ->
+        offset
+
+      {:ok, [:else], _rest, _context, _line, _offset} when depth == 0 ->
+        offset
+
+      {:ok, [tag], after_tag, _context, _line, _offset} ->
+        body(source, after_tag, depth(tag, depth))
+
+      {:error, _reason, _rest, _context, _line, _offset} ->
+        offset
+    end
+  end
+
+  defp body(source, rest, depth) do
+    {:ok, _program, after_body, _context, _line, _offset} = statements(rest)
+    offset = byte_size(source) - byte_size(after_body)
+    if after_body == "", do: offset, else: failure(source, offset, depth)
+  end
+
+  defp depth(:open, depth), do: depth + 1
+  defp depth(:else, depth), do: depth
+  defp depth(:close, depth), do: depth - 1
 
   defp unescape_literal(literal), do: Regex.replace(~r/\\([\\\]])/, literal, "\\1")
 

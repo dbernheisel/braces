@@ -44,6 +44,8 @@ defmodule Handlebars.SolidCorpusTest do
     @external_resource @liquid
     @external_resource @json
 
+    if name in ~w(cycle if ifchanged), do: @tag(solid: "1.5")
+
     test "scenario #{name}" do
       liquid = File.read!(@liquid)
       data = @json |> File.read!() |> JSON.decode!()

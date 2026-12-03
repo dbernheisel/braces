@@ -36,4 +36,26 @@ defmodule Handlebars.SigilTest do
     assert Exception.message(error) =~
              "Handlebars template error: if doesn't match unless - 1:3\n\n    {{#if member}}\n       ^"
   end
+
+  test "a syntax error inside a block fails compilation at the error's line" do
+    code = ~S'''
+    defmodule Handlebars.SigilTest.BrokenInBlock do
+      import Handlebars.Sigil
+
+      def template do
+        ~HANDLEBARS"""
+        {{#each items}}
+          <p>{{name}}</p>
+          {{foo bar=}}
+        {{/each}}
+        """
+      end
+    end
+    '''
+
+    error = assert_raise CompileError, fn -> Code.compile_string(code, "email.ex") end
+    assert error.line == 8
+    assert Exception.message(error) =~ "line 3, column 2"
+    assert Exception.message(error) =~ "\n\n      {{foo bar=}}\n      ^"
+  end
 end

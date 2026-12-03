@@ -426,7 +426,7 @@ if Code.ensure_loaded?(Solid) do
     defp describe(%Tags.CounterTag{operation: operation, argument: argument}),
       do: "#{operation} #{describe(argument)}"
 
-    defp describe(%Tags.IfchangedTag{}), do: "ifchanged"
+    defp describe(%tag{}) when tag == Tags.IfchangedTag, do: "ifchanged"
     defp describe(text) when is_binary(text), do: text
     defp describe(_entry), do: "value"
 

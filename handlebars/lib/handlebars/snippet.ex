@@ -26,13 +26,26 @@ defmodule Handlebars.Snippet do
   defp caret(prefix, text) do
     padding =
       prefix
+      |> visible()
       |> String.graphemes()
       |> Enum.map_join(fn
         "\t" -> "\t"
         _grapheme -> " "
       end)
 
-    "\n\n    " <> text <> "\n    " <> padding <> "^"
+    "\n\n    " <> visible(text) <> "\n    " <> padding <> "^"
+  end
+
+  defp visible(text) do
+    text
+    |> String.codepoints()
+    |> Enum.map_join(fn
+      "\t" -> "\t"
+      <<codepoint::utf8>> when codepoint < 0x20 -> <<0x2400 + codepoint::utf8>>
+      "\d" -> "\u2421"
+      <<codepoint::utf8>> when codepoint in 0x80..0x9F -> "\uFFFD"
+      codepoint -> codepoint
+    end)
   end
 
   defp utf16_prefix(text, units) do
