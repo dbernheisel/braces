@@ -140,7 +140,9 @@ defmodule Handlebars do
       {:type, :external} ->
         {:module, module} = Function.info(render, :module)
         {:name, name} = Function.info(render, :name)
-        function_exported?(module, name, 2) or Code.ensure_loaded?(module)
+
+        function_exported?(module, name, 2) or
+          (Code.ensure_loaded?(module) and function_exported?(module, name, 2))
 
       {:type, :local} ->
         true

@@ -40,6 +40,32 @@ defmodule Handlebars.CompiledTest do
       assert @preview == {:ok, "A B "}
     end
 
+    test "a module recompiled in the VM renders its new template while it compiles" do
+      module = Module.concat(__MODULE__, "Preview#{System.unique_integer([:positive])}")
+
+      for {text, extra} <- [
+            {"ONE", ""},
+            {"TWO", ""},
+            {"THREE", ~s(def other, do: ~HANDLEBARS"x")}
+          ] do
+        code = """
+        defmodule #{inspect(module)} do
+          import Handlebars.Sigil
+          #{extra}
+          @template ~HANDLEBARS"#{text} {{a}}"
+          @preview Handlebars.render_to_string(@template, %{a: 1})
+          def preview, do: @preview
+          def template, do: @template
+        end
+        """
+
+        ExUnit.CaptureIO.capture_io(:stderr, fn -> Code.compile_string(code) end)
+
+        assert module.preview() == {:ok, "#{text} 1"}
+        assert Handlebars.render_to_string(module.template(), %{a: 1}) == {:ok, "#{text} 1"}
+      end
+    end
+
     test "identical templates in a module share their function" do
       assert ~HANDLEBARS"{{a}} {{b}}" == ~HANDLEBARS"{{a}} {{b}}"
     end

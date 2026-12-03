@@ -29,10 +29,12 @@ defmodule Handlebars.Sigil do
       #     {{#if member}}
       #        ^
 
-  In a module, each template's code is a hidden function of the module, so the template can be
-  kept in a module attribute. While the module compiles, before that function exists, such as in
-  `@preview Handlebars.render!(@template, data)`, `Handlebars.render/3` reads the template's AST
-  instead. Outside a module, such as in IEx, the code is an anonymous function.
+  In a module, each template's code is a hidden function of the module, named after a hash of
+  that code, so the template can be kept in a module attribute. While the module compiles,
+  before that function exists, such as in `@preview Handlebars.render!(@template, data)`,
+  `Handlebars.render/3` reads the template's AST instead. An earlier version of the module that
+  is still loaded, as after IEx's `r/1`, only has that function for the same template. Outside
+  a module, such as in IEx, the code is an anonymous function.
   """
 
   alias Handlebars.{Compiler, Template}
@@ -62,17 +64,15 @@ defmodule Handlebars.Sigil do
       Module.put_attribute(module, :before_compile, __MODULE__)
     end
 
-    defined = Module.get_attribute(module, :handlebars_templates)
+    hash =
+      {args, body} |> :erlang.term_to_binary() |> :erlang.md5() |> Base.encode16(case: :lower)
 
-    case List.keyfind(defined, body, 2) do
-      {name, _args, _body} ->
-        name
+    name = :"__handlebars_template_#{hash}__"
 
-      nil ->
-        name = :"__handlebars_template_#{length(defined)}__"
-        Module.put_attribute(module, :handlebars_templates, {name, args, body})
-        name
-    end
+    unless List.keymember?(Module.get_attribute(module, :handlebars_templates), name, 0),
+      do: Module.put_attribute(module, :handlebars_templates, {name, args, body})
+
+    name
   end
 
   @doc false

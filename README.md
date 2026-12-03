@@ -130,8 +130,10 @@ MyApp.Emails.welcome(%{}, strict: false)
 
 - `~HANDLEBARS` gives a `Handlebars.Template`, as `compile/2` does, with a `render` function
   generated from it, which `render/3` runs. In a module the function is a hidden function of
-  the module, so the template can be kept in a module attribute. While the module compiles,
-  before that function exists, `render/3` reads the template's AST instead.
+  the module, named after a hash of its code, so the template can be kept in a module
+  attribute. While the module compiles, before that function exists, `render/3` reads the
+  template's AST instead, even with an earlier version of the module loaded, as after IEx's
+  `r/1`.
 - `embed_templates "emails/*.hbs"` turns each file that matches into a function named after
   the file up to its first dot: `welcome.hbs` and `welcome.html.hbs` are `welcome/1` and
   `welcome/2`. They render to iodata and raise a `Handlebars.RenderError` for what can't be
