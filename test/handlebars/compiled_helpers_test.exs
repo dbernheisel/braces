@@ -224,6 +224,22 @@ defmodule Handlebars.CompiledHelpersTest do
     end
 
     @tag :tmp_dir
+    test "two partial files with one name", %{tmp_dir: dir} do
+      File.write!(Path.join(dir, "a.hbs"), "1")
+      File.write!(Path.join(dir, "a.text.hbs"), "2")
+
+      code = """
+      defmodule Handlebars.CompiledHelpersTest.D#{System.unique_integer([:positive])} do
+        use Handlebars, partials: "*.hbs"
+      end
+      """
+
+      assert_raise ArgumentError, "partials: more than one file is named a", fn ->
+        Code.compile_string(code, Path.join(dir, "m.ex"))
+      end
+    end
+
+    @tag :tmp_dir
     test "a partial file that doesn't compile fails at its line", %{tmp_dir: dir} do
       File.write!(Path.join(dir, "bad.hbs"), "ok\n{{shout a b}}")
 

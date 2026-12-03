@@ -150,7 +150,8 @@ Partials render as in Handlebars.js:
   calls. Defined in a partial block, it's a partial of the partial: the usual layout pattern,
   `{{#> layout}}{{#*inline "content"}}…{{/inline}}{{/layout}}`.
 - A partial alone on its line indents each line it renders by the line's indentation.
-- Source is parsed once for each render. A partial that doesn't parse is a `RenderError` when
+- Source is parsed once for each render; partial files of `use Handlebars` are compiled
+  instead (see Compiled templates). A partial that doesn't parse is a `RenderError` when
   it's rendered, and an error inside a partial gives its line in the partial and the partial's
   name (`Missing helper: "y" - 2:1 in partial footer`).
 - A partial that isn't defined is a `RenderError`: `The partial footer could not be found`.
@@ -237,9 +238,8 @@ MyApp.Emails.welcome(%{}, strict: false)
 - A template that doesn't parse, or that can't render whatever its data, is a `CompileError`
   at its line in your file, or in the `.hbs` file, with the line and a caret under the error:
   a syntax error, a built-in helper with the wrong number of arguments (`{{#if}}`,
-  `{{#with a b}}`, `{{#each}}`), `#if`, `#unless`, `#with` or `#each` without a block, and
-  decorators and inline partials. Other helpers and partials are still errors when they
-  render.
+  `{{#with a b}}`, `{{#each}}`), `#if`, `#unless`, `#with` or `#each` without a block,
+  decorators, and helpers and partials that aren't defined (below).
 
 ```
 ** (CompileError) lib/my_app/emails/welcome.hbs:3: Handlebars template error: #if requires exactly one argument - 3:2
@@ -248,8 +248,44 @@ MyApp.Emails.welcome(%{}, strict: false)
       ^
 ```
 
-The tests compile every template of the Handlebars.js corpus with a recorded render, and the
-random templates of the StreamData property, and check that each renders as `render/3` does.
+### Helpers and partials in compiled templates
+
+`use Handlebars` takes the helpers and partials of the module's templates:
+
+```elixir
+defmodule MyApp.Emails do
+  use Handlebars,
+    helpers: MyApp.EmailHelpers,
+    # lib/my_app/emails/partials/footer.hbs is {{> footer}}
+    partials: "emails/partials/*.hbs"
+
+  embed_templates "emails/*.hbs"
+end
+```
+
+- `helpers:` is a module that uses `Handlebars.Helpers`, or a list of them. `partials:` is a
+  wildcard relative to the module's file, and each file is a partial named after it up to its
+  first dot. Partial files are compiled into the module too, and are `@external_resource`s, so
+  editing, adding or removing one recompiles the module.
+- The module's `embed_templates` and `~HANDLEBARS` templates render with these helpers and
+  partials only: `render/3` raises `ArgumentError` when given `helpers:` or `partials:` for
+  them. A `~HANDLEBARS` template in a module without `use Handlebars` has none.
+- So what they call is known when the module compiles, and these are `CompileError`s with a
+  caret, even in a branch that wouldn't render: a helper that isn't defined
+  (`Missing helper: "shout"`), including in a subexpression or with only a hash; a helper
+  called with a number of arguments it doesn't take (`Helper "shout" can't take 2 arguments`);
+  and `{{> footer}}` when `footer` is neither a partial file nor an `{{#*inline}}` partial of
+  the template (`The partial footer could not be found`). A partial file may call an inline
+  partial that a template of the module defines, as a layout calls the `{{#*inline
+  "content"}}` of the templates that use it.
+- These are left to render time, as in Handlebars.js: a `{{> (lookup . "name")}}` partial,
+  whose name comes from the data; `{{#> layout}}…{{/layout}}`, which renders its block when
+  there's no `layout`; and, with a `helperMissing` helper, helpers that aren't defined.
+
+The tests compile every template of the Handlebars.js corpus with a recorded render, with its
+helpers and partials, and the random templates of the StreamData property, and check that each
+renders as `render/3` does. A module with helpers and partial files is checked against
+Handlebars.js too.
 
 ## Phoenix
 

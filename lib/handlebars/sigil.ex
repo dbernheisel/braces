@@ -13,8 +13,11 @@ defmodule Handlebars.Sigil do
       iex> Handlebars.render_to_string(template, %{first_name: "Ana"})
       {:ok, "Hi Ana!"}
 
-  A template that doesn't parse, or that can't render whatever its data, such as `{{#if}}`
-  without its argument or a decorator, raises a `CompileError` at its line in your file. The
+  In a module that uses `Handlebars`, the template calls the helpers and partials that
+  `use Handlebars` gives (see `Handlebars.__using__/1`); elsewhere it has none. A template that
+  doesn't parse, or that can't render whatever its data, such as `{{#if}}` without its
+  argument, a decorator, or a helper or partial that isn't defined, raises a `CompileError` at
+  its line in your file. The
   message gives the line and column in the template, then the template's line with a caret
   under the error:
 

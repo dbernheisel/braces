@@ -116,6 +116,9 @@ defmodule Handlebars do
     * `partials: %{name => partial}` adds partials, each its source, a `Handlebars.Template` or
       an AST. `{{#*inline}}` partials take the place of these in their block.
 
+  A `~HANDLEBARS` template takes its helpers and partials from its module's `use Handlebars`
+  instead, and raises `ArgumentError` when given `helpers:` or `partials:`.
+
       iex> template = Handlebars.compile!("{{> greeting}} {{shout name}}")
       iex> Handlebars.render_to_string(template, %{"name" => "ada"},
       ...>   partials: %{"greeting" => "Hi"},
@@ -315,7 +318,7 @@ defmodule Handlebars do
 
     Module.put_attribute(module, :handlebars_render_options,
       helpers: helper_modules,
-      partials: Map.new(partials, fn {name, path} -> {name, File.read!(path)} end)
+      partials: Map.new(partials, fn {name, _path, source} -> {name, source} end)
     )
 
     Module.register_attribute(module, :handlebars_inline_names, accumulate: true)
@@ -349,7 +352,11 @@ defmodule Handlebars do
   defp partial_files(pattern, caller) when is_binary(pattern) do
     root = Path.dirname(caller.file)
     paths = embedded_paths(root, pattern)
-    partials = for path <- paths, do: {path |> Path.basename() |> String.split(".") |> hd(), path}
+
+    partials =
+      for path <- paths,
+          do: {path |> Path.basename() |> String.split(".") |> hd(), path, File.read!(path)}
+
     unique_names!(partials, "partials")
     {partials, [{root, pattern, :erlang.md5(paths)}]}
   end
@@ -357,8 +364,7 @@ defmodule Handlebars do
   defp partial_files(_pattern, _caller),
     do: raise(ArgumentError, "use Handlebars takes partials: as a string pattern")
 
-  defp partial_function({name, path}, names, env, module) do
-    source = File.read!(path)
+  defp partial_function({name, path, source}, names, env, module) do
     {ast, {args, body}} = Compiler.compile!(source, path, & &1, env)
 
     for {partial, loc} <- Compiler.unknown_partials(ast, names),
@@ -373,10 +379,10 @@ defmodule Handlebars do
     end
   end
 
-  defp partial_entry({name, path}, module) do
+  defp partial_entry({name, _path, source}, module) do
     function = partial_function_name(name)
     render = quote(do: &(unquote(module).unquote(function) / 2))
-    {name, quote(do: {:template, unquote(render), {unquote(name), unquote(File.read!(path))}})}
+    {name, quote(do: {:template, unquote(render), {unquote(name), unquote(source)}})}
   end
 
   defp partial_function_name(name), do: :"__handlebars_partial_#{name}__"
