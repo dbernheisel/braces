@@ -1,0 +1,123 @@
+defmodule Handlebars.PhoenixTest do
+  use ExUnit.Case, async: true
+
+  import Handlebars.Sigil
+  import Phoenix.Component
+  import Phoenix.LiveViewTest
+
+  defmodule Emails do
+    use Phoenix.Component
+
+    embed_templates("*", root: "../fixtures/phoenix")
+  end
+
+  describe "Handlebars.Phoenix.Engine" do
+    test "an .html.hbs template renders with its assigns as data, escaped once" do
+      assigns = %{first_name: "<Ada>", items: ["a&b", Phoenix.HTML.raw("<i>c</i>")]}
+
+      assert rendered_to_string(
+               ~H"<div><Emails.welcome first_name={@first_name} items={@items} /></div>"
+             ) ==
+               "<div><p>Hi &lt;Ada&gt;</p>\n<li>a&amp;b</li><li><i>c</i></li>\n</div>"
+
+      assert Phoenix.Template.render_to_string(Emails, "welcome", "html", assigns) ==
+               "<p>Hi &lt;Ada&gt;</p>\n<li>a&amp;b</li><li><i>c</i></li>\n"
+    end
+
+    test "a template in another format writes values as they are" do
+      assert IO.iodata_to_binary(Emails.plain(%{first_name: "<Ada>"})) == "Hi <Ada> & welcome\n"
+    end
+
+    test "what can't be rendered raises a RenderError" do
+      assert_raise Handlebars.RenderError,
+                   "The partial footer could not be found - 1:3\n\n    Hi {{> footer}}\n       ^",
+                   fn -> Emails.missing_partial(%{}) end
+    end
+
+    @tag :tmp_dir
+    test "a template that doesn't parse fails compilation at its line with a caret", %{
+      tmp_dir: dir
+    } do
+      path = Path.join(dir, "broken.html.hbs")
+      File.write!(path, "<p>Hi</p>\n{{#if member}}\n  Welcome back\n{{/unless}}\n")
+
+      error =
+        assert_raise CompileError, fn ->
+          Code.compile_quoted(
+            quote do
+              defmodule Handlebars.PhoenixTest.Broken do
+                use Phoenix.Component
+                embed_templates("*", root: unquote(dir))
+              end
+            end
+          )
+        end
+
+      assert error.file == path
+      assert error.line == 2
+
+      assert Exception.message(error) =~
+               "Handlebars template error: if doesn't match unless - 2:3\n\n    {{#if member}}\n       ^"
+    end
+  end
+
+  describe "Handlebars.Phoenix.render/1" do
+    test "renders a template with data, escaped once" do
+      data = %{"name" => "<Ada>", "link" => Handlebars.safe(~s(<a href="/">Home</a>))}
+
+      for template <- [
+            ~HANDLEBARS"<p>{{name}} {{link}}</p>",
+            Handlebars.compile!("<p>{{name}} {{link}}</p>"),
+            Handlebars.parse!("<p>{{name}} {{link}}</p>"),
+            "<p>{{name}} {{link}}</p>"
+          ] do
+        assigns = %{template: template, data: data}
+
+        assert rendered_to_string(
+                 ~H"<Handlebars.Phoenix.render template={@template} data={@data} />"
+               ) ==
+                 ~s(<p>&lt;Ada&gt; <a href="/">Home</a></p>)
+      end
+    end
+
+    test "the error slot gets what failed" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <Handlebars.Phoenix.render template="Hi {{name}}" data={%{}} strict>
+          <:error :let={error}>Failed: {error.description}</:error>
+        </Handlebars.Phoenix.render>
+        """)
+
+      assert html =~ ~s(Failed: &quot;name&quot; not defined in [object Object])
+
+      html =
+        rendered_to_string(~H"""
+        <Handlebars.Phoenix.render template="{{#if a}}">
+          <:error :let={error}>{error.__struct__}</:error>
+        </Handlebars.Phoenix.render>
+        """)
+
+      assert html =~ "Handlebars.ParseError"
+    end
+
+    test "without an error slot, the error is raised" do
+      assigns = %{template: ~HANDLEBARS"{{> footer}}"}
+
+      assert_raise Handlebars.RenderError, fn ->
+        rendered_to_string(~H"<Handlebars.Phoenix.render template={@template} />")
+      end
+    end
+  end
+
+  test "Handlebars.safe/1 is safe HTML for Phoenix" do
+    assigns = %{}
+
+    assert rendered_to_string(~H"""
+           <p>{Handlebars.safe(["<b>", "x</b>"])}</p>
+           """) == "<p><b>x</b></p>"
+
+    assert Phoenix.HTML.html_escape(Handlebars.safe("<i>")) == {:safe, "<i>"}
+  end
+end

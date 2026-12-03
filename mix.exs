@@ -31,6 +31,9 @@ defmodule Handlebars.MixProject do
   defp deps do
     [
       {:nimble_parsec, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:phoenix_html, "~> 4.0", optional: true},
+      {:phoenix_live_view, "~> 1.0", optional: true},
+      {:phoenix_template, "~> 1.0", optional: true},
       {:solid, "~> 1.4", optional: true},
       {:stream_data, "~> 1.1", only: :test}
     ]

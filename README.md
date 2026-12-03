@@ -13,6 +13,8 @@ and it prints as Handlebars source or converts to Liquid.
   Handlebars.js 4.7.10 renders it.
 - `~HANDLEBARS` (`Handlebars.Sigil`) and `embed_templates/2`: templates compiled into Elixir
   code with your module, as HEEx compiles `~H`.
+- Phoenix: `.hbs` templates (`Handlebars.Phoenix.Engine`) and a function component
+  (`Handlebars.Phoenix.render/1`), defined when Phoenix is installed.
 - `Handlebars.from_liquid/2`: Liquid, as Solid parses it, to a Handlebars AST and its source.
   Only defined when Solid is available.
 - `Handlebars.to_liquid/1`: a Handlebars AST without custom helpers to Liquid that Solid
@@ -163,6 +165,76 @@ MyApp.Emails.welcome(%{}, strict: false)
 
 The tests compile every template of the Handlebars.js corpus with a recorded render, and the
 random templates of the StreamData property, and check that each renders as `render/3` does.
+
+## Phoenix
+
+The integration is defined only when its optional dependencies are installed:
+`phoenix_template` for `.hbs` templates, `phoenix_live_view` for the component, and
+`phoenix_html` for `Handlebars.safe/1` as safe HTML.
+
+### `.hbs` templates
+
+Add the engine to your config:
+
+```elixir
+config :phoenix_template, :template_engines, hbs: Handlebars.Phoenix.Engine
+```
+
+Then `.hbs` files work wherever `.heex` files do, such as with `embed_templates`:
+
+```elixir
+defmodule MyAppWeb.Emails do
+  use Phoenix.Component
+
+  embed_templates "emails/*"
+end
+```
+
+```handlebars
+{{! emails/welcome.html.hbs }}
+<p>Hi {{first_name}}</p>
+<ul>{{#each items}}<li>{{name}}</li>{{/each}}</ul>
+```
+
+`welcome/1` takes assigns, which are the template's data: `{{first_name}}` reads
+`@first_name`. Call it as a component, `<MyAppWeb.Emails.welcome first_name="Ada" items={[]} />`,
+or render it with `Phoenix.Template`. Values are escaped once, as Handlebars.js escapes them;
+Phoenix doesn't escape the result again. In formats that aren't HTML, such as
+`welcome.text.hbs`, values are written as they are, as Phoenix writes them in `.text.eex`.
+
+The file is parsed when your module compiles, so a syntax error fails the build at its line:
+
+```
+** (CompileError) lib/my_app_web/emails/welcome.html.hbs:2: Handlebars template error: if doesn't match unless - 2:3
+
+    {{#if member}}
+       ^
+```
+
+What can't be rendered, such as a partial, raises a `Handlebars.RenderError`. Until templates
+compile to Elixir code, the engine stores the parsed template in your module and renders it
+with `Handlebars.render!/3`.
+
+### The component
+
+`Handlebars.Phoenix.render/1` renders a template you have at runtime, such as a stored email
+previewed in a LiveView:
+
+```heex
+<Handlebars.Phoenix.render template={@email.body} data={@recipient}>
+  <:error :let={error}>This template has an error: {error.message}</:error>
+</Handlebars.Phoenix.render>
+```
+
+`template` is Handlebars source, parsed on each render, or a template from
+`Handlebars.compile/2` or `~HANDLEBARS`. Without the `:error` slot, a template that doesn't
+parse or render raises. `strict` makes a missing value an error.
+
+### Safe HTML
+
+`Handlebars.safe/1` values are safe HTML to Phoenix too, so
+`{Handlebars.safe(Handlebars.render!(template, data))}` in HEEx isn't escaped twice. Phoenix's
+safe values, such as `Phoenix.HTML.raw/1`'s, aren't escaped when you pass them in the data.
 
 ## Liquid to Handlebars
 
