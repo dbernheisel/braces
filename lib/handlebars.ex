@@ -57,7 +57,7 @@ defmodule Handlebars do
   @doc """
   Parses a template for `render/3`: a `Handlebars.Template` with its source and AST. Takes the
   options of `parse/2`. A `~HANDLEBARS` template (`Handlebars.Sigil`) is the same struct,
-  parsed at compile time.
+  parsed and compiled into Elixir code when your module compiles.
 
       iex> {:ok, template} = Handlebars.compile("Hi {{name}}")
       iex> Handlebars.render_to_string(template, %{"name" => "Ana"})
@@ -81,7 +81,9 @@ defmodule Handlebars do
   Renders a template with `data`, as Handlebars.js 4.7.10 renders it, to iodata.
 
   Takes a `Handlebars.Template`, from `compile/2` or `~HANDLEBARS`, or an AST from `parse/2`.
-  It reads the AST as it renders: nothing is compiled to code and no atoms are created.
+  A template from `compile/2`, or an AST, is read as it renders: nothing is compiled to code and
+  no atoms are created. A `~HANDLEBARS` template runs the code compiled from it, which renders
+  the same.
 
   Values are looked up and written as Handlebars.js does:
 

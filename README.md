@@ -11,7 +11,8 @@ and it prints as Handlebars source or converts to Liquid.
 - `Handlebars.to_string/1`: an AST as Handlebars source.
 - `Handlebars.compile/2` and `Handlebars.render/3`: render a template with data, as
   Handlebars.js 4.7.10 renders it.
-- `~HANDLEBARS`: a template checked at compile time (`Handlebars.Sigil`).
+- `~HANDLEBARS` (`Handlebars.Sigil`) and `embed_templates/2`: templates compiled into Elixir
+  code with your module, as HEEx compiles `~H`.
 - `Handlebars.from_liquid/2`: Liquid, as Solid parses it, to a Handlebars AST and its source.
   Only defined when Solid is available.
 - `Handlebars.to_liquid/1`: a Handlebars AST without custom helpers to Liquid that Solid
@@ -20,7 +21,7 @@ and it prints as Handlebars source or converts to Liquid.
 
 | | Without Solid | With Solid |
 | --- | --- | --- |
-| `parse/2`, `to_string/1`, `~HANDLEBARS`, `compile/2`, `render/3` | ✓ | ✓ |
+| `parse/2`, `to_string/1`, `~HANDLEBARS`, `embed_templates/2`, `compile/2`, `render/3` | ✓ | ✓ |
 | `to_liquid/1` | ✓ | ✓, its Liquid checked by Solid |
 | `from_liquid/2`, `Handlebars.Liquid.render_variables/3` | not defined | ✓ |
 
@@ -40,9 +41,10 @@ Handlebars.render_to_string(template, data)
 #=> {:ok, "<ul><li>Bo</li></ul>"}
 ```
 
-`compile/2` parses once; render the template as many times as you like. `render/3` also takes
-a `~HANDLEBARS` template, checked at compile time, or an AST from `parse/2`. It walks the AST:
-no code is generated and no atoms are created.
+`compile/2` parses once; render the template as many times as you like. `render/3` reads its
+AST as it renders, as it does an AST from `parse/2`: no code is generated and no atoms are
+created. A template you have when your code compiles can be compiled into Elixir code instead
+(see [Compiled templates](#compiled-templates)).
 
 Data is looked up and written as Handlebars.js does:
 
@@ -100,6 +102,54 @@ Where it differs from Handlebars.js:
 The tests compare it with Handlebars.js 4.7.10 rendering @handlebars/parser 2.2.4's AST: the
 spec's renders without custom helpers, cases for each feature in strict mode and not, and a
 StreamData property of random templates and data.
+
+## Compiled templates
+
+A template written in your code, or kept in a file next to it, is compiled into Elixir code
+when your module compiles, as HEEx compiles `~H`:
+
+```elixir
+defmodule MyApp.Emails do
+  use Handlebars
+
+  # lib/my_app/emails/welcome.hbs becomes welcome(data) and welcome(data, opts)
+  embed_templates "emails/*.hbs"
+
+  def reminder(data), do: Handlebars.render(~HANDLEBARS"Hi {{first_name}}!", data)
+end
+
+MyApp.Emails.welcome(%{first_name: "Ana", items: [%{name: "Tea & cake"}]})
+#=> {:ok, iodata}
+```
+
+- `~HANDLEBARS` gives a `Handlebars.Template`, as `compile/2` does, with a `render` function
+  generated from it, which `render/3` runs. In a module the function is a hidden function of
+  the module, so the template can be kept in a module attribute.
+- `embed_templates "emails/*.hbs"` turns each file that matches into a function named after
+  the file up to its first dot: `welcome.hbs` and `welcome.html.hbs` are `welcome/1` and
+  `welcome/2`. They take `render/3`'s options and give its results. The pattern is relative to
+  the module's file, or to `root: "…"`. Each file is an `@external_resource`, so editing one
+  recompiles the module, as does adding or removing a file that matches.
+  `use Handlebars` imports `embed_templates/2` and `~HANDLEBARS`.
+- Compiled code renders exactly as `render/3` renders the AST, data, options, errors and
+  carets included. A path's segments are compiled to atoms, so `{{user.name}}` finds
+  `:user` and `:name` in atom-keyed data without looking atoms up at render time.
+- A template that doesn't parse, or that can't render whatever its data, is a `CompileError`
+  at its line in your file, or in the `.hbs` file, with the line and a caret under the error:
+  a syntax error, a built-in helper with the wrong number of arguments (`{{#if}}`,
+  `{{#with a b}}`, `{{#each}}`), `#if`, `#unless`, `#with` or `#each` without a block, and
+  decorators and inline partials. Other helpers and partials are still errors when they
+  render.
+
+```
+** (CompileError) lib/my_app/emails/welcome.hbs:3: Handlebars template error: #if requires exactly one argument - 3:2
+
+      {{#if}}x{{/if}}
+      ^
+```
+
+The tests compile every template of the Handlebars.js corpus with a recorded render, and the
+random templates of the StreamData property, and check that each renders as `render/3` does.
 
 ## Liquid to Handlebars
 
