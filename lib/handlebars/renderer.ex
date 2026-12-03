@@ -15,8 +15,7 @@ defmodule Handlebars.Renderer do
             when is_list(value) and value != [] and is_tuple(hd(value)) and
                    tuple_size(hd(value)) == 2 and is_binary(elem(hd(value), 0))
 
-  def render(%AST.Program{} = program, context, opts) do
-    check!(program)
+  def render(program, context, opts) do
     state = %{strict: opts[:strict], escape: not opts[:no_escape]}
 
     scope = %{
@@ -26,7 +25,23 @@ defmodule Handlebars.Renderer do
       params: []
     }
 
-    {:ok, program(program, scope, state)}
+    {:ok, run(program, scope, state)}
+  catch
+    {:render_error, description, loc} -> {:error, description, loc}
+  end
+
+  defp run(%AST.Program{} = program, scope, state) do
+    check!(program)
+    program(program, scope, state)
+  end
+
+  defp run(compiled, scope, state) when is_function(compiled, 2), do: compiled.(scope, state)
+
+  @doc """
+  Checks what makes a template fail whatever its data, before any of it renders.
+  """
+  def check(program) do
+    check!(program)
   catch
     {:render_error, description, loc} -> {:error, description, loc}
   end
@@ -80,6 +95,11 @@ defmodule Handlebars.Renderer do
   defp invoke(:noop, _scope, _context, _call, _state), do: []
 
   defp invoke(%AST.Program{} = program, scope, context, call, state) do
+    render = &program(program, &1, &2)
+    invoke({program.block_params || [], render}, scope, context, call, state)
+  end
+
+  defp invoke({block_params, render}, scope, context, call, state) do
     [current | _depths] = scope.depths
 
     depths =
@@ -87,73 +107,74 @@ defmodule Handlebars.Renderer do
         do: scope.depths,
         else: [context | scope.depths]
 
-    params = [{program.block_params || [], call[:block_params]} | scope.params]
+    params = [{block_params, call[:block_params]} | scope.params]
     data = Keyword.get(call, :data, scope.data)
-
-    program(
-      program,
-      %{scope | context: context, depths: depths, data: data, params: params},
-      state
-    )
+    render.(%{scope | context: context, depths: depths, data: data, params: params}, state)
   end
 
   defp statement(%AST.ContentStatement{value: value}, _scope, _state), do: value
   defp statement(%AST.CommentStatement{}, _scope, _state), do: []
 
-  defp statement(%AST.MustacheStatement{} = mustache, scope, state) do
-    value = expression(mustache, scope, state)
-    if mustache.escaped and state.escape, do: escape(value), else: append(value)
-  end
+  defp statement(%AST.MustacheStatement{} = mustache, scope, state),
+    do: write(expression(mustache, scope, state), mustache.escaped, state)
 
   defp statement(%AST.BlockStatement{} = block, scope, state) do
     block = literal_path(block)
     blocks = %{fn: block.program || :noop, inverse: block.inverse || :noop}
 
     result =
-      case classify(block, scope) do
+      case classify(block, scope.params) do
         :helper ->
           helper(block, scope, state, blocks)
 
         _simple_or_ambiguous ->
           value = path(block.path, scope, state, true)
-          section(value, options(block, scope, %{}, blocks), scope, state)
+          section(value, options(block.loc, scope, %{}, blocks), scope, state)
       end
 
     append(result)
   end
 
   defp statement(%AST.PartialStatement{} = partial, scope, state),
-    do: error("The partial #{partial_name(partial, scope, state)} could not be found", partial)
+    do: missing_partial(partial_name(partial, scope, state), partial.loc)
 
   defp statement(%AST.PartialBlockStatement{} = partial, scope, state) do
-    partial_name(partial, scope, state)
+    name = partial_name(partial, scope, state)
+    params = Enum.map(partial.params, &value(&1, scope, state))
+    hash = if partial.hash, do: hash(partial.hash, scope, state)
+    partial_block(name, params, hash, partial.program || :noop, scope, state)
+  end
 
+  def write(value, escaped, state),
+    do: if(escaped and state.escape, do: escape(value), else: append(value))
+
+  def missing_partial(name, loc), do: error("The partial #{name} could not be found", loc)
+
+  def partial_block(_name, params, hash, program, scope, state) do
     context =
-      case partial.params do
+      case params do
         [] -> scope.context
-        [param] -> value(param, scope, state)
+        [context] -> context
       end
 
-    context =
-      if partial.hash, do: extend(context, hash(partial.hash, scope, state)), else: context
-
+    context = if hash, do: extend(context, hash), else: context
     outer = create_frame(scope.data)
     data = outer |> create_frame() |> Map.put("partial-block", own(scope.data, "partial-block"))
-    invoke(partial.program, scope, context, [data: data], state)
+    invoke(program, scope, context, [data: data], state)
   end
 
   defp expression(node, scope, state) do
     node = literal_path(node)
 
-    case classify(node, scope) do
+    case classify(node, scope.params) do
       :helper -> helper(node, scope, state, nil)
       _simple_or_ambiguous -> path(node.path, scope, state, true)
     end
   end
 
-  defp literal_path(%{path: %AST.PathExpression{}} = node), do: node
+  def literal_path(%{path: %AST.PathExpression{}} = node), do: node
 
-  defp literal_path(%{path: literal} = node) do
+  def literal_path(%{path: literal} = node) do
     original = literal_original(literal)
 
     path = %AST.PathExpression{
@@ -166,15 +187,19 @@ defmodule Handlebars.Renderer do
     %{node | path: path}
   end
 
-  defp literal_original(%AST.StringLiteral{value: value}), do: value
-  defp literal_original(%AST.NumberLiteral{original: original}), do: Printer.js_number(original)
-  defp literal_original(%AST.BooleanLiteral{value: value}), do: Atom.to_string(value)
-  defp literal_original(%AST.NullLiteral{}), do: "null"
-  defp literal_original(%AST.UndefinedLiteral{}), do: "undefined"
+  def literal_original(%AST.StringLiteral{value: value}), do: value
+  def literal_original(%AST.NumberLiteral{original: original}), do: Printer.js_number(original)
+  def literal_original(%AST.BooleanLiteral{value: value}), do: Atom.to_string(value)
+  def literal_original(%AST.NullLiteral{}), do: "null"
+  def literal_original(%AST.UndefinedLiteral{}), do: "undefined"
 
-  defp classify(node, scope) do
+  @doc """
+  Whether a mustache or block calls a helper, looks up a value, or does either. `params` are the
+  block params in scope, innermost first, as `{names, values}`.
+  """
+  def classify(node, params) do
     simple = simple_id?(node.path)
-    block_param = simple and block_param?(scope, hd(node.path.parts))
+    block_param = simple and block_param?(params, hd(node.path.parts))
     helper = not block_param and helper_expression?(node)
     eligible = not block_param and (helper or simple)
 
@@ -188,7 +213,7 @@ defmodule Handlebars.Renderer do
   defp simple_id?(%AST.PathExpression{parts: [_part], depth: 0} = path), do: not scoped?(path)
   defp simple_id?(_path), do: false
 
-  defp scoped?(%AST.PathExpression{original: original}) do
+  def scoped?(%AST.PathExpression{original: original}) do
     String.starts_with?(original, ".") or
       original
       |> :binary.matches("this")
@@ -207,50 +232,50 @@ defmodule Handlebars.Renderer do
 
   defp helper(node, scope, state, blocks) do
     params = Enum.map(node.params, &value(&1, scope, state))
-    options = options(node, scope, hash(node.hash, scope, state), blocks)
+    hash = hash(node.hash, scope, state)
     name = List.first(node.path.parts)
 
-    if name in @known_helpers do
-      builtin(name, params, options, scope, state)
+    if known_helper?(name) do
+      builtin(name, params, options(node.loc, scope, hash, blocks), scope, state)
     else
-      callee = path(node.path, scope, state, true)
-
-      cond do
-        not falsy?(callee) or state.strict ->
-          error("#{node.path.original} is not a function", node)
-
-        params == [] ->
-          nil
-
-        true ->
-          error(~s(Missing helper: "#{node.path.original}"), node)
-      end
+      callee = fn -> path(node.path, scope, state, true) end
+      unknown_helper(params, hash, callee, node.path.original, node.loc, state)
     end
   end
 
-  defp options(node, scope, hash, blocks) do
+  def known_helper?(name), do: name in @known_helpers
+
+  def unknown_helper(params, _hash, callee, name, loc, state) do
+    cond do
+      not falsy?(callee.()) or state.strict -> error("#{name} is not a function", loc)
+      params == [] -> nil
+      true -> error(~s(Missing helper: "#{name}"), loc)
+    end
+  end
+
+  def options(loc, scope, hash, blocks) do
     %{
       fn: blocks && blocks.fn,
       inverse: blocks && blocks.inverse,
       hash: hash,
       data: scope.data,
       this: if(scope.context == nil, do: @null_context, else: scope.context),
-      node: node
+      loc: loc
     }
   end
 
-  defp builtin("if", [condition], options, scope, state) do
+  def builtin("if", [condition], options, scope, state) do
     if (not truthy?(options.hash["includeZero"]) and falsy?(condition)) or empty?(condition),
       do: call(options, :inverse, options.this, [], scope, state),
       else: call(options, :fn, options.this, [], scope, state)
   end
 
-  defp builtin("unless", [condition], options, scope, state) do
+  def builtin("unless", [condition], options, scope, state) do
     options = %{options | fn: options.inverse, inverse: options.fn}
     builtin("if", [condition], options, scope, state)
   end
 
-  defp builtin("with", [context], options, scope, state) do
+  def builtin("with", [context], options, scope, state) do
     if empty?(context),
       do: call(options, :inverse, options.this, [], scope, state),
       else:
@@ -264,24 +289,24 @@ defmodule Handlebars.Renderer do
         )
   end
 
-  defp builtin(name, _params, options, _scope, _state) when name in ~w(if unless with),
-    do: error("##{name} requires exactly one argument", options.node)
+  def builtin(name, _params, options, _scope, _state) when name in ~w(if unless with),
+    do: error("##{name} requires exactly one argument", options.loc)
 
-  defp builtin("each", [context], options, scope, state), do: each(context, options, scope, state)
+  def builtin("each", [context], options, scope, state), do: each(context, options, scope, state)
 
-  defp builtin("each", [], options, _scope, _state),
-    do: error("Must pass iterator to #each", options.node)
+  def builtin("each", [], options, _scope, _state),
+    do: error("Must pass iterator to #each", options.loc)
 
-  defp builtin("lookup", [object, field], _options, _scope, _state),
+  def builtin("lookup", [object, field], _options, _scope, _state),
     do: if(falsy?(object), do: object, else: property_value(object, js_string(field)))
 
-  defp builtin("lookup", [object], _options, _scope, _state) when object in [nil, false, "", 0],
+  def builtin("lookup", [object], _options, _scope, _state) when object in [nil, false, "", 0],
     do: object
 
-  defp builtin("lookup", params, options, _scope, _state) when length(params) < 2,
-    do: error("Cannot read properties of undefined (reading 'lookupProperty')", options.node)
+  def builtin("lookup", params, options, _scope, _state) when length(params) < 2,
+    do: error("Cannot read properties of undefined (reading 'lookupProperty')", options.loc)
 
-  defp builtin("log", params, options, _scope, _state) do
+  def builtin("log", params, options, _scope, _state) do
     level =
       cond do
         options.hash["level"] != nil ->
@@ -306,18 +331,18 @@ defmodule Handlebars.Renderer do
     nil
   end
 
-  defp builtin(name, _params, options, _scope, _state)
-       when name in ~w(helperMissing blockHelperMissing),
-       do: error("Cannot read properties of undefined (reading 'call')", options.node)
+  def builtin(name, _params, options, _scope, _state)
+      when name in ~w(helperMissing blockHelperMissing),
+      do: error("Cannot read properties of undefined (reading 'call')", options.loc)
 
-  defp builtin("each", [_context, iterator | _rest], options, _scope, _state) do
+  def builtin("each", [_context, iterator | _rest], options, _scope, _state) do
     if falsy?(iterator),
-      do: error("Must pass iterator to #each", options.node),
-      else: error("fn is not a function", options.node)
+      do: error("Must pass iterator to #each", options.loc),
+      else: error("fn is not a function", options.loc)
   end
 
-  defp builtin("lookup", _params, options, _scope, _state),
-    do: error("options.lookupProperty is not a function", options.node)
+  def builtin("lookup", _params, options, _scope, _state),
+    do: error("options.lookupProperty is not a function", options.loc)
 
   defp each(context, options, scope, state) do
     case entries(context) do
@@ -382,49 +407,48 @@ defmodule Handlebars.Renderer do
 
   defp entries(_value), do: []
 
-  defp section(true, options, scope, state),
+  def section(true, options, scope, state),
     do: call_local(options, :fn, options.this, [], scope, state)
 
-  defp section(value, options, scope, state) when value in [false, nil],
+  def section(value, options, scope, state) when value in [false, nil],
     do: call_local(options, :inverse, options.this, [], scope, state)
 
-  defp section(pairs, options, scope, state) when is_pairs(pairs),
+  def section(pairs, options, scope, state) when is_pairs(pairs),
     do: call_local(options, :fn, pairs, [data: options.data], scope, state)
 
-  defp section([], options, scope, state),
+  def section([], options, scope, state),
     do: call_local(options, :inverse, options.this, [], scope, state)
 
-  defp section(list, options, scope, state) when is_list(list),
+  def section(list, options, scope, state) when is_list(list),
     do: each(list, options, scope, state)
 
-  defp section(value, options, scope, state),
+  def section(value, options, scope, state),
     do: call_local(options, :fn, value, [data: options.data], scope, state)
 
   defp call(options, key, context, call, scope, state) do
     case Map.fetch!(options, key) do
-      nil -> error("options.#{key} is not a function", options.node)
+      nil -> error("options.#{key} is not a function", options.loc)
       program -> {:rendered, invoke(program, scope, context, call, state)}
     end
   end
 
   defp call_local(options, key, context, call, scope, state) do
     case Map.fetch!(options, key) do
-      nil -> error("#{key} is not a function", options.node)
+      nil -> error("#{key} is not a function", options.loc)
       program -> {:rendered, invoke(program, scope, context, call, state)}
     end
   end
 
-  defp partial_name(%{name: %AST.SubExpression{} = name}, scope, state) do
-    case expression(name, scope, state) do
-      value when value in [nil, false, "", 0] -> "undefined"
-      value -> js_string(value)
-    end
-  end
+  defp partial_name(%{name: %AST.SubExpression{} = name}, scope, state),
+    do: name |> expression(scope, state) |> dynamic_partial_name()
 
   defp partial_name(%{name: %AST.PathExpression{original: original}}, _scope, _state),
     do: original
 
   defp partial_name(%{name: literal}, _scope, _state), do: literal_original(literal)
+
+  def dynamic_partial_name(value) when value in [nil, false, "", 0], do: "undefined"
+  def dynamic_partial_name(value), do: js_string(value)
 
   defp value(%AST.PathExpression{} = path, scope, state), do: path(path, scope, state, false)
   defp value(%AST.SubExpression{} = sexpr, scope, state), do: expression(sexpr, scope, state)
@@ -441,22 +465,47 @@ defmodule Handlebars.Renderer do
     do: Map.new(pairs, &{&1.key, value(&1.value, scope, state)})
 
   defp path(%AST.PathExpression{parts: parts, depth: depth} = path, scope, state, strict) do
+    case path_kind(path, scope.params) do
+      :block_param -> block_param_path(hd(parts), tl(parts), path.loc, scope, state)
+      :this -> this_path(depth, scope)
+      :data -> data_path(depth, parts, strict, path.loc, scope, state)
+      :context -> context_path(depth, parts, strict, path.loc, scope, state)
+    end
+  end
+
+  @doc """
+  What a path starts from: a block param, the context itself (`this`, `..`), `@data` or the
+  context. Paths look up `parts`, each a string or, in compiled templates, a `{string, atom}`
+  pair.
+  """
+  def path_kind(%AST.PathExpression{parts: parts, depth: depth} = path, params) do
     name = List.first(parts)
 
     cond do
-      depth == 0 and name != nil and not scoped?(path) and block_param?(scope, name) ->
-        scope |> block_param(name, path) |> resolve(tl(parts), state, false, path)
+      depth == 0 and name != nil and not scoped?(path) and block_param?(params, name) ->
+        :block_param
 
       name == nil ->
-        scope |> context(depth) |> defined()
+        :this
 
       path.data ->
-        scope.data |> data(depth) |> resolve(parts, state, strict, path)
+        :data
 
       true ->
-        scope |> context(depth) |> resolve(parts, state, strict, path)
+        :context
     end
   end
+
+  def block_param_path(name, parts, loc, scope, state),
+    do: scope |> block_param(name, loc) |> resolve(parts, state, false, loc)
+
+  def this_path(depth, scope), do: scope |> context(depth) |> defined()
+
+  def data_path(depth, parts, strict, loc, scope, state),
+    do: scope.data |> data(depth) |> resolve(parts, state, strict, loc)
+
+  def context_path(depth, parts, strict, loc, scope, state),
+    do: scope |> context(depth) |> resolve(parts, state, strict, loc)
 
   defp context(scope, 0), do: scope.context
   defp context(scope, depth), do: Enum.at(scope.depths, depth, :undefined)
@@ -468,32 +517,32 @@ defmodule Handlebars.Renderer do
 
   defp data(data, _depth), do: data
 
-  defp block_param?(scope, name),
-    do: Enum.any?(scope.params, fn {names, _values} -> name in names end)
+  defp block_param?(params, name),
+    do: Enum.any?(params, fn {names, _values} -> name in names end)
 
-  defp block_param(scope, name, path) do
+  defp block_param(scope, name, loc) do
     {names, values} = Enum.find(scope.params, fn {names, _values} -> name in names end)
     index = Enum.find_index(names, &(&1 == name))
 
     if values == nil,
-      do: error("Cannot read properties of undefined (reading '#{index}')", path),
+      do: error("Cannot read properties of undefined (reading '#{index}')", loc),
       else: Enum.at(values, index)
   end
 
-  defp resolve(value, parts, %{strict: false}, _strict, _path) do
+  defp resolve(value, parts, %{strict: false}, _strict, _loc) do
     Enum.reduce(parts, defined(value), fn
       _part, nil -> nil
       part, value -> property_value(value, part)
     end)
   end
 
-  defp resolve(value, parts, %{strict: true}, strict, path) do
+  defp resolve(value, parts, %{strict: true}, strict, loc) do
     {walked, terminal} = if strict, do: Enum.split(parts, -1), else: {parts, []}
 
     value =
       Enum.reduce(walked, value, fn part, value ->
         if value in [nil, :undefined],
-          do: error("Cannot read properties of #{js_string(value)} (reading '#{part}')", path)
+          do: error("Cannot read properties of #{js_string(value)} (reading '#{key(part)}')", loc)
 
         case property(value, part) do
           {:ok, value} -> value
@@ -503,20 +552,22 @@ defmodule Handlebars.Renderer do
 
     case terminal do
       [] -> defined(value)
-      [name] -> value |> strict_check(name, path) |> property_value(name)
+      [name] -> value |> strict_check(name, loc) |> property_value(name)
     end
   end
 
-  defp strict_check(value, name, path) do
+  defp strict_check(value, part, loc) do
+    name = key(part)
+
     cond do
       falsy?(value) ->
-        error(~s("#{name}" not defined in #{js_string(value)}), path)
+        error(~s("#{name}" not defined in #{js_string(value)}), loc)
 
       not object?(value) ->
-        error("Cannot use 'in' operator to search for '#{name}' in #{js_string(value)}", path)
+        error("Cannot use 'in' operator to search for '#{name}' in #{js_string(value)}", loc)
 
-      property(value, name) == :error ->
-        error(~s("#{name}" not defined in #{js_string(value)}), path)
+      property(value, part) == :error ->
+        error(~s("#{name}" not defined in #{js_string(value)}), loc)
 
       true ->
         value
@@ -536,6 +587,14 @@ defmodule Handlebars.Renderer do
   end
 
   defp property(%SafeString{}, _key), do: :error
+  defp property(%_{}, {_key, :__struct__}), do: :error
+  defp property(%_{} = struct, {_key, atom}), do: Map.fetch(struct, atom)
+
+  defp property(map, {key, atom}) when is_map(map) do
+    with :error <- Map.fetch(map, key), do: Map.fetch(map, atom)
+  end
+
+  defp property(value, {key, _atom}), do: property(value, key)
 
   defp property(%_{} = struct, key) do
     case existing_atom(key) do
@@ -730,9 +789,9 @@ defmodule Handlebars.Renderer do
   defp log_text(pairs) when is_pairs(pairs), do: inspect(pairs)
   defp log_text(value), do: js_string(value)
 
-  defp append({:rendered, iodata}), do: iodata
-  defp append(nil), do: []
-  defp append(value), do: js_string(value)
+  def append({:rendered, iodata}), do: iodata
+  def append(nil), do: []
+  def append(value), do: js_string(value)
 
   defp escape({:rendered, iodata}), do: iodata |> IO.iodata_to_binary() |> escape_text()
   defp escape(%SafeString{value: value}), do: value
@@ -793,5 +852,9 @@ defmodule Handlebars.Renderer do
   defp key_string(key) when is_binary(key), do: key
   defp key_string(key), do: js_string(key)
 
-  defp error(description, node), do: throw({:render_error, description, node && node.loc})
+  defp key({key, _atom}), do: key
+  defp key(key), do: key
+
+  defp error(description, %{loc: loc}), do: throw({:render_error, description, loc})
+  defp error(description, loc), do: throw({:render_error, description, loc})
 end

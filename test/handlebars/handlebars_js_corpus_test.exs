@@ -55,6 +55,49 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
     end
   end
 
+  compiled =
+    for {%{"template" => template} = render, index} <- Enum.with_index(renders),
+        Map.has_key?(render, "output"),
+        {:ok, ast} <- [Handlebars.parse(template)] do
+      case Handlebars.Compiler.compile(ast) do
+        {:ok, {args, body}} ->
+          def unquote(:"compiled_#{index}")(unquote_splicing(args)), do: unquote(body)
+          {index, :compiled}
+
+        {:error, description, _loc} ->
+          {index, {:compile_error, description}}
+      end
+    end
+
+  describe "compiled to Elixir, as ~HANDLEBARS compiles them" do
+    for {index, result} <- compiled do
+      @index index
+      @result result
+
+      test "render #{index}", %{renders: renders} do
+        %{"template" => template, "input" => input} = elem(renders, @index)
+        template = Handlebars.compile!(template)
+        runtime = Handlebars.render_to_string(template, input)
+
+        case @result do
+          :compiled ->
+            render = Function.capture(__MODULE__, :"compiled_#{@index}", 2)
+            assert Handlebars.render_to_string(%{template | render: render}, input) == runtime
+
+          {:compile_error, description} ->
+            assert {:error, %Handlebars.RenderError{}} = runtime, description
+        end
+      end
+    end
+
+    test "compile errors are only the templates that can't render" do
+      assert [{_index, {:compile_error, "Inline partials aren't supported"}} | _rest] =
+               Enum.reject(unquote(Macro.escape(compiled)), &(elem(&1, 1) == :compiled))
+
+      assert length(unquote(Macro.escape(compiled))) > 200
+    end
+  end
+
   describe "to_liquid on what Handlebars.js rendered" do
     converted =
       for {%{"template" => template} = render, index} <- Enum.with_index(renders),

@@ -123,13 +123,19 @@ defmodule Handlebars do
   """
   def render(template, data, opts \\ [])
 
-  def render(%Template{source: source, ast: ast}, data, opts), do: render(ast, source, data, opts)
-  def render(%AST.Program{} = ast, data, opts), do: render(ast, nil, data, opts)
+  def render(%Template{render: render, source: source}, data, opts) when is_function(render, 2),
+    do: __render__(render, source, data, opts)
 
-  defp render(ast, source, data, opts) do
+  def render(%Template{source: source, ast: ast}, data, opts),
+    do: __render__(ast, source, data, opts)
+
+  def render(%AST.Program{} = ast, data, opts), do: __render__(ast, nil, data, opts)
+
+  @doc false
+  def __render__(template, source, data, opts) do
     opts = Keyword.validate!(opts, strict: false, no_escape: false, data: nil)
 
-    case Renderer.render(ast, data, opts) do
+    case Renderer.render(template, data, opts) do
       {:ok, iodata} ->
         {:ok, iodata}
 
@@ -197,6 +203,111 @@ defmodule Handlebars do
         else: for({key, _value} <- pairs, uniq: true, do: {key, Map.fetch!(values, key)})
 
     {pairs, old_acc}
+  end
+
+  @doc """
+  Imports `embed_templates/2` and the `~HANDLEBARS` sigil (`Handlebars.Sigil`).
+
+      defmodule MyApp.Emails do
+        use Handlebars
+
+        embed_templates "emails/*.hbs"
+      end
+  """
+  defmacro __using__(opts) do
+    Keyword.validate!(opts, [])
+
+    quote do
+      import Handlebars, only: [embed_templates: 1, embed_templates: 2]
+      import Handlebars.Sigil
+      Module.register_attribute(__MODULE__, :handlebars_embeds, accumulate: true)
+      @before_compile Handlebars
+    end
+  end
+
+  @doc """
+  Compiles each Handlebars file that matches `pattern` into a function of your module, named
+  after the file up to its first dot: `emails/welcome.hbs` becomes `welcome(data, opts \\\\ [])`,
+  which renders it as `render/3` does, with the same options and results, running code
+  compiled from the template as `~HANDLEBARS` does. Call it after `use Handlebars`.
+
+  `pattern` is a wildcard (`Path.wildcard/1`) relative to the directory of the module's file, or
+  to `:root`, itself relative to that directory. Each file is an `@external_resource`, so editing
+  one recompiles the module, as does adding or removing a file that matches the pattern.
+
+  A file that doesn't parse, or that can't render whatever its data, raises a `CompileError` at
+  its line in the file, with the line and a caret under the error.
+  """
+  defmacro embed_templates(pattern, opts \\ []) do
+    unless is_binary(pattern), do: raise(ArgumentError, "embed_templates takes a string pattern")
+    opts = Keyword.validate!(opts, [:root])
+    dir = Path.dirname(__CALLER__.file)
+    root = Path.expand(opts[:root] || ".", dir)
+    paths = root |> Path.join(pattern) |> Path.expand() |> Path.wildcard() |> Enum.sort()
+    templates = Enum.map(paths, &{template_name(&1), &1})
+
+    templates
+    |> Enum.frequencies_by(&elem(&1, 0))
+    |> Enum.each(fn
+      {name, 1} ->
+        name
+
+      {name, _count} ->
+        raise ArgumentError, "embed_templates: more than one file is named #{name}"
+    end)
+
+    functions = Enum.map(templates, fn {name, path} -> embed_template(name, path) end)
+
+    quote do
+      @handlebars_embeds {unquote(root), unquote(pattern), unquote(:erlang.md5(paths))}
+      unquote_splicing(functions)
+    end
+  end
+
+  defp template_name(path) do
+    name = path |> Path.basename() |> String.split(".") |> hd()
+
+    if name =~ ~r/\A[a-z_][a-zA-Z0-9_]*\z/,
+      do: String.to_atom(name),
+      else: raise(ArgumentError, "embed_templates: #{path} doesn't name a function")
+  end
+
+  defp embed_template(name, path) do
+    source = File.read!(path)
+    {_ast, {args, body}} = Handlebars.Compiler.compile!(source, path, & &1)
+    render = :"__handlebars_#{name}__"
+
+    quote do
+      @external_resource unquote(path)
+      @doc "Renders `#{unquote(Path.basename(path))}` with `data`, as `Handlebars.render/3` does."
+      def unquote(name)(data, opts \\ []),
+        do:
+          Handlebars.__render__(
+            &(unquote(Macro.var(render, nil)) / 2),
+            unquote(source),
+            data,
+            opts
+          )
+
+      defp unquote(render)(unquote_splicing(args)), do: unquote(body)
+    end
+  end
+
+  @doc false
+  defmacro __before_compile__(env) do
+    embeds = Module.get_attribute(env.module, :handlebars_embeds)
+
+    if embeds != [] do
+      quote do
+        @doc false
+        def __mix_recompile__? do
+          Enum.any?(unquote(Macro.escape(embeds)), fn {root, pattern, hash} ->
+            paths = root |> Path.join(pattern) |> Path.expand() |> Path.wildcard() |> Enum.sort()
+            :erlang.md5(paths) != hash
+          end)
+        end
+      end
+    end
   end
 
   @doc """

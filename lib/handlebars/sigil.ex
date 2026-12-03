@@ -1,18 +1,22 @@
 defmodule Handlebars.Sigil do
   @moduledoc """
-  The `~HANDLEBARS` sigil: a Handlebars template parsed at compile time, so a syntax error
-  fails the build at the template's line instead of at send time. It gives a
-  `Handlebars.Template`.
+  The `~HANDLEBARS` sigil: a Handlebars template compiled with your code, as HEEx compiles
+  `~H`. It gives a `Handlebars.Template` whose `render` function was generated from the
+  template, so `Handlebars.render/3` runs that code instead of reading the AST, and a path such
+  as `{{user.name}}` looks up `:user` and `:name` in atom-keyed data without converting strings
+  to atoms. It renders exactly as a template from `Handlebars.compile/2` does.
 
       iex> import Handlebars.Sigil
       iex> template = ~HANDLEBARS"Hi {{first_name}}!"
       iex> to_string(template)
       "Hi {{first_name}}!"
-      iex> [_content, %Handlebars.AST.MustacheStatement{}, _bang] = template.ast.body
+      iex> Handlebars.render_to_string(template, %{first_name: "Ana"})
+      {:ok, "Hi Ana!"}
 
-  A template that doesn't parse raises a `CompileError` at its line in your file. The message
-  gives the line and column in the template, then the template's line with a caret under the
-  error:
+  A template that doesn't parse, or that can't render whatever its data, such as `{{#if}}`
+  without its argument or a decorator, raises a `CompileError` at its line in your file. The
+  message gives the line and column in the template, then the template's line with a caret
+  under the error:
 
       # lib/my_app/email.ex, line 3
       ~HANDLEBARS\"\"\"
@@ -24,24 +28,51 @@ defmodule Handlebars.Sigil do
       #
       #     {{#if member}}
       #        ^
+
+  In a module, each template's code is a hidden function of the module, so the template can be
+  kept in a module attribute. Outside a module, such as in IEx, it's an anonymous function.
   """
 
-  alias Handlebars.Template
+  alias Handlebars.{Compiler, Template}
 
   defmacro sigil_HANDLEBARS({:<<>>, meta, [source]}, _modifiers) when is_binary(source) do
-    case Handlebars.parse(source) do
-      {:ok, ast} ->
-        Macro.escape(%Template{source: source, ast: ast})
+    first_line = if Keyword.has_key?(meta, :indentation), do: 1, else: 0
+    line = &(__CALLER__.line + first_line + &1 - 1)
+    {ast, {args, body}} = Compiler.compile!(source, __CALLER__.file, line)
+    module = __CALLER__.module
 
-      {:error, %Handlebars.ParseError{} = error} ->
-        template_line = error.line || 1
-        first_line = if Keyword.has_key?(meta, :indentation), do: 1, else: 0
-        line = __CALLER__.line + first_line + template_line - 1
+    render =
+      if module && Module.open?(module) do
+        name = define(module, args, body)
+        quote do: &(unquote(module).unquote(name) / 2)
+      else
+        quote do: fn unquote_splicing(args) -> unquote(body) end
+      end
 
-        raise CompileError,
-          file: __CALLER__.file,
-          line: line,
-          description: "Handlebars template error: #{error.message}"
+    quote do
+      %Template{source: unquote(source), ast: unquote(Macro.escape(ast)), render: unquote(render)}
+    end
+  end
+
+  defp define(module, args, body) do
+    unless Module.has_attribute?(module, :handlebars_templates) do
+      Module.register_attribute(module, :handlebars_templates, accumulate: true)
+      Module.put_attribute(module, :before_compile, __MODULE__)
+    end
+
+    count = module |> Module.get_attribute(:handlebars_templates) |> length()
+    name = :"__handlebars_template_#{count}__"
+    Module.put_attribute(module, :handlebars_templates, {name, args, body})
+    name
+  end
+
+  @doc false
+  defmacro __before_compile__(env) do
+    for {name, args, body} <- Module.get_attribute(env.module, :handlebars_templates) do
+      quote do
+        @doc false
+        def unquote(name)(unquote_splicing(args)), do: unquote(body)
+      end
     end
   end
 end

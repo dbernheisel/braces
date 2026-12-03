@@ -1,10 +1,12 @@
 defmodule Handlebars.Template do
   @moduledoc """
-  A Handlebars template checked at compile time by `Handlebars.Sigil`: its `source`, which is
-  what a Handlebars renderer takes, and its parsed `ast`. `to_string/1` gives the source.
+  A Handlebars template for `Handlebars.render/3`: its `source`, its parsed `ast` and, for a
+  `~HANDLEBARS` template, `render`, the function compiled from it that renders it.
+  `Handlebars.compile/2` leaves `render` as `nil`, and `render/3` reads the AST instead.
+  `to_string/1` gives the source.
   """
   @enforce_keys [:source, :ast]
-  defstruct [:source, :ast]
+  defstruct [:source, :ast, :render]
 
   defimpl String.Chars do
     def to_string(template), do: template.source
