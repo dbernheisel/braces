@@ -3,10 +3,11 @@ defmodule Handlebars.RenderError do
   A template that can't be rendered with the data it was given, such as a missing value with
   `strict: true` or a helper that isn't defined. `description` is the message Handlebars.js
   gives for the same template and data where it gives one. `line` counts from 1 and `column`
-  from 0, in UTF-16 code units, at the tag or path that failed. `message` adds the position and,
-  when the template's source is known, its line with a caret under the error.
+  from 0, in UTF-16 code units, at the tag or path that failed, in the partial named by
+  `partial` when it failed in one. `message` adds the position and, when the template's source
+  is known, its line with a caret under the error.
   """
-  defexception [:message, :description, :line, :column]
+  defexception [:message, :description, :line, :column, :partial]
 
   @doc false
   def exception(opts) do
@@ -20,11 +21,15 @@ defmodule Handlebars.RenderError do
             source -> Handlebars.Snippet.at_utf16_column(source, line, column)
           end
 
+        partial = Keyword.get(opts, :partial)
+        where = if partial, do: " in partial #{partial}", else: ""
+
         %__MODULE__{
-          message: "#{description} - #{line}:#{column}#{snippet}",
+          message: "#{description} - #{line}:#{column}#{where}#{snippet}",
           description: description,
           line: line,
-          column: column
+          column: column,
+          partial: partial
         }
 
       nil ->

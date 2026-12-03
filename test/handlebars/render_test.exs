@@ -326,10 +326,9 @@ defmodule Handlebars.RenderTest do
       assert error.message == ~s("x" not defined in [object Object] - 1:2)
     end
 
-    test "unsupported partials and decorators are errors at their position" do
+    test "missing partials and unsupported decorators are errors at their position" do
       for {source, description, column} <- [
             {"a {{> footer}}", "The partial footer could not be found", 2},
-            {"a {{#*inline \"x\"}}y{{/inline}}", "Inline partials aren't supported", 2},
             {"a {{* decorate}}", ~s(Missing decorator: "decorate"), 2},
             {"a {{> p a b}}", "Unsupported number of partial arguments: 2", 2}
           ] do

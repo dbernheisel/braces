@@ -5,7 +5,8 @@ defmodule Handlebars.HandlebarsJS do
 
   A case is `{template, data}` or `{template, data, opts}`, where `data` may hold objects as
   lists of `{key, value}` pairs, as `Handlebars.decode_json/1` gives, and `opts` takes `strict`,
-  `no_escape` and `data` as `Handlebars.render/3` does, `text_joins: true` to join a block's
+  `no_escape`, `data` and `partials` as `Handlebars.render/3` does, `helpers` as names to
+  JavaScript function sources, `text_joins: true` to join a block's
   outputs as text, and `handlebars_parser: true` to render the AST @handlebars/parser gives
   (see test/js/render.js).
   """
@@ -51,12 +52,16 @@ defmodule Handlebars.HandlebarsJS do
 
     runtime = if Keyword.has_key?(opts, :data), do: %{"data" => opts[:data]}, else: %{}
 
-    options = %{
-      compile: compile,
-      runtime: runtime,
-      textJoins: Keyword.get(opts, :text_joins, false),
-      handlebarsParser: Keyword.get(opts, :handlebars_parser, false)
-    }
+    options =
+      Map.merge(
+        %{
+          compile: compile,
+          runtime: runtime,
+          textJoins: Keyword.get(opts, :text_joins, false),
+          handlebarsParser: Keyword.get(opts, :handlebars_parser, false)
+        },
+        Map.new(Keyword.take(opts, [:partials, :helpers]))
+      )
 
     %{template: template, data: data, options: options}
   end

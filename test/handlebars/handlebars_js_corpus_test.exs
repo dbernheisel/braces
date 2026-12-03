@@ -6,15 +6,21 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
   """
   use ExUnit.Case, async: true
 
-  alias Handlebars.{ASTCase, Printer}
+  alias Handlebars.{ASTCase, Compiler, CorpusHelpers, Printer, RenderCase, Renderer}
 
   @corpus "test/fixtures/handlebars_js_corpus.json"
   @external_resource @corpus
-  %{"parses" => parses, "renders" => renders} = @corpus |> File.read!() |> JSON.decode!()
+  %{"parses" => parses, "renders" => renders, "helper_renders" => helper_renders} =
+    @corpus |> File.read!() |> JSON.decode!()
 
   setup_all do
-    %{"parses" => parses, "renders" => renders} = @corpus |> File.read!() |> JSON.decode!()
-    %{parses: List.to_tuple(parses), renders: List.to_tuple(renders)}
+    corpus = @corpus |> File.read!() |> JSON.decode!()
+
+    %{
+      parses: List.to_tuple(corpus["parses"]),
+      renders: List.to_tuple(corpus["renders"]),
+      helper_renders: List.to_tuple(corpus["helper_renders"])
+    }
   end
 
   for {%{"template" => template}, index} <- Enum.with_index(parses) do
@@ -36,20 +42,95 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
     for {render, index} <- Enum.with_index(ordered_renders),
         List.keymember?(render, "output", 0) do
       @render Map.new(render)
-      @kind if(@render["template"] =~ "{{#*inline", do: :inline_partials, else: :render)
 
       test "render #{index}: #{inspect(String.slice(@render["template"], 0, 60))}" do
         %{"template" => template, "input" => input, "output" => output} = @render
         rendered = Handlebars.render_to_string(Handlebars.compile!(template), input)
+        assert rendered == {:ok, output}
+      end
+    end
+  end
 
-        case @kind do
-          :render ->
+  describe "Handlebars.render/3 with helpers and partials" do
+    test "each JavaScript helper has an Elixir equivalent or a reason it has none" do
+      for render <- unquote(Macro.escape(helper_renders)),
+          {name, source} <- render["helpers"] do
+        assert CorpusHelpers.equivalent(source) != :error or CorpusHelpers.skipped(source),
+               "#{name}: #{source}"
+      end
+    end
+
+    test "most renders have equivalents for all their helpers" do
+      rendered =
+        Enum.count(unquote(Macro.escape(helper_renders)), fn render ->
+          Enum.all?(Map.values(render["helpers"]), &(CorpusHelpers.equivalent(&1) != :error))
+        end)
+
+      assert rendered > 130
+    end
+
+    helper_compiled =
+      for {%{"template" => template} = render, index} <- Enum.with_index(helper_renders),
+          Enum.all?(Map.values(render["helpers"]), &(CorpusHelpers.equivalent(&1) != :error)),
+          into: %{} do
+        helpers = render["helpers"] |> CorpusHelpers.elixir_helpers() |> Renderer.helpers()
+        env = Compiler.env(helpers, Map.keys(render["partials"] || %{}))
+
+        with {:ok, ast} <- Handlebars.parse(template),
+             {:ok, {args, body}} <- Compiler.compile(ast, env) do
+          def unquote(:"helper_compiled_#{index}")(unquote_splicing(args)), do: unquote(body)
+          {index, :compiled}
+        else
+          {:error, %Handlebars.ParseError{}} -> {index, :parse_error}
+          {:error, description, _loc} -> {index, {:compile_error, description}}
+        end
+      end
+
+    test "all compile against their helpers and partials but those Handlebars.js can't render" do
+      results = unquote(Macro.escape(helper_compiled))
+      assert Enum.count(results, &(elem(&1, 1) == :compiled)) > 130
+
+      for {index, {:compile_error, description}} <- results do
+        assert %{"error" => error} = Enum.at(unquote(Macro.escape(helper_renders)), index)
+        assert String.starts_with?(error, description)
+      end
+    end
+
+    for {%{"template" => template} = render, index} <- Enum.with_index(helper_renders),
+        Enum.all?(Map.values(render["helpers"]), &(CorpusHelpers.equivalent(&1) != :error)) do
+      @index index
+      @compiled Map.fetch!(helper_compiled, index)
+
+      test "helper render #{index}: #{inspect(String.slice(template, 0, 60))}", ctx do
+        render = elem(ctx.helper_renders, @index)
+
+        opts = [
+          helpers: CorpusHelpers.elixir_helpers(render["helpers"]),
+          partials: render["partials"]
+        ]
+
+        rendered =
+          with {:ok, template} <- Handlebars.compile(render["template"]),
+               do: Handlebars.render_to_string(template, render["input"], opts)
+
+        if @compiled == :compiled do
+          compiled = Function.capture(__MODULE__, :"helper_compiled_#{@index}", 2)
+
+          assert RenderCase.render_compiled(compiled, render["template"], render["input"], opts) ==
+                   rendered
+        end
+
+        case render do
+          %{"output" => output} ->
             assert rendered == {:ok, output}
 
-          :inline_partials ->
-            assert {:error,
-                    %Handlebars.RenderError{description: "Inline partials aren't supported"}} =
+          %{"error" => "Parse error" <> _rest} ->
+            assert {:error, %Handlebars.RenderError{description: "The partial " <> _}} =
                      rendered
+
+          %{"error" => error} ->
+            assert {:error, %Handlebars.RenderError{description: description}} = rendered
+            assert String.starts_with?(error, description)
         end
       end
     end
@@ -90,16 +171,10 @@ defmodule Handlebars.HandlebarsJSCorpusTest do
       end
     end
 
-    test "compile errors are only the templates that can't render" do
-      rejected = Enum.reject(unquote(Macro.escape(compiled)), &(elem(&1, 1) == :compiled))
-      assert length(rejected) == 10
-
-      assert Enum.all?(
-               rejected,
-               &(elem(&1, 1) == {:compile_error, "Inline partials aren't supported"})
-             )
-
-      assert length(unquote(Macro.escape(compiled))) > 200
+    test "every template that parses compiles, now that inline partials render" do
+      compiled = unquote(Macro.escape(compiled))
+      assert Enum.all?(compiled, &(elem(&1, 1) == :compiled)), inspect(compiled)
+      assert length(compiled) > 200
     end
   end
 

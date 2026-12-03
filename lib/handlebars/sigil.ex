@@ -42,8 +42,12 @@ defmodule Handlebars.Sigil do
   defmacro sigil_HANDLEBARS({:<<>>, meta, [source]}, _modifiers) when is_binary(source) do
     first_line = if Keyword.has_key?(meta, :indentation), do: 1, else: 0
     line = &(__CALLER__.line + first_line + &1 - 1)
-    {ast, {args, body}} = Compiler.compile!(source, __CALLER__.file, line)
     module = __CALLER__.module
+
+    {ast, {args, body}} =
+      Compiler.compile!(source, __CALLER__.file, line, Handlebars.__env__(module))
+
+    Handlebars.register_inline_names(module, ast)
 
     render =
       if module && Module.open?(module) do

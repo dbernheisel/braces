@@ -110,8 +110,7 @@ defmodule Handlebars.CompiledTest do
             {"{{#each l}}\n {{if a}}{{/each}}", "#if needs a block: {{#if …}}…{{/if}} - 2:1", 1},
             {"{{x (unless a)}}", "#unless needs a block", 0},
             {"{{lookup}}", "Cannot read properties of undefined (reading 'lookupProperty')", 0},
-            {"{{* decorate}}", ~s(Missing decorator: "decorate" - 1:0), 0},
-            {~s({{#*inline "p"}}x{{/inline}}), "Inline partials aren't supported", 0}
+            {"{{* decorate}}", ~s(Missing decorator: "decorate" - 1:0), 0}
           ] do
         code = """
         defmodule Handlebars.CompiledTest.Broken#{System.unique_integer([:positive])} do
@@ -152,12 +151,19 @@ defmodule Handlebars.CompiledTest do
                "#unless requires exactly one argument - 2:2\n\n      {{#unless a b}}x{{/unless}}\n      ^"
     end
 
-    test "a helper that isn't built in, or a partial, still fails only when it renders" do
-      template = ~HANDLEBARS"{{#if a}}{{shout b}}{{> footer}}{{/if}}"
-      assert Handlebars.render_to_string(template, %{}) == {:ok, ""}
-
-      assert {:error, %Handlebars.RenderError{description: ~s(Missing helper: "shout")}} =
-               Handlebars.render(template, %{a: true})
+    test "a helper or partial that isn't defined is a CompileError, even where it wouldn't render" do
+      for {template, message} <- [
+            {"{{#if a}}{{shout b}}{{/if}}", ~s(Missing helper: "shout" - 1:9)},
+            {"{{#if a}}{{x (shout)}}{{/if}}", ~s(Missing helper: "shout" - 1:13)},
+            {"{{y (lookup a 'b')}}", ~s(Missing helper: "y" - 1:0)},
+            {"{{a b=(shout)}}", ~s(Missing helper: "shout" - 1:6)},
+            {"{{a b=1}}", ~s(Missing helper: "a" - 1:0)},
+            {"{{#if a}}\n{{> footer}}{{/if}}", "The partial footer could not be found - 2:0"}
+          ] do
+        code = "import Handlebars.Sigil\n~HANDLEBARS\"\"\"\n#{template}\n\"\"\"\n"
+        error = assert_raise CompileError, fn -> Code.compile_string(code, "t.ex") end
+        assert Exception.message(error) =~ message
+      end
     end
   end
 

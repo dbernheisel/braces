@@ -11,7 +11,9 @@
 // For each template it records what @handlebars/parser, the parser Handlebars.parse ports,
 // gives: the AST as JSON and printed, with and without whitespace control, or the parse
 // error. Templates that a spec renders with plain JSON input and no helpers, partials or
-// options are rendered by the handlebars package, Handlebars.js itself.
+// options are rendered by the handlebars package, Handlebars.js itself, under `renders`.
+// Those rendered with helpers or string partials and no other options, and the Mustache
+// spec's partials, are under `helper_renders`, with each helper's JavaScript source.
 //
 // test/js/package.json pins both packages; install them with `npm ci --prefix test/js`.
 
@@ -26,6 +28,7 @@ const output = process.argv[3];
 const specDir = path.join(checkout, 'spec');
 const templates = new Set();
 const renders = [];
+const helperRenders = [];
 
 const parse = base.parse;
 const parseWithoutProcessing = base.parseWithoutProcessing;
@@ -70,25 +73,53 @@ function empty(object) {
   return !object || Object.keys(object).length === 0;
 }
 
-function recordRender(template, input, extras) {
+function recordRender(template, input, extras, helpers = {}, partials = {}) {
   if (!usable(template) || !plainJSON(input)) return;
   if (!extras.every(empty)) return;
-  renders.push({ template: template, input: JSON.parse(JSON.stringify(input)) });
+  if (empty(helpers) && empty(partials)) {
+    renders.push({ template: template, input: JSON.parse(JSON.stringify(input)) });
+  } else if (
+    Object.values(helpers).every(helper => typeof helper === 'function') &&
+    Object.values(partials).every(partial => typeof partial === 'string' && usable(partial))
+  ) {
+    helperRenders.push({ template, input: JSON.parse(JSON.stringify(input)), helpers, partials });
+  }
 }
 
 function Bench(template) {
   this.template = template;
   this.input = {};
   this.extras = [];
+  this.helpers = {};
+  this.partials = {};
 }
 
-['withHelper', 'withHelpers', 'withPartial', 'withPartials', 'withDecorator', 'withDecorators']
-  .forEach(method => {
-    Bench.prototype[method] = function() {
-      this.extras.push({ [method]: true });
-      return this;
-    };
-  });
+Bench.prototype.withHelper = function(name, helper) {
+  this.helpers[name] = helper;
+  return this;
+};
+
+Bench.prototype.withHelpers = function(helpers) {
+  Object.assign(this.helpers, helpers);
+  return this;
+};
+
+Bench.prototype.withPartial = function(name, partial) {
+  this.partials[name] = partial;
+  return this;
+};
+
+Bench.prototype.withPartials = function(partials) {
+  Object.assign(this.partials, partials);
+  return this;
+};
+
+['withDecorator', 'withDecorators'].forEach(method => {
+  Bench.prototype[method] = function() {
+    this.extras.push({ [method]: true });
+    return this;
+  };
+});
 
 Bench.prototype.withInput = function(input) {
   this.input = input;
@@ -110,7 +141,7 @@ Bench.prototype.withMessage = function() {
 };
 
 Bench.prototype.toCompileTo = function() {
-  recordRender(this.template, this.input, this.extras);
+  recordRender(this.template, this.input, this.extras, this.helpers, this.partials);
   try {
     Handlebars.create().compile(this.template, {})(this.input);
   } catch (_error) {
@@ -128,14 +159,19 @@ Bench.prototype.toThrow = function() {
 
 function compileTo(template, hashOrArray) {
   let input = hashOrArray;
+  let helpers = {};
+  let partials = {};
   let extras = [];
 
   if (Array.isArray(hashOrArray)) {
-    input = hashOrArray[0];
-    extras = hashOrArray.slice(1).filter(Boolean);
+    [input, helpers, partials] = hashOrArray;
+    extras = hashOrArray
+      .slice(3)
+      .filter(option => option != null && option !== false)
+      .map(option => (typeof option === 'object' ? option : { option }));
   }
 
-  recordRender(template, input || {}, extras);
+  recordRender(template, input || {}, extras, helpers || {}, partials || {});
   try {
     Handlebars.create().compile(template)(input || {});
   } catch (_error) {
@@ -186,8 +222,7 @@ global.shouldThrow = callback => {
 };
 global.expectTemplate = template => new Bench(template);
 global.shouldCompileTo = compileTo;
-global.shouldCompileToWithPartials = (template, hashOrArray, partials) =>
-  compileTo(template, partials ? [].concat(hashOrArray, [{ partials: true }]) : hashOrArray);
+global.shouldCompileToWithPartials = (template, hashOrArray) => compileTo(template, hashOrArray);
 global.Handlebars = Handlebars;
 global.CompilerContext = {
   compile: (template, options) => Handlebars.create().compile(template, options),
@@ -222,6 +257,9 @@ fs.readdirSync(mustacheDir)
       [test.template].concat(Object.values(test.partials || {})).forEach(template => {
         if (!/\{\{=/.test(template)) templates.add(template);
       });
+      if (test.partials && !/\{\{=/.test(test.template)) {
+        recordRender(test.template, test.data, [], {}, test.partials);
+      }
     });
   });
 
@@ -265,6 +303,30 @@ const rendered = renders
     }
   });
 
+const renderedWithHelpers = helperRenders
+  .filter(({ template, input, helpers, partials }) => {
+    const key = JSON.stringify([template, input, helperSources(helpers), partials]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  })
+  .map(({ template, input, helpers, partials }) => {
+    const render = { template, input, helpers: helperSources(helpers), partials };
+    try {
+      const output = Handlebars.create().compile(template)(JSON.parse(JSON.stringify(input)), {
+        helpers,
+        partials
+      });
+      return Object.assign(render, { output: output });
+    } catch (error) {
+      return Object.assign(render, { error: error.message });
+    }
+  });
+
+function helperSources(helpers) {
+  return Object.fromEntries(Object.entries(helpers).map(([name, helper]) => [name, String(helper)]));
+}
+
 function lines(entries) {
   return '[\n' + entries.map(entry => JSON.stringify(entry)).join(',\n') + '\n]';
 }
@@ -282,5 +344,7 @@ fs.writeFileSync(
     lines(parses) +
     ',\n"renders": ' +
     lines(rendered) +
+    ',\n"helper_renders": ' +
+    lines(renderedWithHelpers) +
     '}\n'
 );

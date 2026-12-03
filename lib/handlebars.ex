@@ -14,7 +14,7 @@ defmodule Handlebars do
 
   import Kernel, except: [to_string: 1]
 
-  alias Handlebars.{AST, Parser, Renderer, RenderError, SafeString, Source, Template}
+  alias Handlebars.{AST, Compiler, Parser, Renderer, RenderError, SafeString, Source, Template}
   alias Handlebars.WhitespaceControl
 
   @doc """
@@ -103,14 +103,25 @@ defmodule Handlebars do
   The built-in helpers are those of Handlebars.js: `if`, `unless`, `each`, `with`, `lookup` and
   `log` (to `Logger`), with `{{else}}` and `{{else if}}`. `#each` over an object walks keys that
   are array indexes in numeric order, as JavaScript does, then the others in the list's order,
-  or sorted in a map, since Elixir maps don't keep the order keys were added in. Partials,
-  decorators and other helpers are `RenderError`s.
+  or sorted in a map, since Elixir maps don't keep the order keys were added in. Helpers and
+  partials that aren't given, and decorators other than `{{#*inline}}`, are `RenderError`s.
 
   Options:
 
     * `strict: true` makes a missing value an error, as Handlebars.js's `strict` option does;
     * `no_escape: true` writes `{{value}}` without escaping;
-    * `data: %{...}` adds `@` variables, as Handlebars.js's `data` runtime option does.
+    * `data: %{...}` adds `@` variables, as Handlebars.js's `data` runtime option does;
+    * `helpers:` adds helpers: a module that uses `Handlebars.Helpers`, a map of names to
+      functions, or a list of them (see `Handlebars.Helpers`);
+    * `partials: %{name => partial}` adds partials, each its source, a `Handlebars.Template` or
+      an AST. `{{#*inline}}` partials take the place of these in their block.
+
+      iex> template = Handlebars.compile!("{{> greeting}} {{shout name}}")
+      iex> Handlebars.render_to_string(template, %{"name" => "ada"},
+      ...>   partials: %{"greeting" => "Hi"},
+      ...>   helpers: %{"shout" => fn text, _options -> String.upcase(text) end}
+      ...> )
+      {:ok, "Hi ADA"}
 
   Returns `{:error, %Handlebars.RenderError{}}` with the line and column of what failed.
 
@@ -126,6 +137,8 @@ defmodule Handlebars do
   def render(template, data, opts \\ [])
 
   def render(%Template{render: render, source: source, ast: ast}, data, opts) do
+    if render, do: no_module_options!(opts)
+
     if compiled?(render),
       do: __render__(render, source, data, opts),
       else: __render__(ast, source, data, opts)
@@ -151,14 +164,37 @@ defmodule Handlebars do
 
   @doc false
   def __render__(template, source, data, opts) do
-    opts = Keyword.validate!(opts, strict: false, no_escape: false, data: nil)
+    opts =
+      Keyword.validate!(opts,
+        strict: false,
+        no_escape: false,
+        data: nil,
+        helpers: nil,
+        partials: nil
+      )
 
-    case Renderer.render(template, data, opts) do
+    if is_function(template), do: no_module_options!(opts)
+
+    case Renderer.render(template, data, [source: source] ++ opts) do
       {:ok, iodata} ->
         {:ok, iodata}
 
-      {:error, description, loc} ->
-        {:error, RenderError.exception(description: description, loc: loc, source: source)}
+      {:error, description, loc, {partial, source}} ->
+        {:error,
+         RenderError.exception(
+           description: description,
+           loc: loc,
+           source: source,
+           partial: partial
+         )}
+    end
+  end
+
+  defp no_module_options!(opts) do
+    if opts[:helpers] || opts[:partials] do
+      raise ArgumentError,
+            "a compiled template takes its helpers and partials from `use Handlebars`, " <>
+              "not from render options"
     end
   end
 
@@ -224,22 +260,119 @@ defmodule Handlebars do
   end
 
   @doc """
-  Imports `embed_templates/2` and the `~HANDLEBARS` sigil (`Handlebars.Sigil`).
+  Imports `embed_templates/2` and the `~HANDLEBARS` sigil (`Handlebars.Sigil`), and gives the
+  module's templates their helpers and partials.
 
       defmodule MyApp.Emails do
-        use Handlebars
+        use Handlebars, helpers: MyApp.EmailHelpers, partials: "emails/partials/*.hbs"
 
         embed_templates "emails/*.hbs"
       end
+
+    * `helpers:` a module that uses `Handlebars.Helpers`, or a list of them; later ones win.
+    * `partials:` a wildcard (`Path.wildcard/1`) of partial files, relative to the directory of
+      the module's file. Each is a partial named after its file up to the first dot:
+      `emails/partials/footer.hbs` is `{{> footer}}`. Each is compiled into the module, as
+      `embed_templates` compiles templates, and is an `@external_resource`.
+
+  The module's `embed_templates` and `~HANDLEBARS` templates render with these helpers and
+  partials, and only these: `render/3` raises `ArgumentError` when given `helpers:` or
+  `partials:` for them. So a template that calls a helper that isn't one of them, or one of
+  them with a number of arguments it can't take, or a partial by a name that isn't one of them
+  nor one of its `{{#*inline}}` partials, is a `CompileError`. A partial file may call a partial
+  by the name of an `{{#*inline}}` partial that a template of the module defines, as a layout
+  does with the partials that templates define in its partial block. `{{> (name)}}`, whose
+  name is only known as it renders, is a `RenderError` when there's no such partial, and so is
+  `helperMissing` or `blockHelperMissing` in place of a missing helper, as in Handlebars.js.
   """
   defmacro __using__(opts) do
-    Keyword.validate!(opts, [])
+    opts = Keyword.validate!(opts, [:helpers, :partials])
+    module = __CALLER__.module
+    helper_modules = opts[:helpers] |> List.wrap() |> Enum.map(&Macro.expand(&1, __CALLER__))
+    Enum.each(helper_modules, &Code.ensure_compiled!/1)
+    helpers = Renderer.helpers(helper_modules)
+    {partials, partial_embeds} = partial_files(opts[:partials], __CALLER__)
+    names = Enum.map(partials, &elem(&1, 0))
+
+    module_env =
+      if helper_modules != [] or partials != [],
+        do: {Macro.escape(helpers), quote(do: unquote(module).__handlebars_partials__())}
+
+    Module.put_attribute(module, :handlebars_env, Compiler.env(helpers, names, module_env))
+    Module.register_attribute(module, :handlebars_inline_names, accumulate: true)
+    Module.register_attribute(module, :handlebars_partial_refs, accumulate: true)
+    partial_env = Compiler.env(helpers, :any)
+    functions = Enum.map(partials, &partial_function(&1, names, partial_env, module))
+    requires = for helper <- helper_modules, do: quote(do: require(unquote(helper)))
 
     quote do
       import Handlebars, only: [embed_templates: 1, embed_templates: 2]
       import Handlebars.Sigil
+      unquote_splicing(requires)
       Module.register_attribute(__MODULE__, :handlebars_embeds, accumulate: true)
       @before_compile Handlebars
+      unquote_splicing(
+        for embed <- partial_embeds, do: quote(do: @handlebars_embeds(unquote(embed)))
+      )
+
+      unquote_splicing(functions)
+
+      @doc false
+      def __handlebars_partials__ do
+        unquote({:%{}, [], Enum.map(partials, &partial_entry(&1, module))})
+      end
+    end
+  end
+
+  defp partial_files(nil, _caller), do: {[], []}
+
+  defp partial_files(pattern, caller) when is_binary(pattern) do
+    root = Path.dirname(caller.file)
+    paths = embedded_paths(root, pattern)
+    partials = for path <- paths, do: {path |> Path.basename() |> String.split(".") |> hd(), path}
+    unique_names!(partials, "partials")
+    {partials, [{root, pattern, :erlang.md5(paths)}]}
+  end
+
+  defp partial_files(_pattern, _caller),
+    do: raise(ArgumentError, "use Handlebars takes partials: as a string pattern")
+
+  defp partial_function({name, path}, names, env, module) do
+    source = File.read!(path)
+    {ast, {args, body}} = Compiler.compile!(source, path, & &1, env)
+
+    for {partial, loc} <- Compiler.unknown_partials(ast, names),
+        do: Module.put_attribute(module, :handlebars_partial_refs, {partial, loc, path, source})
+
+    register_inline_names(module, ast)
+
+    quote do
+      @external_resource unquote(path)
+      @doc false
+      def unquote(partial_function_name(name))(unquote_splicing(args)), do: unquote(body)
+    end
+  end
+
+  defp partial_entry({name, path}, module) do
+    function = partial_function_name(name)
+    render = quote(do: &(unquote(module).unquote(function) / 2))
+    {name, quote(do: {:template, unquote(render), {unquote(name), unquote(File.read!(path))}})}
+  end
+
+  defp partial_function_name(name), do: :"__handlebars_partial_#{name}__"
+
+  @doc false
+  def __env__(module) do
+    if module && Module.open?(module) && Module.has_attribute?(module, :handlebars_env),
+      do: Module.get_attribute(module, :handlebars_env),
+      else: Compiler.env()
+  end
+
+  @doc false
+  def register_inline_names(module, ast) do
+    if module && Module.open?(module) && Module.has_attribute?(module, :handlebars_inline_names) do
+      for name <- Compiler.inline_names(ast),
+          do: Module.put_attribute(module, :handlebars_inline_names, name)
     end
   end
 
@@ -264,25 +397,30 @@ defmodule Handlebars do
     opts = Keyword.validate!(opts, [:root])
     dir = Path.dirname(__CALLER__.file)
     root = Path.expand(opts[:root] || ".", dir)
-    paths = root |> Path.join(pattern) |> Path.expand() |> Path.wildcard() |> Enum.sort()
+    paths = embedded_paths(root, pattern)
     templates = Enum.map(paths, &{template_name(&1), &1})
+    unique_names!(templates, "embed_templates")
+    env = __env__(__CALLER__.module)
 
-    templates
-    |> Enum.frequencies_by(&elem(&1, 0))
-    |> Enum.each(fn
-      {name, 1} ->
-        name
-
-      {name, _count} ->
-        raise ArgumentError, "embed_templates: more than one file is named #{name}"
-    end)
-
-    functions = Enum.map(templates, fn {name, path} -> embed_template(name, path) end)
+    functions =
+      Enum.map(templates, fn {name, path} -> embed_template(name, path, env, __CALLER__) end)
 
     quote do
       @handlebars_embeds {unquote(root), unquote(pattern), unquote(:erlang.md5(paths))}
       unquote_splicing(functions)
     end
+  end
+
+  defp embedded_paths(root, pattern),
+    do: root |> Path.join(pattern) |> Path.expand() |> Path.wildcard() |> Enum.sort()
+
+  defp unique_names!(files, what) do
+    files
+    |> Enum.frequencies_by(&elem(&1, 0))
+    |> Enum.each(fn
+      {_name, 1} -> :ok
+      {name, _count} -> raise ArgumentError, "#{what}: more than one file is named #{name}"
+    end)
   end
 
   defp template_name(path) do
@@ -293,9 +431,10 @@ defmodule Handlebars do
       else: raise(ArgumentError, "embed_templates: #{path} doesn't name a function")
   end
 
-  defp embed_template(name, path) do
+  defp embed_template(name, path, env, caller) do
     source = File.read!(path)
-    {_ast, {args, body}} = Handlebars.Compiler.compile!(source, path, & &1)
+    {ast, {args, body}} = Compiler.compile!(source, path, & &1, env)
+    register_inline_names(caller.module, ast)
     render = :"__handlebars_#{name}__"
 
     quote do
@@ -320,6 +459,7 @@ defmodule Handlebars do
 
   @doc false
   defmacro __before_compile__(env) do
+    check_partial_refs!(env.module)
     embeds = Module.get_attribute(env.module, :handlebars_embeds)
 
     if embeds != [] do
@@ -335,6 +475,16 @@ defmodule Handlebars do
     end
   end
 
+  defp check_partial_refs!(module) do
+    inline_names = Module.get_attribute(module, :handlebars_inline_names)
+    Module.get_attribute(module, :handlebars_env)
+
+    for {name, loc, path, source} <- Module.get_attribute(module, :handlebars_partial_refs),
+        name not in inline_names do
+      Compiler.compile_error!(source, "The partial #{name} could not be found", loc, path, & &1)
+    end
+  end
+
   @doc """
   Marks text as safe, so `render/3` writes it without escaping, even in `{{value}}`.
 
@@ -343,6 +493,15 @@ defmodule Handlebars do
       {:ok, ~s(<a href="/">Home</a>)}
   """
   def safe(iodata), do: %SafeString{value: iodata}
+
+  @doc """
+  HTML-escapes a value as `{{value}}` does, giving a string: for helpers that build HTML. Text
+  made with `safe/1` isn't escaped.
+
+      iex> Handlebars.escape(~s(<a href="?q=1&r=2">))
+      "&lt;a href&#x3D;&quot;?q&#x3D;1&amp;r&#x3D;2&quot;&gt;"
+  """
+  def escape(value), do: value |> Renderer.escape() |> IO.iodata_to_binary()
 
   @doc """
   Prints an AST as Handlebars source.

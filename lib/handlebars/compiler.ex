@@ -4,7 +4,8 @@ defmodule Handlebars.Compiler do
   # Turns a template's AST into Elixir code that renders it, for `~HANDLEBARS` and
   # `embed_templates`. The code calls the same functions of `Handlebars.Renderer` that its
   # interpreter calls, with what the AST decides worked out here: which tags call helpers,
-  # where each path starts, and the atom of each path segment.
+  # where each path starts, and the atom of each path segment. The helpers and partials of
+  # `use Handlebars` are known here, so calling one that isn't defined is a compile error.
 
   alias Handlebars.{AST, Renderer}
 
@@ -12,23 +13,49 @@ defmodule Handlebars.Compiler do
   @state Macro.var(:state, __MODULE__)
 
   @doc """
+  What a template compiles against: `helpers`, each name's arities; `partials`, the
+  names of the partials it may call, or `:any` to leave them unchecked; and `module`, quoted
+  `{helpers, partials}` that the compiled template renders with, or `nil` to render with those
+  given to `Handlebars.Renderer.render/3`.
+  """
+  def env(helpers \\ %{}, partials \\ [], module \\ nil) do
+    %{
+      helpers: Map.new(helpers, fn {name, helper} -> {name, arities(helper)} end),
+      partials: if(partials == :any, do: :any, else: MapSet.new(partials)),
+      module: module
+    }
+  end
+
+  defp arities(fun) when is_function(fun), do: [elem(Function.info(fun, :arity), 1)]
+
+  defp arities({module, function}),
+    do: for({^function, arity} <- module.__info__(:functions), do: arity)
+
+  @doc """
   Parses and compiles `source`, giving its AST and `{args, body}`. A template that doesn't parse
   or can't render whatever its data raises a `CompileError` in `file`, at the line
   `line.(template_line)`, with the template's line and a caret under the error.
   """
-  def compile!(source, file, line) do
+  def compile!(source, file, line, env \\ env()) do
     with {:ok, ast} <- Handlebars.parse(source),
-         {:ok, function} <- compile(ast) do
+         {:ok, function} <- compile(ast, env) do
       {ast, function}
     else
       {:error, %Handlebars.ParseError{} = error} ->
         compile_error!(error, file, line)
 
       {:error, description, loc} ->
-        [description: description, loc: loc, source: source]
-        |> Handlebars.RenderError.exception()
-        |> compile_error!(file, line)
+        compile_error!(source, description, loc, file, line)
     end
+  end
+
+  @doc """
+  Raises a `CompileError` for an error at `loc` in `source`, as `compile!/4` does.
+  """
+  def compile_error!(source, description, loc, file, line) do
+    [description: description, loc: loc, source: source]
+    |> Handlebars.RenderError.exception()
+    |> compile_error!(file, line)
   end
 
   defp compile_error!(error, file, line) do
@@ -42,86 +69,157 @@ defmodule Handlebars.Compiler do
   Returns `{:ok, {args, body}}`, the arguments and body of a function of the render scope and
   state, or `{:error, description, loc}` for a template that can't render whatever its data.
   """
-  def compile(%AST.Program{} = program) do
+  def compile(%AST.Program{} = program, env \\ env()) do
     with :ok <- Renderer.check(program),
-         :ok <- check_builtins(program, []) do
-      {:ok, function(program, [])}
+         :ok <- check(program, env),
+         :ok <- check_partials(program, env) do
+      {:ok, program |> function([], [], env) |> with_module(env.module)}
     end
   end
 
-  defp function(program, params) do
-    body = Enum.flat_map(program.body, &statement(&1, params))
+  defp with_module({args, body}, nil), do: {args, body}
+
+  defp with_module({_args, body}, {helpers, partials}) do
+    body =
+      quote do
+        {unquote(arg(@scope, body)), unquote(arg(@state, body))} =
+          Renderer.with_module(
+            unquote(@scope),
+            unquote(@state),
+            unquote(helpers),
+            unquote(partials)
+          )
+
+        unquote(body)
+      end
+
+    {[@scope, @state], body}
+  end
+
+  defp function(program, outer, params, env) do
+    statements = Enum.flat_map(program.body, &statement(&1, params, env))
+    body = register_inline(program, outer, params, env, statements)
     {[arg(@scope, body), arg(@state, body)], body}
   end
 
-  defp arg({name, meta, context} = var, body) do
-    used? = Macro.prewalk(body, false, fn node, used? -> {node, used? or node == var} end)
-    if elem(used?, 1), do: var, else: {:"_#{name}", meta, context}
+  defp register_inline(program, outer, params, env, statements) do
+    inlines = inlines(program, outer, params, env)
+
+    if inlines == [] or not uses?(statements, @scope) do
+      statements
+    else
+      quote do
+        unquote(@scope) =
+          Renderer.register_inline(unquote(inlines), unquote(@scope), unquote(@scope).outer)
+
+        unquote(statements)
+      end
+    end
   end
 
-  defp block(nil, _params), do: :noop
+  defp inlines(program, outer, params, env) do
+    for {name, inline} <- Renderer.inline_decorators(program),
+        do: quote(do: {unquote(value(name, params, env)), unquote(block(inline, outer, env))})
+  end
 
-  defp block(%AST.Program{block_params: names} = program, params) do
-    {args, body} = function(program, [{names || [], nil} | params])
+  defp arg({name, meta, context} = var, body),
+    do: if(uses?(body, var), do: var, else: {:"_#{name}", meta, context})
+
+  defp uses?(body, var) do
+    {_body, used?} =
+      Macro.prewalk(body, false, fn node, used? -> {node, used? or node == var} end)
+
+    used?
+  end
+
+  defp block(:noop, _params, _env), do: :noop
+  defp block(nil, _params, _env), do: :noop
+
+  defp block(%AST.Program{block_params: names} = program, params, env) do
+    {args, body} = function(program, params, [{names || [], nil} | params], env)
     quote do: {unquote(names || []), fn unquote_splicing(args) -> unquote(body) end}
   end
 
-  defp statement(%AST.ContentStatement{value: value}, _params), do: [value]
-  defp statement(%AST.CommentStatement{}, _params), do: []
+  defp statement(%AST.ContentStatement{value: value}, _params, _env), do: [value]
+  defp statement(%AST.CommentStatement{}, _params, _env), do: []
 
-  defp statement(%AST.MustacheStatement{} = mustache, params) do
-    value = expression(mustache, params)
+  defp statement(%struct{}, _params, _env) when struct in [AST.Decorator, AST.DecoratorBlock],
+    do: []
+
+  defp statement(%AST.MustacheStatement{} = mustache, params, env) do
+    value = expression(mustache, params, env)
     [quote(do: Renderer.write(unquote(value), unquote(mustache.escaped), unquote(@state)))]
   end
 
-  defp statement(%AST.BlockStatement{} = block, params) do
+  defp statement(%AST.BlockStatement{} = block, params, env) do
     block = Renderer.literal_path(block)
 
     blocks =
       quote do
         %{
-          fn: unquote(block(block.program, params)),
-          inverse: unquote(block(block.inverse, params))
+          fn: unquote(block(block.program, params, env)),
+          inverse: unquote(block(block.inverse, params, env))
         }
       end
 
     result =
       case Renderer.classify(block, params) do
-        :helper ->
-          helper(block, params, blocks)
-
-        _simple_or_ambiguous ->
-          quote do
-            Renderer.section(
-              unquote(path(block.path, params, true)),
-              Renderer.options(unquote(loc(block)), unquote(@scope), %{}, unquote(blocks)),
-              unquote(@scope),
-              unquote(@state)
-            )
-          end
+        :helper -> helper(block, params, env, blocks)
+        :ambiguous -> ambiguous(block, params, env, blocks)
+        :simple -> block_value(path(block.path, params, true), block, blocks)
       end
 
     [quote(do: Renderer.append(unquote(result)))]
   end
 
-  defp statement(%AST.PartialStatement{} = partial, params),
-    do: [
-      quote(
-        do:
-          Renderer.missing_partial(unquote(partial_name(partial, params)), unquote(loc(partial)))
-      )
-    ]
+  defp statement(%AST.PartialStatement{} = partial, params, env) do
+    args = Enum.map(partial.params, &value(&1, params, env))
+    hash = partial.hash && hash(partial.hash, params, env)
 
-  defp statement(%AST.PartialBlockStatement{} = partial, params) do
-    hash = if partial.hash, do: hash(partial.hash, params)
+    call =
+      if Renderer.partial_block_name?(partial.name) do
+        quote do
+          Renderer.partial_block_content(
+            unquote(args),
+            unquote(hash),
+            unquote(partial.indent),
+            unquote(loc(partial)),
+            unquote(@scope),
+            unquote(@state)
+          )
+        end
+      else
+        quote do
+          Renderer.partial(
+            unquote(partial_name(partial, params, env)),
+            unquote(args),
+            unquote(hash),
+            unquote(partial.indent),
+            unquote(loc(partial)),
+            unquote(@scope),
+            unquote(@state)
+          )
+        end
+      end
+
+    [call]
+  end
+
+  defp statement(%AST.PartialBlockStatement{} = partial, params, env) do
+    hash = partial.hash && hash(partial.hash, params, env)
+
+    inlines =
+      for {name, inline} <- Renderer.inline_decorators(partial.program),
+          do: quote(do: {unquote(value(name, params, env)), unquote(block(inline, params, env))})
 
     [
       quote do
         Renderer.partial_block(
-          unquote(partial_name(partial, params)),
-          unquote(Enum.map(partial.params, &value(&1, params))),
+          unquote(partial_name(partial, params, env)),
+          unquote(Enum.map(partial.params, &value(&1, params, env))),
           unquote(hash),
-          unquote(block(partial.program, params)),
+          unquote(block(partial.program, params, env)),
+          unquote(inlines),
           unquote(@scope),
           unquote(@state)
         )
@@ -129,63 +227,129 @@ defmodule Handlebars.Compiler do
     ]
   end
 
-  defp expression(node, params) do
+  defp expression(node, params, env) do
     node = Renderer.literal_path(node)
 
     case Renderer.classify(node, params) do
-      :helper -> helper(node, params, nil)
-      _simple_or_ambiguous -> path(node.path, params, true)
+      :helper -> helper(node, params, env, nil)
+      :ambiguous -> ambiguous(node, params, env, nil)
+      :simple -> path(node.path, params, true)
     end
   end
 
-  defp helper(node, params, blocks) do
-    args = Enum.map(node.params, &value(&1, params))
-    hash = hash(node.hash, params)
+  defp ambiguous(node, params, env, blocks) do
+    name = hd(node.path.parts)
+
+    if Renderer.custom_helper?(env.helpers, name) do
+      custom_helper(name, [], Macro.escape(%{}), node, blocks)
+    else
+      value = path(node.path, params, true)
+
+      value =
+        if Map.has_key?(env.helpers, "helperMissing") do
+          quote do
+            Renderer.missing_value(
+              unquote(value),
+              unquote(name),
+              unquote(loc(node)),
+              unquote(@scope),
+              unquote(@state),
+              unquote(blocks)
+            )
+          end
+        else
+          value
+        end
+
+      if blocks, do: block_value(value, node, blocks), else: value
+    end
+  end
+
+  defp block_value(value, node, blocks) do
+    quote do
+      Renderer.block_value(
+        unquote(value),
+        unquote(node.path.original),
+        unquote(loc(node)),
+        unquote(@scope),
+        unquote(@state),
+        unquote(blocks)
+      )
+    end
+  end
+
+  defp helper(node, params, env, blocks) do
+    args = Enum.map(node.params, &value(&1, params, env))
+    hash = hash(node.hash, params, env)
     name = List.first(node.path.parts)
 
-    if Renderer.known_helper?(name) do
-      quote do
-        Renderer.builtin(
-          unquote(name),
-          unquote(args),
-          Renderer.options(unquote(loc(node)), unquote(@scope), unquote(hash), unquote(blocks)),
-          unquote(@scope),
-          unquote(@state)
-        )
-      end
-    else
-      quote do
-        Renderer.unknown_helper(
-          unquote(args),
-          unquote(hash),
-          fn -> unquote(path(node.path, params, true)) end,
-          unquote(node.path.original),
-          unquote(loc(node)),
-          unquote(@state)
-        )
-      end
+    cond do
+      Renderer.simple_id?(node.path) and Renderer.custom_helper?(env.helpers, name) ->
+        custom_helper(name, args, hash, node, blocks)
+
+      Renderer.known_helper?(name) ->
+        quote do
+          Renderer.builtin(
+            unquote(name),
+            unquote(args),
+            Renderer.options(unquote(loc(node)), unquote(@scope), unquote(hash), unquote(blocks)),
+            unquote(@scope),
+            unquote(@state)
+          )
+        end
+
+      true ->
+        quote do
+          Renderer.unknown_helper(
+            unquote(args),
+            unquote(hash),
+            fn -> unquote(path(node.path, params, true)) end,
+            unquote(node.path.original),
+            unquote(loc(node)),
+            unquote(@scope),
+            unquote(@state),
+            unquote(blocks)
+          )
+        end
     end
   end
 
-  defp partial_name(%{name: %AST.SubExpression{} = name}, params),
-    do: quote(do: Renderer.dynamic_partial_name(unquote(expression(name, params))))
+  defp custom_helper(name, args, hash, node, blocks) do
+    quote do
+      Renderer.custom_helper(
+        unquote(name),
+        unquote(args),
+        unquote(hash),
+        unquote(loc(node)),
+        unquote(@scope),
+        unquote(@state),
+        unquote(blocks)
+      )
+    end
+  end
 
-  defp partial_name(%{name: %AST.PathExpression{original: original}}, _params), do: original
-  defp partial_name(%{name: literal}, _params), do: Renderer.literal_original(literal)
+  defp partial_name(%{name: %AST.SubExpression{} = name}, params, env),
+    do: quote(do: Renderer.dynamic_partial_name(unquote(expression(name, params, env))))
 
-  defp value(%AST.PathExpression{} = path, params), do: path(path, params, false)
-  defp value(%AST.SubExpression{} = sexpr, params), do: expression(sexpr, params)
+  defp partial_name(%{name: %AST.PathExpression{original: original}}, _params, _env),
+    do: original
 
-  defp value(%struct{value: value}, _params)
+  defp partial_name(%{name: literal}, _params, _env), do: Renderer.literal_original(literal)
+
+  defp value(%AST.PathExpression{} = path, params, _env), do: path(path, params, false)
+  defp value(%AST.SubExpression{} = sexpr, params, env), do: expression(sexpr, params, env)
+
+  defp value(%struct{value: value}, _params, _env)
        when struct in [AST.StringLiteral, AST.NumberLiteral, AST.BooleanLiteral],
        do: Macro.escape(value)
 
-  defp value(%struct{}, _params) when struct in [AST.NullLiteral, AST.UndefinedLiteral], do: nil
+  defp value(%struct{}, _params, _env) when struct in [AST.NullLiteral, AST.UndefinedLiteral],
+    do: nil
 
-  defp hash(nil, _params), do: Macro.escape(%{})
+  defp hash(nil, _params, _env), do: Macro.escape(%{})
 
-  defp hash(%AST.Hash{pairs: pairs}, params) do
-    pairs = Enum.map(pairs, &{&1.key, value(&1.value, params)})
+  defp hash(%AST.Hash{pairs: pairs}, params, env) do
+    pairs = Enum.map(pairs, &{&1.key, value(&1.value, params, env)})
     quote do: Map.new(unquote(pairs))
   end
 
@@ -234,52 +398,97 @@ defmodule Handlebars.Compiler do
   defp loc(%{loc: %{start: start}}), do: Macro.escape(%{start: start})
   defp loc(_node), do: nil
 
-  defp check_builtins(%AST.Program{body: body}, params),
-    do: Enum.find_value(body, :ok, &check_builtins_in(&1, params))
+  @doc """
+  The partials a template calls by a name written in it, `{name, loc}`, that aren't its own
+  `{{#*inline}}` partials or `@partial-block`, and aren't in `known`.
+  """
+  def unknown_partials(%AST.Program{} = program, known) do
+    known = MapSet.union(MapSet.new(known), MapSet.new(inline_names(program)))
 
-  defp check_builtins_in(%AST.BlockStatement{} = block, params) do
-    block = Renderer.literal_path(block)
+    for %AST.PartialStatement{name: name} = partial <- Renderer.nodes(program),
+        not Renderer.partial_block_name?(name),
+        static_name <- List.wrap(static_partial_name(name)),
+        not MapSet.member?(known, static_name),
+        do: {static_name, partial.loc}
+  end
 
-    with nil <- builtin_error(block, params, true),
-         nil <- check_values([block.path | block.params] ++ hash_values(block.hash), params),
-         nil <- check_block(block.program, params) do
-      check_block(block.inverse, params)
+  @doc """
+  The names of the `{{#*inline}}` partials a template defines with a literal name.
+  """
+  def inline_names(%AST.Program{} = program) do
+    for %AST.DecoratorBlock{path: %AST.PathExpression{original: "inline"}} = decorator <-
+          Renderer.nodes(program),
+        name <- List.wrap(static_partial_name(hd(decorator.params))),
+        do: name
+  end
+
+  defp static_partial_name(%AST.PathExpression{original: original}), do: original
+  defp static_partial_name(%AST.SubExpression{}), do: nil
+  defp static_partial_name(literal), do: Renderer.literal_original(literal)
+
+  defp check_partials(_program, %{partials: :any}), do: :ok
+
+  defp check_partials(program, env) do
+    case unknown_partials(program, env.partials) do
+      [] -> :ok
+      [{name, loc} | _rest] -> {:error, "The partial #{name} could not be found", loc}
     end
   end
 
-  defp check_builtins_in(%AST.MustacheStatement{} = mustache, params) do
-    mustache = Renderer.literal_path(mustache)
-
-    with nil <- builtin_error(mustache, params, false),
-         do: check_values(mustache.params ++ hash_values(mustache.hash), params)
-  end
-
-  defp check_builtins_in(%struct{} = partial, params)
-       when struct in [AST.PartialStatement, AST.PartialBlockStatement] do
-    values = [partial.name | partial.params] ++ hash_values(partial.hash)
-
-    with nil <- check_values(values, params),
-         do: check_block(Map.get(partial, :program), params)
-  end
-
-  defp check_builtins_in(_statement, _params), do: nil
-
-  defp check_block(nil, _params), do: nil
-
-  defp check_block(%AST.Program{block_params: names} = program, params) do
-    case check_builtins(program, [{names || [], nil} | params]) do
-      :ok -> nil
+  defp check(program, env) do
+    case check_program(program, [], [], env) do
+      nil -> :ok
       error -> error
     end
   end
 
-  defp check_values(values, params) do
+  defp check_program(%AST.Program{body: body}, outer, params, env),
+    do: Enum.find_value(body, &check_statement(&1, outer, params, env))
+
+  defp check_statement(%AST.BlockStatement{} = block, _outer, params, env) do
+    block = Renderer.literal_path(block)
+
+    with nil <- check_values([block.path | block.params] ++ hash_values(block.hash), params, env),
+         nil <- helper_error(block, params, true, env),
+         nil <- check_block(block.program, params, env) do
+      check_block(block.inverse, params, env)
+    end
+  end
+
+  defp check_statement(%AST.MustacheStatement{} = mustache, _outer, params, env) do
+    mustache = Renderer.literal_path(mustache)
+
+    with nil <- check_values(mustache.params ++ hash_values(mustache.hash), params, env),
+         do: helper_error(mustache, params, false, env)
+  end
+
+  defp check_statement(%struct{} = partial, _outer, params, env)
+       when struct in [AST.PartialStatement, AST.PartialBlockStatement] do
+    values = [partial.name | partial.params] ++ hash_values(partial.hash)
+
+    with nil <- check_values(values, params, env),
+         do: check_block(Map.get(partial, :program), params, env)
+  end
+
+  defp check_statement(%AST.DecoratorBlock{} = decorator, outer, params, env) do
+    with nil <- check_values(decorator.params, params, env),
+         do: check_block(decorator.program, outer, env)
+  end
+
+  defp check_statement(_statement, _outer, _params, _env), do: nil
+
+  defp check_block(nil, _params, _env), do: nil
+
+  defp check_block(%AST.Program{block_params: names} = program, params, env),
+    do: check_program(program, params, [{names || [], nil} | params], env)
+
+  defp check_values(values, params, env) do
     Enum.find_value(values, fn
       %AST.SubExpression{} = sexpr ->
         sexpr = Renderer.literal_path(sexpr)
 
-        with nil <- builtin_error(sexpr, params, false),
-             do: check_values(sexpr.params ++ hash_values(sexpr.hash), params)
+        with nil <- check_values(sexpr.params ++ hash_values(sexpr.hash), params, env),
+             do: helper_error(sexpr, params, false, env)
 
       _value ->
         nil
@@ -289,12 +498,40 @@ defmodule Handlebars.Compiler do
   defp hash_values(nil), do: []
   defp hash_values(%AST.Hash{pairs: pairs}), do: Enum.map(pairs, & &1.value)
 
-  defp builtin_error(%{path: %AST.PathExpression{parts: [name | _]}} = node, params, block?) do
-    if Renderer.classify(node, params) == :helper and Renderer.known_helper?(name),
-      do: builtin_usage(name, length(node.params), block?, node.loc)
+  defp helper_error(
+         %{path: %AST.PathExpression{parts: [name | _]} = path} = node,
+         params,
+         block?,
+         env
+       ) do
+    kind = Renderer.classify(node, params)
+    custom? = Renderer.simple_id?(path) and Renderer.custom_helper?(env.helpers, name)
+
+    cond do
+      custom? and kind in [:helper, :ambiguous] ->
+        arity_error(name, length(node.params), Map.fetch!(env.helpers, name), node.loc)
+
+      kind != :helper ->
+        nil
+
+      Renderer.known_helper?(name) ->
+        builtin_usage(name, length(node.params), block?, node.loc)
+
+      Map.has_key?(env.helpers, "helperMissing") ->
+        nil
+
+      true ->
+        {:error, ~s(Missing helper: "#{path.original}"), node.loc}
+    end
   end
 
-  defp builtin_error(_node, _params, _block?), do: nil
+  defp helper_error(_node, _params, _block?, _env), do: nil
+
+  defp arity_error(name, count, arities, loc) do
+    if (count + 1) in arities,
+      do: nil,
+      else: {:error, ~s(Helper "#{name}" can't take #{count} arguments), loc}
+  end
 
   defp builtin_usage(name, count, _block?, loc) when name in ~w(if unless with) and count != 1,
     do: {:error, "##{name} requires exactly one argument", loc}

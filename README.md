@@ -9,8 +9,8 @@ and it prints as Handlebars source or converts to Liquid.
   [handlebars-parser](https://github.com/handlebars-lang/handlebars-parser) (2.2.4, commit
   `c3c048f`). It gives the same AST, locations and whitespace control.
 - `Handlebars.to_string/1`: an AST as Handlebars source.
-- `Handlebars.compile/2` and `Handlebars.render/3`: render a template with data, as
-  Handlebars.js 4.7.10 renders it.
+- `Handlebars.compile/2` and `Handlebars.render/3`: render a template with data, your helpers
+  and partials, as Handlebars.js 4.7.10 renders it.
 - `~HANDLEBARS` (`Handlebars.Sigil`) and `embed_templates/2`: templates compiled into Elixir
   code with your module, as HEEx compiles `~H`.
 - Phoenix: `.hbs` templates (`Handlebars.Phoenix.Engine`), and safe HTML for HEEx
@@ -67,10 +67,93 @@ Data is looked up and written as Handlebars.js does:
 The helpers are Handlebars.js's built-ins: `if`, `unless`, `each`, `with`, `lookup` and `log`
 (to `Logger`), with `{{else}}`, `{{else if}}`, block params (`{{#each items as |item i|}}`),
 `@index`, `@key`, `@first`, `@last`, `@root` and `../`. A block named after a value renders as
-a Mustache section. `{{#> name}}…{{/name}}` renders its block, since no partial is registered.
+a Mustache section. Add your own with `helpers:` and `partials:` (below).
 
 Options: `strict: true` makes a missing value an error, `no_escape: true` turns escaping off,
 and `data: %{...}` adds `@` variables, as Handlebars.js's options of the same names do.
+`helpers:` and `partials:` add helpers and partials.
+
+### Helpers
+
+A helper is an Elixir function that takes the template's arguments, then a
+`Handlebars.Helpers.Options`, as a Handlebars.js helper takes its arguments and `options`. Write
+them as the public functions of a module that uses `Handlebars.Helpers`, or pass anonymous
+functions in a map:
+
+```elixir
+defmodule MyApp.EmailHelpers do
+  use Handlebars.Helpers
+
+  # {{shout first_name}}
+  def shout(text, _options), do: String.upcase(text)
+
+  # {{#link url}}Your account{{/link}}
+  def link(url, options) do
+    Handlebars.safe(~s(<a href="#{Handlebars.escape(url)}">#{options.fn.(options.this)}</a>))
+  end
+
+  # {{money amount currency="EUR"}}
+  def money(amount, options), do: "#{options.hash["currency"] || "USD"} #{amount}"
+end
+
+Handlebars.render(template, data, helpers: MyApp.EmailHelpers)
+Handlebars.render(template, data, helpers: %{"shout" => fn text, _options -> String.upcase(text) end})
+Handlebars.render(template, data, helpers: [MyApp.EmailHelpers, %{"shout" => &my_shout/2}])
+```
+
+- A helper called with two arguments is called with three: the two and the options. A module
+  can define a helper for several numbers of arguments; a helper called with a number it
+  doesn't take is a `RenderError`.
+- `options` has `name`, `hash` (the `key=value` arguments, with string keys), `data` (the `@`
+  variables, with string keys), `this` (the current context), and, in a block helper, `fn` and
+  `inverse`, which render the block and its `{{else}}` with a context and give text.
+  `Handlebars.Helpers.render_block/3` also takes `data:` to add `@` variables and
+  `block_params:` for `as |a b|`.
+- What a helper returns is a value like any other: escaped in `{{helper}}` unless it's made
+  with `Handlebars.safe/1`, and written as it is in `{{{helper}}}` and by block helpers. Return
+  a string: a list is written as JavaScript writes arrays. `Handlebars.escape/1` escapes text
+  for the HTML a helper builds.
+- Subexpressions pass a helper's value to another: `{{shout (lookup user "name")}}`, and
+  `{{link url label=(t "Home")}}`.
+- A helper takes the place of a built-in helper or a value of the same name; a block param of
+  the same name takes the place of the helper.
+- `helperMissing` is called for a helper that isn't defined, with its arguments and the name
+  in `options.name`, and for a missing value, as in Handlebars.js. `blockHelperMissing` is
+  called for a block named after a value, with the value. Without them, a missing helper with
+  arguments is a `RenderError` (`Missing helper: "shout"`) and a missing value is empty.
+- A helper that raises lets the exception through; `render/3` doesn't rescue it.
+
+### Partials
+
+Pass partials as a map of names to their source, to a compiled template or to an AST:
+
+```elixir
+partials = %{
+  "header" => "<h1>{{title}}</h1>",
+  "footer" => Handlebars.compile!("<p>{{company}}</p>"),
+  "layout" => "<main>{{> @partial-block}}</main>"
+}
+
+Handlebars.render(template, data, partials: partials)
+```
+
+Partials render as in Handlebars.js:
+
+- `{{> header}}` renders with the current context, `{{> header user}}` with `user`, and
+  `{{> header title="Hi"}}` with the hash's keys added to the context. A partial sees `@`
+  variables such as `@index` and `@root`, but not the block params or `../` contexts of the
+  template that calls it.
+- `{{> (whichPartial)}}` takes the partial's name from a subexpression.
+- `{{#> layout}}…{{/layout}}` renders `layout`, where `{{> @partial-block}}` renders the block;
+  without a `layout` partial, it renders the block.
+- `{{#*inline "name"}}…{{/inline}}` defines a partial for the block it's in, and the partials it
+  calls. Defined in a partial block, it's a partial of the partial: the usual layout pattern,
+  `{{#> layout}}{{#*inline "content"}}…{{/inline}}{{/layout}}`.
+- A partial alone on its line indents each line it renders by the line's indentation.
+- Source is parsed once for each render. A partial that doesn't parse is a `RenderError` when
+  it's rendered, and an error inside a partial gives its line in the partial and the partial's
+  name (`Missing helper: "y" - 2:1 in partial footer`).
+- A partial that isn't defined is a `RenderError`: `The partial footer could not be found`.
 
 What can't be rendered is a `Handlebars.RenderError`, at the tag that failed, with the line and
 the same caret as a `ParseError`:
@@ -84,9 +167,10 @@ the same caret as a `ParseError`:
 
 Where it differs from Handlebars.js:
 
-- Other helpers, partials, inline partials (`{{#*inline}}`) and decorators are errors. A value
-  called with arguments, like `{{name "x"}}`, is `name is not a function`, where Handlebars.js
-  reports a JavaScript `TypeError` from its generated code.
+- Decorators other than `{{#*inline}}` are errors. A value called with arguments, like
+  `{{name "x"}}`, is `name is not a function`, where Handlebars.js reports a JavaScript
+  `TypeError` from its generated code. Functions in data aren't called as helpers.
+- A missing value is `nil` to a helper, where Handlebars.js tells `undefined` from `null`.
 - `#each` over a map can't follow the order keys were added in, since Elixir maps don't keep
   it. It walks keys that are array indexes in numeric order, then the others sorted. Decode
   JSON with `Handlebars.decode_json/1` to keep its order.
@@ -102,7 +186,8 @@ Where it differs from Handlebars.js:
   and strips the whitespace around a few `{{else if}}` chains differently.
 
 The tests compare it with Handlebars.js 4.7.10 rendering @handlebars/parser 2.2.4's AST: the
-spec's renders without custom helpers, cases for each feature in strict mode and not, and a
+spec's renders, those with custom helpers through Elixir equivalents of its JavaScript helpers
+(test/support/corpus_helpers.ex), cases for each feature in strict mode and not, and a
 StreamData property of random templates and data.
 
 ## Compiled templates
@@ -445,8 +530,10 @@ The tests compare it with upstream:
   spec files and its Mustache spec, 731 of them. Our AST, locations included, and its printed
   form must equal what @handlebars/parser 2.2.4 gives, and templates it rejects we reject.
   `Handlebars.to_string/1` of each AST must parse back to the same AST.
-  209 of them are rendered by Handlebars.js in the spec; the ones without custom helpers must
-  render the same with `Handlebars.render/3`, and inline partials must be its error. `test/fixtures/handlebars_js_corpus.json` holds
+  209 of them are rendered by Handlebars.js in the spec without custom helpers or partials,
+  and 139 with them; all must render the same with `Handlebars.render/3`, the second with
+  Elixir equivalents of the spec's JavaScript helpers, except the 3 renders whose helpers
+  `test/support/corpus_helpers.ex` lists as having none, with why. `test/fixtures/handlebars_js_corpus.json` holds
   upstream's results; `test/js/extract_handlebars_corpus.js` rebuilds it from a handlebars.js
   checkout.
 - `test/handlebars/parser_spec_test.exs` runs handlebars-parser's `spec/parser.js`, whose 105
