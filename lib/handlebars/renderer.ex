@@ -448,9 +448,12 @@ defmodule Handlebars.Renderer do
   end
 
   defp call_helper({module, function}, params, options, loc) do
-    if function_exported?(module, function, length(params) + 1),
-      do: apply(module, function, params ++ [options]),
-      else: arity_error(options, params, loc)
+    arity = length(params) + 1
+
+    if function_exported?(module, function, arity) or
+         (Code.ensure_loaded?(module) and function_exported?(module, function, arity)),
+       do: apply(module, function, params ++ [options]),
+       else: arity_error(options, params, loc)
   end
 
   defp call_helper(fun, params, options, _loc) when is_function(fun, length(params) + 1),
@@ -558,14 +561,27 @@ defmodule Handlebars.Renderer do
   defp helper_expression?(%AST.SubExpression{}), do: true
   defp helper_expression?(%{params: params, hash: hash}), do: params != [] or hash != nil
 
+  @doc """
+  The custom helper a call with arguments, `{{name a}}`, looks up, as Handlebars.js's
+  `helperSexpr` does: `nil` for a path that can't name one, `"@name"` for a data path.
+  """
+  def helper_name(path) do
+    cond do
+      not simple_id?(path) -> nil
+      path.data -> path.original
+      true -> hd(path.parts)
+    end
+  end
+
   defp helper(node, scope, state, blocks) do
     params = Enum.map(node.params, &value(&1, scope, state))
     hash = hash(node.hash, scope, state)
     name = List.first(node.path.parts)
+    custom = helper_name(node.path)
 
     cond do
-      simple_id?(node.path) and custom_helper?(state.helpers, name) ->
-        custom_helper(name, params, hash, node.loc, scope, state, blocks)
+      custom_helper?(state.helpers, custom) ->
+        custom_helper(custom, params, hash, node.loc, scope, state, blocks)
 
       known_helper?(name) ->
         builtin(name, params, options(node.loc, scope, hash, blocks), scope, state)

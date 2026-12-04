@@ -139,6 +139,56 @@ defmodule Handlebars.CompiledHelpersTest do
     end
   end
 
+  describe "a helper module that isn't loaded yet, as in a fresh VM" do
+    @tag :tmp_dir
+    test "embed_templates and ~HANDLEBARS still call its helpers and hooks", %{tmp_dir: dir} do
+      id = System.unique_integer([:positive])
+      helpers = Module.concat(__MODULE__, "Unloaded#{id}")
+
+      [{^helpers, beam}] =
+        Code.compile_string("""
+        defmodule #{inspect(helpers)} do
+          use Handlebars.Helpers
+
+          def shout(text, _options), do: String.upcase(text)
+          def wrap(options), do: "[\#{options.fn.(options.this)}]"
+          def helperMissing(_value, options), do: "missing " <> options.name
+          def blockHelperMissing(value, options), do: "(\#{options.fn.(value)})"
+        end
+        """)
+
+      File.write!(Path.join(dir, "#{helpers}.beam"), beam)
+      Code.prepend_path(dir)
+      on_exit(fn -> Code.delete_path(dir) end)
+
+      source = "{{shout name}} {{#wrap}}{{name}}{{/wrap}} {{#who}}{{.}}{{/who}}"
+      File.write!(Path.join(dir, "page.hbs"), source)
+      missing = source <> " {{nope 1}}"
+
+      [{module, _binary}] =
+        Code.compile_string(
+          """
+          defmodule #{inspect(__MODULE__)}.UsesUnloaded#{id} do
+            use Handlebars, helpers: #{inspect(helpers)}
+            embed_templates "page.hbs"
+            def sigil, do: ~HANDLEBARS"#{missing}"
+          end
+          """,
+          Path.join(dir, "m.ex")
+        )
+
+      :code.delete(helpers)
+      :code.purge(helpers)
+      refute :code.is_loaded(helpers)
+
+      data = %{"name" => "ada", "who" => "bo"}
+      assert data |> module.page() |> IO.iodata_to_binary() == "ADA [ada] (bo)"
+
+      assert Handlebars.render_to_string(module.sigil(), data) ==
+               {:ok, "ADA [ada] (bo) missing nope"}
+    end
+  end
+
   describe "compile errors" do
     defp compile(body, opts \\ "helpers: Handlebars.EmailHelpers", file \\ "emails.ex") do
       code = """

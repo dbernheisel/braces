@@ -282,10 +282,11 @@ defmodule Handlebars.Compiler do
     args = Enum.map(node.params, &value(&1, params, env))
     hash = hash(node.hash, params, env)
     name = List.first(node.path.parts)
+    custom = Renderer.helper_name(node.path)
 
     cond do
-      Renderer.simple_id?(node.path) and Renderer.custom_helper?(env.helpers, name) ->
-        custom_helper(name, args, hash, node, blocks)
+      Renderer.custom_helper?(env.helpers, custom) ->
+        custom_helper(custom, args, hash, node, blocks)
 
       Renderer.known_helper?(name) ->
         quote do
@@ -505,11 +506,12 @@ defmodule Handlebars.Compiler do
          env
        ) do
     kind = Renderer.classify(node, params)
-    custom? = Renderer.simple_id?(path) and Renderer.custom_helper?(env.helpers, name)
+    custom = if kind == :helper, do: Renderer.helper_name(path), else: name
+    custom? = Renderer.simple_id?(path) and Renderer.custom_helper?(env.helpers, custom)
 
     cond do
       custom? and kind in [:helper, :ambiguous] ->
-        arity_error(name, length(node.params), Map.fetch!(env.helpers, name), node.loc)
+        arity_error(custom, length(node.params), Map.fetch!(env.helpers, custom), node.loc)
 
       kind != :helper ->
         nil

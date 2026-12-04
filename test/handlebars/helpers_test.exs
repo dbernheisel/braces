@@ -122,6 +122,27 @@ defmodule Handlebars.HelpersTest do
       ])
     end
 
+    test "a data path called with arguments looks up the helper named @name, as Handlebars.js does" do
+      helpers = %{
+        "foo" => {"function() { return 'FOO'; }", fn _a, _options -> "FOO" end},
+        "echo" => {EchoHelpers.js(), EchoHelpers}
+      }
+
+      hooks = Map.new(MissingHelpers.js(), fn {name, js} -> {name, {js, MissingHelpers}} end)
+
+      assert_renders_like_js(
+        for helpers <- [helpers, Map.merge(helpers, hooks)],
+            template <- [
+              "{{@foo 1}}",
+              "{{@foo a=1}}",
+              "{{echo (@foo 1)}}",
+              "{{#@foo 1}}x{{/@foo}}"
+            ] do
+          {template, %{}, helpers: helpers}
+        end
+      )
+    end
+
     test "a module that uses Handlebars.Helpers gives its public functions as helpers" do
       template =
         ~s({{shout name}} {{#link url}}{{name}}{{/link}} {{join items=list}} {{join " | " items=list}})
