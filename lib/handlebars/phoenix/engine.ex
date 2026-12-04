@@ -25,7 +25,8 @@ if Code.ensure_loaded?(Phoenix.Template) do
     @behaviour Phoenix.Template.Engine
 
     @impl true
-    def compile(path, _name) do
+    def compile(path, name) do
+      output = output(path, name)
       source = File.read!(path)
       {_ast, {args, body}} = Handlebars.Compiler.compile!(source, path, & &1)
 
@@ -34,7 +35,7 @@ if Code.ensure_loaded?(Phoenix.Template) do
           fn unquote_splicing(args) -> unquote(body) end,
           unquote(source),
           var!(assigns),
-          unquote(output(path))
+          unquote(output)
         )
       end
     end
@@ -58,18 +59,27 @@ if Code.ensure_loaded?(Phoenix.Template) do
       end
     end
 
-    defp output(path) do
-      if path |> Path.rootname() |> Path.extname() |> html_format?(), do: :html, else: :text
+    defp output(path, name) do
+      case path |> Path.rootname() |> Path.extname() do
+        "." <> format ->
+          if html_format?(format), do: :html, else: :text
+
+        "" ->
+          raise CompileError,
+            file: path,
+            line: 1,
+            description:
+              "template paths in Phoenix require the format extension, " <>
+                "such as #{name}.html.hbs, got: #{Path.basename(path)}"
+      end
     end
 
-    defp html_format?("." <> format) do
+    defp html_format?(format) do
       Phoenix.Template.format_encoder(format) == Phoenix.HTML.Engine or
         format in Enum.map(
           Application.get_env(:phoenix_template, :html_formats, []),
           &to_string/1
         )
     end
-
-    defp html_format?(""), do: false
   end
 end

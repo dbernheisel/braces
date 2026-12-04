@@ -54,6 +54,18 @@ defmodule Handlebars.PhoenixTest do
     end
 
     @tag :tmp_dir
+    test "a template without a format fails compilation, so it's never written unescaped", %{
+      tmp_dir: dir
+    } do
+      error = compile_error(dir, "<p>Hi {{first_name}}</p>\n", "welcome.hbs")
+
+      assert error.file == Path.join(dir, "welcome.hbs")
+
+      assert Exception.message(error) =~
+               "template paths in Phoenix require the format extension, such as welcome.html.hbs"
+    end
+
+    @tag :tmp_dir
     test "a template that can't render whatever its data fails compilation", %{tmp_dir: dir} do
       error = compile_error(dir, "<p>Hi</p>\n{{#if}}x{{/if}}\n")
 
@@ -63,8 +75,8 @@ defmodule Handlebars.PhoenixTest do
                "Handlebars template error: #if requires exactly one argument - 2:0\n\n    {{#if}}x{{/if}}\n    ^"
     end
 
-    defp compile_error(dir, source) do
-      File.write!(Path.join(dir, "broken.html.hbs"), source)
+    defp compile_error(dir, source, name \\ "broken.html.hbs") do
+      File.write!(Path.join(dir, name), source)
 
       assert_raise CompileError, fn ->
         Code.compile_quoted(

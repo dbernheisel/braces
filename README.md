@@ -201,6 +201,8 @@ end
 or render it with `Phoenix.Template`. Values are escaped once, as Handlebars.js escapes them;
 Phoenix doesn't escape the result again. In formats that aren't HTML, such as
 `welcome.text.hbs`, values are written as they are, as Phoenix writes them in `.text.eex`.
+A file needs its format, as in Phoenix: `welcome.hbs` fails compilation, since Phoenix can't
+tell whether to escape it. Name it `welcome.html.hbs`.
 
 The file is compiled into Elixir code with your module, as `embed_templates/2` compiles it
 (see Compiled templates), so a template that doesn't parse, or that can't render whatever its
