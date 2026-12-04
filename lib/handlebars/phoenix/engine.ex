@@ -14,8 +14,9 @@ if Code.ensure_loaded?(Phoenix.Template) do
     The file is compiled into Elixir code with your module, as `Handlebars.embed_templates/2`
     compiles it, and renders as `Handlebars.render!/3` renders it. A template that doesn't
     parse, or that can't render whatever its data, raises a `CompileError` at its line, with
-    the line and a caret under the error. It renders in strict mode, as embedded templates do,
-    so a missing value raises a `Handlebars.RenderError`, as does a partial.
+    the line and a caret under the error. The engine has no custom helpers or partials, so a
+    partial, or a helper that isn't built in, fails compilation too. It renders in strict mode,
+    as embedded templates do, so a missing value raises a `Handlebars.RenderError`.
 
     In an HTML format, as Phoenix decides for `.eex` templates, values are escaped as
     Handlebars.js escapes them, and the result is safe HTML that Phoenix doesn't escape again.

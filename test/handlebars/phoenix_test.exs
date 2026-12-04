@@ -28,12 +28,6 @@ defmodule Handlebars.PhoenixTest do
       assert IO.iodata_to_binary(Emails.plain(%{first_name: "<Ada>"})) == "Hi <Ada> & welcome\n"
     end
 
-    test "what can't be rendered raises a RenderError" do
-      assert_raise Handlebars.RenderError,
-                   "The partial footer could not be found - 1:3\n\n    Hi {{> footer}}\n       ^",
-                   fn -> Emails.missing_partial(%{}) end
-    end
-
     test "renders in strict mode, so a missing value raises a RenderError" do
       assert_raise Handlebars.RenderError, ~r/"first_name" not defined/, fn ->
         Emails.welcome(%{items: []})
@@ -51,6 +45,20 @@ defmodule Handlebars.PhoenixTest do
 
       assert Exception.message(error) =~
                "Handlebars template error: if doesn't match unless - 2:3\n\n    {{#if member}}\n       ^"
+    end
+
+    @tag :tmp_dir
+    test "a partial, or a helper that isn't built in, fails compilation, as the engine has neither",
+         %{tmp_dir: dir} do
+      for {source, message} <- [
+            {"Hi {{> footer}}",
+             "The partial footer could not be found - 1:3\n\n    Hi {{> footer}}\n       ^"},
+            {"Hi\n{{shout name}}", ~s(Missing helper: "shout" - 2:0\n\n    {{shout name}}\n    ^)}
+          ] do
+        error = compile_error(dir, source)
+        assert error.file == Path.join(dir, "broken.html.hbs")
+        assert Exception.message(error) =~ "Handlebars template error: " <> message
+      end
     end
 
     @tag :tmp_dir
@@ -133,7 +141,7 @@ defmodule Handlebars.PhoenixTest do
     end
 
     test "without an error slot, the error is raised" do
-      assigns = %{template: ~HANDLEBARS"{{> footer}}"}
+      assigns = %{template: Handlebars.compile!("{{> footer}}")}
 
       assert_raise Handlebars.RenderError, fn ->
         rendered_to_string(~H"<Handlebars.HTML.render template={@template} />")

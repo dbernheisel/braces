@@ -327,7 +327,8 @@ tell whether to escape it. Name it `welcome.html.hbs`.
 
 The file is compiled into Elixir code with your module, as `embed_templates/2` compiles it
 (see Compiled templates), so a template that doesn't parse, or that can't render whatever its
-data, fails the build at its line:
+data, fails the build at its line. The engine has no custom helpers or partials, so
+`{{> footer}}`, or a helper that isn't built in, fails it too:
 
 ```
 ** (CompileError) lib/my_app_web/emails/welcome.html.hbs:2: Handlebars template error: if doesn't match unless - 2:3
@@ -337,7 +338,7 @@ data, fails the build at its line:
 ```
 
 It renders in strict mode, as embedded templates do: a missing value raises a
-`Handlebars.RenderError`, as a missing assign does in HEEx, and so does a partial.
+`Handlebars.RenderError`, as a missing assign does in HEEx.
 
 Use Phoenix's `embed_templates` for `.hbs` files in a `Phoenix.Component` module, not
 `use Handlebars`, whose `embed_templates/2` would clash with it.
