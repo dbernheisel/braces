@@ -143,6 +143,25 @@ defmodule Handlebars.HelpersTest do
       )
     end
 
+    test "a call whose path starts with a built-in's name calls the helper that overrides it, as Handlebars.js does" do
+      helpers = %{
+        "if" => {"function(c, options) { return 'IF ' + c; }", fn c, _options -> "IF #{c}" end},
+        "echo" => {EchoHelpers.js(), EchoHelpers}
+      }
+
+      assert_renders_like_js(
+        for template <- [
+              "{{@if 1}}",
+              "{{#@if a}}x{{/@if}}",
+              "{{echo (@if 1)}}",
+              "{{this.if 1}}",
+              "{{#with a}}{{../if 1}}{{/with}}"
+            ] do
+          {template, %{"a" => 1}, helpers: helpers}
+        end
+      )
+    end
+
     test "a module that uses Handlebars.Helpers gives its public functions as helpers" do
       template =
         ~s({{shout name}} {{#link url}}{{name}}{{/link}} {{join items=list}} {{join " | " items=list}})

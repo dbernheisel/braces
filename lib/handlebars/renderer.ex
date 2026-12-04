@@ -562,11 +562,13 @@ defmodule Handlebars.Renderer do
   defp helper_expression?(%{params: params, hash: hash}), do: params != [] or hash != nil
 
   @doc """
-  The custom helper a call with arguments, `{{name a}}`, looks up, as Handlebars.js's
-  `helperSexpr` does: `nil` for a path that can't name one, `"@name"` for a data path.
+  The custom helper a helper call looks up, as Handlebars.js's `helperSexpr` does: a built-in's
+  name for any path that starts with one, then `nil` for a path that can't name one, and
+  `"@name"` for a data path.
   """
   def helper_name(path) do
     cond do
+      known_helper?(List.first(path.parts)) -> hd(path.parts)
       not simple_id?(path) -> nil
       path.data -> path.original
       true -> hd(path.parts)

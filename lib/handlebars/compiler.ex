@@ -507,7 +507,7 @@ defmodule Handlebars.Compiler do
        ) do
     kind = Renderer.classify(node, params)
     custom = if kind == :helper, do: Renderer.helper_name(path), else: name
-    custom? = Renderer.simple_id?(path) and Renderer.custom_helper?(env.helpers, custom)
+    custom? = Renderer.custom_helper?(env.helpers, custom)
 
     cond do
       custom? and kind in [:helper, :ambiguous] ->
