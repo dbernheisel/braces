@@ -76,6 +76,92 @@ Braces.Jinja.render_to_string(
 #=> {:ok, "<main>Hi Ada</main>"}
 ```
 
+## Every language
+
+Each example renders with this data:
+
+```elixir
+data = %{"name" => "Ada", "items" => [%{"title" => "Tea", "price" => 3}, %{"title" => "Cake", "price" => 5}]}
+```
+
+Handlebars:
+
+```elixir
+template = Braces.Handlebars.compile!(~S"Hi {{name}}!{{#each items}} {{@index}}:{{title}}{{#if @last}}.{{else}},{{/if}}{{/each}}")
+Braces.Handlebars.render_to_string(template, data)
+#=> {:ok, "Hi Ada! 0:Tea, 1:Cake."}
+```
+
+Mustache:
+
+```elixir
+Braces.Mustache.render_to_string(~S"Hi {{name}}!{{#items}} {{title}} ${{price}}{{/items}}{{^items}} Nothing yet.{{/items}}", data)
+#=> {:ok, "Hi Ada! Tea $3 Cake $5"}
+```
+
+Liquid:
+
+```elixir
+Braces.Liquid.render_to_string(~S"Hi {{ name | upcase }}!{% for item in items %} {{ item.title }}{% unless forloop.last %},{% endunless %}{% endfor %} Total: {{ items | map: 'price' | sum }}", data)
+#=> {:ok, "Hi ADA! Tea, Cake Total: 8"}
+```
+
+Jinja:
+
+```elixir
+Braces.Jinja.render_to_string(~S"Hi {{ name|upper }}!{% for item in items %} {{ loop.index }}. {{ item.title }}{% endfor %} Total: {{ items|sum(attribute='price') }}", data)
+#=> {:ok, "Hi ADA! 1. Tea 2. Cake Total: 8"}
+```
+
+Django:
+
+```elixir
+Braces.Django.render_to_string(~S"Hi {{ name|upper }}!{% for item in items %} {{ forloop.counter }}. {{ item.title }}{% empty %} Nothing yet.{% endfor %}", data)
+#=> {:ok, "Hi ADA! 1. Tea 2. Cake"}
+```
+
+Nunjucks:
+
+```elixir
+Braces.Nunjucks.render_to_string(~S"Hi {{ name | upper }}!{% for item in items %} {{ item.title }}{{ ',' if not loop.last }}{% endfor %}", data)
+#=> {:ok, "Hi ADA! Tea, Cake"}
+```
+
+Twig:
+
+```elixir
+Braces.Twig.render_to_string(~S"Hi {{ name|upper }}!{% for item in items %} {{ item.title }}{% if not loop.last %},{% endif %}{% endfor %} {{ (nickname ?? name) ~ ' bought ' ~ items|length }}", data)
+#=> {:ok, "Hi ADA! Tea, Cake Ada bought 2"}
+```
+
+Tera:
+
+```elixir
+Braces.Tera.render_to_string(~S"Hi {{ name | upper }}!{% for item in items %} {{ item.title }}{% if not loop.last %},{% endif %}{% endfor %} Total: {{ items | map(attribute='price') | join(sep='+') }}", data)
+#=> {:ok, "Hi ADA! Tea, Cake Total: 3+5"}
+```
+
+HubL:
+
+```elixir
+Braces.HubL.render_to_string(~S"Hi {{ name|upper }}!{% for item in items %} {{ item.title }}{% unless loop.last %},{% endunless %}{% endfor %}", data)
+#=> {:ok, "Hi ADA! Tea, Cake"}
+```
+
+Mustachio (Postmark):
+
+```elixir
+Braces.Mustachio.render_to_string(~S"Hi {{name}}!{{#each items}} {{title}}{{/each}}{{#vip}} Welcome back.{{/vip}}{{^vip}} Welcome.{{/vip}}", data)
+#=> {:ok, "Hi Ada! Tea Cake Welcome."}
+```
+
+Mailchimp merge tags, whose names are upper case:
+
+```elixir
+Braces.Mailchimp.render_to_string(~S"Hi *|NAME|*! *|IF:COUNT > 1|*You have *|COUNT|* items.*|ELSE:|*You have one item.*|END:IF|*", %{"NAME" => "Ada", "COUNT" => 2})
+#=> {:ok, "Hi Ada! You have 2 items."}
+```
+
 ## Convert
 
 ```elixir
