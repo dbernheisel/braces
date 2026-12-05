@@ -3,20 +3,39 @@ defmodule Braces.Mailchimp do
   Mailchimp's merge tags, `*|FNAME|*`, rendered as Mailchimp fills them in, with the merge
   fields as the data, by their tags' names.
 
-      iex> Braces.Mailchimp.render_to_string("Hi *|FNAME|*! *|IF:AGE >= 18|*Welcome.*|ELSE:|*Ask a parent.*|END:IF|*", %{"FNAME" => "Ada", "AGE" => 36})
+  ## Quick start
+
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi *|FNAME|*!"
+      iex> data = %{"FNAME" => "Ada"}
+      iex> Braces.Mailchimp.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Mailchimp.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.Mailchimp` with `only: :sigils` to compile templates with your code using `~MAILCHIMP`.
+
+  ## Formatting merge fields
+
+  Prefix a field with `UPPER:` to render it in uppercase.
+
+      iex> Braces.Mailchimp.render_to_string("Hi *|UPPER:FNAME|*!", %{"FNAME" => "Ada"})
+      {:ok, "Hi ADA!"}
+
+  ## Conditional content
+
+  Use `IF` and `ELSE` to select a message based on a merge field. End the block with `END:IF`.
+
+      iex> source = "Hi *|FNAME|*! *|IF:AGE >= 18|*Welcome.*|ELSE:|*Ask a parent.*|END:IF|*"
+      iex> Braces.Mailchimp.render_to_string(source, %{"FNAME" => "Ada", "AGE" => 36})
       {:ok, "Hi Ada! Welcome."}
 
-  ## Rendering
-
-  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
-  and the ``~MAILCHIMP`` sigil compiles it with your code, so a template that can't be rendered is a
-  `CompileError` at its line:
-
-      import Braces.Mailchimp, only: :sigils
-      Braces.render(~MAILCHIMP"Hi *|FNAME|*", data)
-
-  `Braces.Mailchimp.Phoenix.Engine` renders ``.mailchimp`` files in Phoenix. `Braces.convert/2` converts merge tags
-  to the other languages.
+  `Braces.Mailchimp.Phoenix.Engine` renders `.mailchimp` files in Phoenix.
+  See `Braces.convert/2` for supported conversions.
 
   ## What renders
 

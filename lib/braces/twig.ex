@@ -2,20 +2,42 @@ defmodule Braces.Twig do
   @moduledoc """
   Twig templates, the Jinja of PHP's Symfony, Drupal and Craft, rendered as Twig renders them.
 
-      iex> Braces.Twig.render_to_string("{% for p in people %}{{ p.name ?? 'someone'|upper }}{% if not loop.last %}, {% endif %}{% endfor %}", %{"people" => [%{"name" => "ada"}, %{}]})
+  ## Quick start
+
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi {{ name }}!"
+      iex> data = %{"name" => "Ada"}
+      iex> Braces.Twig.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Twig.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.Twig` with `only: :sigils` to compile templates with your code using `~TWIG`.
+
+  ## Fallback values in a loop
+
+  Use `??` to fall back when a value is missing or null, and `loop.last` to put commas between items.
+
+      iex> source = "{% for p in people %}{{ p.name ?? 'someone'|upper }}{% if not loop.last %}, {% endif %}{% endfor %}"
+      iex> Braces.Twig.render_to_string(source, %{"people" => [%{"name" => "ada"}, %{}]})
       {:ok, "ada, SOMEONE"}
 
-  ## Rendering
+  ## Including a template with selected values
 
-  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
-  and the ``~TWIG`` sigil compiles it with your code, so a template that can't be rendered is a
-  `CompileError` at its line:
+  Pass a hash with `with` and use `only` to limit the include to those values.
 
-      import Braces.Twig, only: :sigils
-      Braces.render(~TWIG"Hi {{ name }}", data)
+      iex> source = "{% include 'card.html' with {name: person.name} only %}"
+      iex> Braces.Twig.render_to_string(source, %{"person" => %{"name" => "Ada"}},
+      ...>   templates: %{"card.html" => "<b>{{ name }}</b>"}
+      ...> )
+      {:ok, "<b>Ada</b>"}
 
-  `Braces.Twig.Phoenix.Engine` renders ``.twig`` files in Phoenix. `Braces.convert/2` converts Twig
-  to and from the other languages.
+  `Braces.Twig.Phoenix.Engine` renders `.twig` files in Phoenix.
+  See `Braces.convert/2` for supported conversions.
 
   ## What renders
 

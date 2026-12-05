@@ -2,20 +2,40 @@ defmodule Braces.HubL do
   @moduledoc """
   HubSpot's HubL templates, its Jinja for emails and pages.
 
-      iex> Braces.HubL.render_to_string("Hi {{ contact.firstname|default('there') }}!", %{"contact" => %{}})
+  ## Quick start
+
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi {{ contact.firstname }}!"
+      iex> data = %{"contact" => %{"firstname" => "Ada"}}
+      iex> Braces.HubL.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.HubL.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.HubL` with `only: :sigils` to compile templates with your code using `~HUBL`.
+
+  ## Defaults for contact fields
+
+  Use `default` to supply a greeting when a contact field is missing.
+
+      iex> source = "Hi {{ contact.firstname|default('there') }}!"
+      iex> Braces.HubL.render_to_string(source, %{"contact" => %{}})
       {:ok, "Hi there!"}
 
-  ## Rendering
+  ## Conditional personalization
 
-  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
-  and the ``~HUBL`` sigil compiles it with your code, so a template that can't be rendered is a
-  `CompileError` at its line:
+  Use `personalization_token` to look up a contact field with a fallback. Wrap the greeting in `unless` to skip it when a flag is true.
 
-      import Braces.HubL, only: :sigils
-      Braces.render(~HUBL"Hi {{ contact.firstname }}", data)
+      iex> source = "{% unless preview %}Hi {{ personalization_token('contact.firstname', 'there') }}!{% endunless %}"
+      iex> Braces.HubL.render_to_string(source, %{"contact" => %{"firstname" => "Ada"}})
+      {:ok, "Hi Ada!"}
 
-  `Braces.HubL.Phoenix.Engine` renders ``.hubl`` files in Phoenix. `Braces.convert/2` converts HubL
-  to and from the other languages.
+  `Braces.HubL.Phoenix.Engine` renders `.hubl` files in Phoenix.
+  See `Braces.convert/2` for supported conversions.
 
   ## What renders
 

@@ -2,23 +2,43 @@ defmodule Braces.Jinja do
   @moduledoc """
   Jinja templates, rendered as Jinja renders them.
 
-      iex> Braces.Jinja.render_to_string("{% for user in users %}{{ loop.index }}. {{ user.name|title }} {% endfor %}", %{"users" => [%{"name" => "ada"}]})
-      {:ok, "1. Ada "}
+  ## Quick start
+
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi {{ name }}!"
+      iex> data = %{"name" => "Ada"}
+      iex> Braces.Jinja.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Jinja.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.Jinja` with `only: :sigils` to compile templates with your code using `~JINJA`.
+
+  ## Filters and loops
+
+  Chain filters with `|`. Use `loop.index` to number the items from one.
 
       iex> Braces.Jinja.render_to_string("{{ name|default('friend')|title }}", %{})
       {:ok, "Friend"}
 
-  ## Rendering
+      iex> source = "{% for user in users %}{{ loop.index }}. {{ user.name|title }} {% endfor %}"
+      iex> Braces.Jinja.render_to_string(source, %{"users" => [%{"name" => "ada"}]})
+      {:ok, "1. Ada "}
 
-  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
-  and the ``~JINJA`` sigil compiles it with your code, so a template that can't be rendered is a
-  `CompileError` at its line:
+  ## Macros
 
-      import Braces.Jinja, only: :sigils
-      Braces.render(~JINJA"Hi {{ name }}", data)
+  Define a macro when a fragment needs its own parameters. Call it from a loop to reuse its markup.
 
-  `Braces.Jinja.Phoenix.Engine` renders ``.jinja`` files in Phoenix. `Braces.convert/2` converts Jinja
-  to and from the other languages.
+      iex> source = "{% macro card(name) %}<b>{{ name|title }}</b>{% endmacro %}{% for name in names %}{{ card(name) }}{% endfor %}"
+      iex> Braces.Jinja.render_to_string(source, %{"names" => ["ada", "bo"]})
+      {:ok, "<b>Ada</b><b>Bo</b>"}
+
+  `Braces.Jinja.Phoenix.Engine` renders `.jinja` files in Phoenix.
+  See `Braces.convert/2` for supported conversions.
 
   ## What renders
 

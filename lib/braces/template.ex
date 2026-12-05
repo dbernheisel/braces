@@ -100,6 +100,15 @@ defmodule Braces.Template do
 
       @doc group: "Rendering"
       @doc """
+      Like `render/3`, returning iodata on success. The output can be passed directly
+      to functions that accept iodata, such as `IO.binwrite/2`.
+      """
+      @spec to_iodata(String.t() | Braces.Template.t(), term, keyword) ::
+              {:ok, iodata} | {:error, Exception.t()}
+      def to_iodata(template, data, opts \\ []), do: render(template, data, opts)
+
+      @doc group: "Rendering"
+      @doc """
       Like `render/3`, giving a string.
       """
       @spec render_to_string(String.t() | Braces.Template.t(), term, keyword) ::

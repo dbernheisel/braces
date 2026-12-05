@@ -2,9 +2,44 @@ defmodule Braces.Handlebars do
   @moduledoc """
   Handlebars templates in Elixir, rendered as Handlebars.js 4.7.10 renders them.
 
-      iex> template = Braces.Handlebars.compile!("Hi {{name}}!")
-      iex> Braces.Handlebars.render_to_string(template, %{name: "Ada & Co"})
-      {:ok, "Hi Ada &amp; Co!"}
+  ## Quick start
+
+  Compile the source and pass a map of values to render a greeting.
+
+      iex> source = "Hi {{name}}!"
+      iex> data = %{"name" => "Ada"}
+      iex> template = Braces.Handlebars.compile!(source)
+      iex> Braces.Handlebars.render_to_string(template, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Handlebars.to_iodata(template, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Keep the compiled template to render it again with new data.
+  Import `Braces.Handlebars` with `only: :sigils` to compile templates with your code using `~HBS`.
+
+  ## Loops and empty states
+
+  Use `#each` to repeat a block and `{{else}}` when the list is empty.
+
+      iex> template = Braces.Handlebars.compile!("<ul>{{#each items}}<li>{{name}}</li>{{else}}<li>Empty</li>{{/each}}</ul>")
+      iex> Braces.Handlebars.render_to_string(template, %{"items" => [%{"name" => "Tea & cake"}]})
+      {:ok, "<ul><li>Tea &amp; cake</li></ul>"}
+
+  ## Partials
+
+  Put repeated markup in a named partial and pass the current item as its context.
+
+      iex> template = Braces.Handlebars.compile!("{{#each items}}{{> row this}}{{/each}}")
+      iex> Braces.Handlebars.render_to_string(template, %{"items" => [%{"name" => "Tea"}]},
+      ...>   partials: %{"row" => Braces.Handlebars.compile!("<li>{{name}}</li>")}
+      ...> )
+      {:ok, "<li>Tea</li>"}
+
+  See the [Phoenix](phoenix.md) and [Swoosh](swoosh.md) guides for integrations.
+
+  ## Further reading
 
     * **Rendering**: `compile/2` parses a template once, and `render/3` renders it with your
       data, helpers and partials. See [Rendering templates](rendering.md) and
@@ -17,8 +52,6 @@ defmodule Braces.Handlebars do
       `Braces.Handlebars.AST` structs, and `to_string/1` prints it back. See
       [Parser and AST](parser.md).
     * **Liquid**: `to_liquid/1` converts to Liquid, as `Braces.convert/2` does.
-
-  For Phoenix and Swoosh, see the [Phoenix](phoenix.md) and [Swoosh](swoosh.md) guides.
   """
 
   import Kernel, except: [to_string: 1]
@@ -255,6 +288,15 @@ defmodule Braces.Handlebars do
       {:error, error} -> raise error
     end
   end
+
+  @doc group: "Rendering"
+  @doc """
+  Like `render/3`, returning iodata on success. The output can be passed directly
+  to functions that accept iodata, such as `IO.binwrite/2`.
+  """
+  @spec to_iodata(%Template{} | %AST.Program{}, term, keyword) ::
+          {:ok, iodata} | {:error, Exception.t()}
+  def to_iodata(template, data, opts \\ []), do: render(template, data, opts)
 
   @doc group: "Rendering"
   @doc """

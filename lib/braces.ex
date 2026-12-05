@@ -138,6 +138,13 @@ defmodule Braces do
   end
 
   @doc """
+  Like `render/3`, returning iodata on success. The output can be passed directly
+  to functions that accept iodata, such as `IO.binwrite/2`.
+  """
+  @spec to_iodata(struct, term, keyword) :: {:ok, iodata} | {:error, Exception.t()}
+  def to_iodata(template, data, opts \\ []), do: render(template, data, opts)
+
+  @doc """
   Like `render/3`, giving a string.
   """
   @spec render_to_string(struct, term, keyword) :: {:ok, String.t()} | {:error, Exception.t()}

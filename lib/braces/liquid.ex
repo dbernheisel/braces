@@ -2,23 +2,42 @@ defmodule Braces.Liquid do
   @moduledoc """
   Liquid templates, rendered as Liquid renders them.
 
-      iex> Braces.Liquid.render_to_string("Hi {{ name | upcase }}!", %{"name" => "<ada>"})
-      {:ok, "Hi &lt;ADA&gt;!"}
+  ## Quick start
 
-      iex> Braces.Liquid.render_to_string("{% for p in people reversed %}{{ forloop.index }}. {{ p.name | default: 'someone' }} {% endfor %}", %{"people" => [%{"name" => "ada"}, %{}]})
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi {{ name }}!"
+      iex> data = %{"name" => "Ada"}
+      iex> Braces.Liquid.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Liquid.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.Liquid` with `only: :sigils` to compile templates with your code using `~LIQUID`.
+
+  ## Filters and loops
+
+  Use `default` for a missing name and `forloop.index` to number items in render order.
+
+      iex> source = "{% for p in people reversed %}{{ forloop.index }}. {{ p.name | default: 'someone' }} {% endfor %}"
+      iex> Braces.Liquid.render_to_string(source, %{"people" => [%{"name" => "ada"}, %{}]})
       {:ok, "1. someone 2. ada "}
 
-  ## Rendering
+  ## Rendering a named template
 
-  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
-  and the `~LIQUID` sigil compiles it with your code, so a template that can't be rendered is
-  a `CompileError` at its line:
+  Pass named templates through `templates:`. Use `render` with named arguments to give the child the values it needs.
 
-      import Braces.Liquid, only: :sigils
-      Braces.render(~LIQUID"Hi {{ name }}", data)
+      iex> source = ~s({% for p in people %}{% render "card", name: p.name %}{% endfor %})
+      iex> Braces.Liquid.render_to_string(source, %{"people" => [%{"name" => "Ada"}]},
+      ...>   templates: %{"card" => "<b>{{ name }}</b>"}
+      ...> )
+      {:ok, "<b>Ada</b>"}
 
-  `Braces.Liquid.Phoenix.Engine` renders `.liquid` files in Phoenix. `Braces.convert/2`
-  converts Liquid to and from the other languages.
+  `Braces.Liquid.Phoenix.Engine` renders `.liquid` files in Phoenix.
+  See `Braces.convert/2` for supported conversions.
 
   ## What renders
 

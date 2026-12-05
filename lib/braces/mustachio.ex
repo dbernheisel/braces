@@ -3,20 +3,41 @@ defmodule Braces.Mustachio do
   Mustachio templates, the language of Postmark's templates, rendered as Mustachio renders
   them.
 
-      iex> Braces.Mustachio.render_to_string("Hi {{ name }}! {{#company}}{{ name }}{{^company}}No company{{/company}}", %{"name" => "Ada", "company" => %{"name" => "Acme"}})
+  ## Quick start
+
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi {{ name }}!"
+      iex> data = %{"name" => "Ada"}
+      iex> Braces.Mustachio.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Mustachio.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.Mustachio` with `only: :sigils` to compile templates with your code using `~MUSTACHIO`.
+
+  ## Sections and fallback content
+
+  A section changes the context to its value. Use `{{^company}}` inside the section to provide a fallback.
+
+      iex> source = "Hi {{ name }}! {{#company}}{{ name }}{{^company}}No company{{/company}}"
+      iex> Braces.Mustachio.render_to_string(source, %{"name" => "Ada", "company" => %{"name" => "Acme"}})
       {:ok, "Hi Ada! Acme"}
 
-  ## Rendering
+  ## Looping through nested data
 
-  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
-  and the ``~MUSTACHIO`` sigil compiles it with your code, so a template that can't be rendered is a
-  `CompileError` at its line:
+  Use `#each` for lists. In a dotted path, each `../` goes up one segment, so `../../name` here reads the company name.
 
-      import Braces.Mustachio, only: :sigils
-      Braces.render(~MUSTACHIO"Hi {{ name }}", data)
+      iex> source = "{{#each company.employees}}{{name}} at {{../../name}}. {{/each}}"
+      iex> data = %{"company" => %{"name" => "Acme", "employees" => [%{"name" => "Ada"}, %{"name" => "Bo"}]}}
+      iex> Braces.Mustachio.render_to_string(source, data)
+      {:ok, "Ada at Acme. Bo at Acme. "}
 
-  `Braces.Mustachio.Phoenix.Engine` renders ``.mustachio`` files in Phoenix. `Braces.convert/2` converts Mustachio
-  to the other languages.
+  `Braces.Mustachio.Phoenix.Engine` renders `.mustachio` files in Phoenix.
+  See `Braces.convert/2` for supported conversions.
 
   ## What renders
 

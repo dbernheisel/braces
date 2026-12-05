@@ -2,20 +2,42 @@ defmodule Braces.Django do
   @moduledoc """
   Django templates, rendered as Django renders them.
 
-      iex> Braces.Django.render_to_string("{% for p in people %}{{ forloop.counter }}. {{ p.name|default:'?'|title }} {% empty %}none{% endfor %}", %{"people" => [%{"name" => "ada"}, %{}]})
+  ## Quick start
+
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi {{ name }}!"
+      iex> data = %{"name" => "Ada"}
+      iex> Braces.Django.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Django.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.Django` with `only: :sigils` to compile templates with your code using `~DJANGO`.
+
+  ## Filters and loops
+
+  Django puts filter arguments after a colon. Use `forloop.counter` for numbering and `{% empty %}` for the fallback branch.
+
+      iex> source = "{% for p in people %}{{ forloop.counter }}. {{ p.name|default:'?'|title }} {% empty %}none{% endfor %}"
+      iex> Braces.Django.render_to_string(source, %{"people" => [%{"name" => "ada"}, %{}]})
       {:ok, "1. Ada 2. ? "}
 
-  ## Rendering
+  ## Including a template with its own context
 
-  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
-  and the ``~DJANGO`` sigil compiles it with your code, so a template that can't be rendered is a
-  `CompileError` at its line:
+  Use `with` to pass values to an include and `only` to limit the context it receives.
 
-      import Braces.Django, only: :sigils
-      Braces.render(~DJANGO"Hi {{ name }}", data)
+      iex> source = ~s({% include "card.html" with name=person.name only %})
+      iex> Braces.Django.render_to_string(source, %{"person" => %{"name" => "Ada"}},
+      ...>   templates: %{"card.html" => "<b>{{ name }}</b>"}
+      ...> )
+      {:ok, "<b>Ada</b>"}
 
-  `Braces.Django.Phoenix.Engine` renders ``.django`` files in Phoenix. `Braces.convert/2` converts Django
-  to and from the other languages.
+  `Braces.Django.Phoenix.Engine` renders `.django` files in Phoenix.
+  See `Braces.convert/2` for supported conversions.
 
   ## What renders
 

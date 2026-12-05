@@ -2,20 +2,44 @@ defmodule Braces.Tera do
   @moduledoc """
   Tera templates, the Jinja of Rust, rendered as Tera renders them.
 
+  ## Quick start
+
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi {{ name }}!"
+      iex> data = %{"name" => "Ada"}
+      iex> Braces.Tera.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Tera.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.Tera` with `only: :sigils` to compile templates with your code using `~TERA`.
+
+  ## Filters with named arguments
+
+  Supply the fallback as `value=` and give the date filter a `strftime` format.
+
       iex> Braces.Tera.render_to_string(~s|{{ name \\| default(value="friend") \\| title }}, {{ day \\| date(format="%d %B") }}|, %{"day" => ~D[2026-12-04]})
       {:ok, "Friend, 04 December"}
 
-  ## Rendering
+  ## Sorting inside a layout
 
-  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
-  and the ``~TERA`` sigil compiles it with your code, so a template that can't be rendered is a
-  `CompileError` at its line:
+  Choose a base layout with `extends`, then sort the data by a field as you fill a block.
 
-      import Braces.Tera, only: :sigils
-      Braces.render(~TERA"Hi {{ name }}", data)
+      iex> source = ~s|{% extends "base.tera" %}{% block body %}| <>
+      ...>   ~s|{% for p in people \\| sort(attribute="name") %}<b>{{ p.name }}</b>{% endfor %}| <>
+      ...>   "{% endblock %}"
+      iex> data = %{"people" => [%{"name" => "Bo"}, %{"name" => "Ada"}]}
+      iex> Braces.Tera.render_to_string(source, data,
+      ...>   templates: %{"base.tera" => "<main>{% block body %}{% endblock %}</main>"}
+      ...> )
+      {:ok, "<main><b>Ada</b><b>Bo</b></main>"}
 
-  `Braces.Tera.Phoenix.Engine` renders ``.tera`` files in Phoenix. `Braces.convert/2` converts Tera
-  to and from the other languages.
+  `Braces.Tera.Phoenix.Engine` renders `.tera` files in Phoenix.
+  See `Braces.convert/2` for supported conversions.
 
   ## What renders
 

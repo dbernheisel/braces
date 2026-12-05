@@ -28,6 +28,10 @@ no code is generated and no atoms are created, so it's safe for templates your u
 template you have when your code compiles can be compiled into Elixir code instead (see
 [Compiled templates](compiled-templates.md)).
 
+Every language module provides `to_iodata/3` with the same inputs and result as its
+`render/3`. Use `Braces.to_iodata/3` with a compiled template in any supported language.
+You can pass the resulting iodata directly to `IO.binwrite/2` or `File.write/2`.
+
 ## Data
 
 Data is looked up and written as Handlebars.js does:

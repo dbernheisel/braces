@@ -3,12 +3,43 @@ defmodule Braces.Mustache do
   Mustache templates, rendered as the [Mustache spec](https://github.com/mustache/spec) (1.4)
   says.
 
-      iex> {:ok, template} = Braces.Mustache.compile("Hi {{name}}! {{#items}}<{{.}}>{{/items}}")
-      iex> Braces.Mustache.render_to_string(template, %{"name" => "Ada & co", "items" => ["a", "b"]})
-      {:ok, "Hi Ada &amp; co! <a><b>"}
+  ## Quick start
 
-  The `~MUSTACHE` sigil parses a template when your code compiles (`import Braces.Mustache,
-  only: :sigils`), and `Braces.Mustache.Phoenix.Engine` renders `.mustache` files in Phoenix.
+  Pass the template source and a map of values to render a greeting.
+
+      iex> source = "Hi {{name}}!"
+      iex> data = %{"name" => "Ada"}
+      iex> Braces.Mustache.render_to_string(source, data)
+      {:ok, "Hi Ada!"}
+      iex> {:ok, output} = Braces.Mustache.to_iodata(source, data)
+      iex> IO.iodata_length(output)
+      7
+
+  Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
+  Call `compile!/1` once to reuse a template with different data.
+  Import `Braces.Mustache` with `only: :sigils` to compile templates with your code using `~MUSTACHE`.
+
+  ## Sections and inverted sections
+
+  A section repeats for each item in a list. An inverted section renders when the list is empty.
+
+      iex> source = "{{#items}}[{{.}}]{{/items}}{{^items}}Empty{{/items}}"
+      iex> Braces.Mustache.render_to_string(source, %{"items" => ["tea", "cake"]})
+      {:ok, "[tea][cake]"}
+      iex> Braces.Mustache.render_to_string(source, %{"items" => []})
+      {:ok, "Empty"}
+
+  ## Partials inside sections
+
+  A partial reads the current item and can also look up names in enclosing contexts.
+
+      iex> source = "{{#items}}{{> row}}{{/items}}"
+      iex> Braces.Mustache.render_to_string(source, %{"items" => [%{"name" => "Tea"}], "shop" => "Ada's"},
+      ...>   partials: %{"row" => "{{name}} at {{shop}}"}
+      ...> )
+      {:ok, "Tea at Ada&#x27;s"}
+
+  `Braces.Mustache.Phoenix.Engine` renders `.mustache` files in Phoenix.
 
   ## What renders
 
@@ -105,6 +136,14 @@ defmodule Braces.Mustache do
   catch
     {:mustache_error, error} -> {:error, error}
   end
+
+  @doc """
+  Like `render/3`, returning iodata on success. The output can be passed directly
+  to functions that accept iodata, such as `IO.binwrite/2`.
+  """
+  @spec to_iodata(String.t() | Template.t(), term, keyword) ::
+          {:ok, iodata} | {:error, Exception.t()}
+  def to_iodata(template, data, opts \\ []), do: render(template, data, opts)
 
   @doc """
   Like `render/3`, giving a string.
