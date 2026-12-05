@@ -15,7 +15,10 @@ defmodule Braces.MixProject do
       deps: deps(),
       aliases: aliases(),
       name: "Braces",
+      description: description(),
+      package: package(),
       source_url: @source_url,
+      homepage_url: @source_url,
       docs: docs()
     ]
   end
@@ -44,6 +47,24 @@ defmodule Braces.MixProject do
     ]
   end
 
+  defp description do
+    "Render, compile and convert Handlebars, Mustache, Liquid, Jinja, Django, Nunjucks, " <>
+      "Twig, Tera, HubL, Mailchimp and Mustachio templates, with Phoenix engines and sigils."
+  end
+
+  defp package do
+    [
+      licenses: ["MIT"],
+      maintainers: ["David Bernheisel"],
+      links: %{
+        "GitHub" => @source_url,
+        "Changelog" => "#{@source_url}/blob/v#{@version}/CHANGELOG.md"
+      },
+      files: ~w(lib guides .formatter.exs mix.exs README.md LICENSE CHANGELOG.md),
+      exclude_patterns: ["lib/braces/handlebars/combinators.ex.exs"]
+    ]
+  end
+
   defp docs do
     [
       main: "readme",
@@ -52,6 +73,7 @@ defmodule Braces.MixProject do
       source_ref: "v#{@version}",
       extras: [
         "README.md",
+        "CHANGELOG.md",
         "guides/conversions.md",
         "guides/email-providers.md",
         "guides/liquid-to-handlebars.md",
