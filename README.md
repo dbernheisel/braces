@@ -172,7 +172,7 @@ Braces.convert("{% for item in items %}{{ loop.index }}. {{ item.name|title }}{%
 #=> {:ok, "{{#each this.items as |item|}}{{add @index 1}}. {{title item.name}}{{/each}}"}
 
 Braces.convert("Hi *|FNAME|*! *|IF:ORDERS > 1|*Welcome back.*|END:IF|*", from: :mailchimp, to: :liquid)
-#=> {:ok, ~s(Hi {{ FNAME | escape }}! {% if ORDERS > "1" %}Welcome back.{% endif %})}
+#=> {:ok, ~s(Hi {{ FNAME | escape }}! {% if ORDERS > 1 %}Welcome back.{% endif %})}
 ```
 
 What the target can't express is an error, with the line and column:

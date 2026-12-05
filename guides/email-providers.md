@@ -6,7 +6,7 @@ them to any language Braces writes, such as Liquid or Jinja:
 
 ```elixir
 Braces.convert("Hi *|FNAME|*! *|IF:ORDERS > 1|*Welcome back.*|END:IF|*", from: :mailchimp, to: :liquid)
-#=> {:ok, ~s(Hi {{ FNAME | escape }}! {% if ORDERS > "1" %}Welcome back.{% endif %})}
+#=> {:ok, ~s(Hi {{ FNAME | escape }}! {% if ORDERS > 1 %}Welcome back.{% endif %})}
 ```
 
 Or keep them in the provider's language, and render them as the provider does:

@@ -248,11 +248,26 @@ defmodule Braces.Mailchimp do
     end
   end
 
+  # A value compared with: a number when it's written as one, as Mailchimp compares numbers,
+  # and text otherwise, such as a ZIP code with a leading zero.
+  defp compared(text) do
+    number =
+      case {Integer.parse(text), Float.parse(text)} do
+        {{integer, ""}, _float} -> integer
+        {_integer, {float, ""}} -> float
+        _text -> nil
+      end
+
+    if number != nil and to_string(number) == text,
+      do: Dialect.number(number),
+      else: Dialect.string(text)
+  end
+
   defp condition(text) do
     cond do
       match = Regex.run(@condition, text) ->
         [_all, name, operator, value] = match
-        {:ok, Dialect.sub(@operators[operator], [Dialect.path([name]), Dialect.string(value)])}
+        {:ok, Dialect.sub(@operators[operator], [Dialect.path([name]), compared(value)])}
 
       Regex.match?(@name, String.trim(text)) ->
         {:ok, Dialect.path([String.trim(text)])}

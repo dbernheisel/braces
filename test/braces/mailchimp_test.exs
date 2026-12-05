@@ -55,6 +55,22 @@ defmodule Braces.MailchimpTest do
     assert render("*|IF:A|**|IF:B|*both*|END:IF|**|END:IF|*", %{"A" => 1, "B" => 1}) == "both"
   end
 
+  test "a value written as a number converts as a number, and other values as text" do
+    assert Braces.convert("*|IF:ORDERS > 1|*x*|END:IF|*", from: :mailchimp, to: :liquid) ==
+             {:ok, "{% if ORDERS > 1 %}x{% endif %}"}
+
+    assert Braces.convert("*|IF:PRICE >= 1.5|*x*|END:IF|*", from: :mailchimp, to: :jinja) ==
+             {:ok, "{% if PRICE >= 1.5 %}x{% endif %}"}
+
+    assert Braces.convert("*|IF:ZIP = 02134|*x*|END:IF|*", from: :mailchimp, to: :liquid) ==
+             {:ok, ~s({% if ZIP == "02134" %}x{% endif %})}
+
+    for data <- [%{"ORDERS" => 10}, %{"ORDERS" => "10"}] do
+      assert Braces.Mailchimp.render_to_string("*|IF:ORDERS > 9|*big*|END:IF|*", data) ==
+               {:ok, "big"}
+    end
+  end
+
   test "keeps the lines around conditions, as Mailchimp does" do
     assert render("<p>\n*|IF:A|*\nyes\n*|END:IF|*\n</p>", %{"A" => "1"}) == "<p>\n\nyes\n\n</p>"
   end
