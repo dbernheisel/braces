@@ -1,10 +1,10 @@
-defmodule Handlebars.EchoHelpers do
+defmodule Braces.EchoHelpers do
   @moduledoc """
   `echo`, a helper that writes its name, arguments, hash, whether it has a block and whether
   it's called in the root context as JSON, as `@js` does in Handlebars.js, for any number of
   arguments.
   """
-  use Handlebars.Helpers
+  use Braces.Handlebars.Helpers
 
   @js """
   function() {

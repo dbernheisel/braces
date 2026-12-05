@@ -1,11 +1,11 @@
-defmodule Handlebars.MissingHelpers do
+defmodule Braces.MissingHelpers do
   @moduledoc """
   `helperMissing` and `blockHelperMissing` that write how they're called, as `@js` does in
   Handlebars.js, where a missing value is `undefined`.
   """
-  use Handlebars.Helpers
+  use Braces.Handlebars.Helpers
 
-  alias Handlebars.Renderer
+  alias Braces.Handlebars.Renderer
 
   @js %{
     "helperMissing" =>

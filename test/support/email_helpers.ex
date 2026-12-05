@@ -1,13 +1,15 @@
-defmodule Handlebars.EmailHelpers do
+defmodule Braces.EmailHelpers do
   @moduledoc """
-  Helpers defined with `use Handlebars.Helpers`, for the tests.
+  Helpers defined with `use Braces.Handlebars.Helpers`, for the tests.
   """
-  use Handlebars.Helpers
+  use Braces.Handlebars.Helpers
 
   def shout(text, _options), do: String.upcase(text)
 
   def link(url, options) do
-    Handlebars.safe(~s(<a href="#{Handlebars.escape(url)}">#{options.fn.(options.this)}</a>))
+    Braces.Handlebars.safe(
+      ~s(<a href="#{Braces.Handlebars.escape(url)}">#{options.fn.(options.this)}</a>)
+    )
   end
 
   def join(options), do: join(", ", options)

@@ -1,15 +1,15 @@
-defmodule Handlebars.CorpusHelpers do
+defmodule Braces.CorpusHelpers do
   @moduledoc """
   Elixir equivalents of the JavaScript helpers Handlebars.js's specs render with, the
   `helper_renders` of test/fixtures/handlebars_js_corpus.json, by their source with each run of
   whitespace as one space. `skipped/1` gives why a helper has none.
   """
 
-  alias Handlebars.{Helpers, Renderer}
+  alias Braces.Handlebars.{Helpers, Renderer}
 
   @doc """
   `{:ok, helper}` for a JavaScript helper's source, where a helper is a function or
-  `{:module, module}` for a module that uses `Handlebars.Helpers`; `:error` when it has none.
+  `{:module, module}` for a module that uses `Braces.Handlebars.Helpers`; `:error` when it has none.
   """
   def equivalent(source), do: equivalents() |> Map.new(&normalize/1) |> Map.fetch(key(source))
 
@@ -20,7 +20,7 @@ defmodule Handlebars.CorpusHelpers do
 
   @doc """
   The Elixir equivalents of a render's JavaScript helpers, `%{name => source}`, as
-  `Handlebars.render/3` takes `helpers:`.
+  `Braces.Handlebars.render/3` takes `helpers:`.
   """
   def elixir_helpers(sources) do
     Enum.map(sources, fn {name, source} ->
@@ -105,22 +105,22 @@ defmodule Handlebars.CorpusHelpers do
       ~S"""
       function(mesg, options) { if (options.name === 'link_to') { return new Handlebars.SafeString('<a>' + mesg + '</a>'); } }
       """ => fn mesg, options ->
-        if options.name == "link_to", do: Handlebars.safe("<a>#{js(mesg)}</a>")
+        if options.name == "link_to", do: Braces.Handlebars.safe("<a>#{js(mesg)}</a>")
       end,
       ~S"""
       function(options) { if (options.name === 'link_to') { return new Handlebars.SafeString('<a>winning</a>'); } }
       """ => fn options ->
-        if options.name == "link_to", do: Handlebars.safe("<a>winning</a>")
+        if options.name == "link_to", do: Braces.Handlebars.safe("<a>winning</a>")
       end,
       ~S"""
       function() { return 'missing: ' + arguments[arguments.length - 1].name; }
-      """ => {:module, Handlebars.CorpusHelpers.ByName},
+      """ => {:module, Braces.CorpusHelpers.ByName},
       ~S"""
       function() { return 'helper missing: ' + arguments[arguments.length - 1].name; }
-      """ => {:module, Handlebars.CorpusHelpers.ByName},
+      """ => {:module, Braces.CorpusHelpers.ByName},
       ~S"""
       function() { return 'ran: ' + arguments[arguments.length - 1].name; }
-      """ => {:module, Handlebars.CorpusHelpers.ByName},
+      """ => {:module, Braces.CorpusHelpers.ByName},
       ~S"""
       function() { return this.goodbye.toUpperCase(); }
       """ => fn options -> String.upcase(options.this["goodbye"]) end,
@@ -225,7 +225,7 @@ defmodule Handlebars.CorpusHelpers do
       """ => fn block -> block.inverse.("") end,
       ~S"""
       function(options) { return new Handlebars.SafeString(options.fn()); }
-      """ => fn options -> Handlebars.safe(options.fn.(nil)) end,
+      """ => fn options -> Braces.Handlebars.safe(options.fn.(nil)) end,
       ~S"""
       function(conditional, options) { if (conditional) { return options.fn(this); } else { return options.inverse(this); } }
       """ => fn conditional, options ->
@@ -275,13 +275,16 @@ defmodule Handlebars.CorpusHelpers do
       ~S"""
       function(options) { var hash = options.hash; var ariaLabel = Handlebars.Utils.escapeExpression(hash['aria-label']); var placeholder = Handlebars.Utils.escapeExpression(hash.placeholder); return new Handlebars.SafeString( '<input aria-label="' + ariaLabel + '" placeholder="' + placeholder + '" />' ); }
       """ => fn options ->
-        aria_label = Handlebars.escape(options.hash["aria-label"])
-        placeholder = Handlebars.escape(options.hash["placeholder"])
-        Handlebars.safe(~s(<input aria-label="#{aria_label}" placeholder="#{placeholder}" />))
+        aria_label = Braces.Handlebars.escape(options.hash["aria-label"])
+        placeholder = Braces.Handlebars.escape(options.hash["placeholder"])
+
+        Braces.Handlebars.safe(
+          ~s(<input aria-label="#{aria_label}" placeholder="#{placeholder}" />)
+        )
       end,
       ~S"""
       function(defaultString) { return new Handlebars.SafeString(defaultString); }
-      """ => fn default_string, _options -> Handlebars.safe(default_string) end,
+      """ => fn default_string, _options -> Braces.Handlebars.safe(default_string) end,
       ~S"""
       function(passiveVoice, noun, options) { equal(options.ids, undefined); equal(options.hashIds, undefined); return 'success'; }
       """ => fn _passive_voice, _noun, _options -> "success" end

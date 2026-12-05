@@ -1,0 +1,1022 @@
+defmodule Braces.Jinja.FromIR do
+  @moduledoc false
+  # Prints a Braces.IR as Jinja, Django, Nunjucks, Twig or Tera.
+  #
+  # Jinja has no context: a loop names its element, and the data's names stay. So the printer
+  # keeps the IR's contexts as the expressions they hold: the data, `nil`, or a loop's element,
+  # `item`, and writes a path from the context as a path from that expression. A `with` is an
+  # `if`, its value written wherever the IR reads its context.
+
+  alias Braces.{ConversionError, IR}
+
+  def print(%IR{} = ir, dialect, opts \\ []) do
+    state = %{
+      dialect: dialect,
+      truth: ir.truth,
+      escape: Keyword.get(opts, :escape, true),
+      contexts: [nil],
+      locals: %{},
+      loops: [],
+      names: names(ir.body, MapSet.new())
+    }
+
+    {:ok, ir.body |> variables(state) |> IO.iodata_to_binary()}
+  catch
+    {:unsupported, description} ->
+      {:error, ConversionError.exception(description: description, loc: nil)}
+
+    {:unsupported, description, loc} ->
+      {:error, ConversionError.exception(description: description, loc: %{start: loc})}
+  end
+
+  ## Statements
+
+  # Variables the language can't set where the template sets them are written where they're
+  # read instead.
+  defp variables(body, state) do
+    statements(body, state)
+  catch
+    {:unsupported, description, _loc} = error ->
+      if variables?(description), do: inlined(body, state), else: throw(error)
+
+    {:unsupported, description} = error ->
+      if variables?(description), do: inlined(body, state), else: throw(error)
+  end
+
+  defp inlined(body, state),
+    do: %IR{body: body} |> Braces.IR.Inline.inline() |> Map.fetch!(:body) |> statements(state)
+
+  defp variables?(description),
+    do: description =~ ~r/has no variables|variables set in a loop|can't capture output/
+
+  defp statements(body, state), do: Enum.map(body, &statement(&1, state))
+
+  # A statement's place in the source, for errors.
+  defp statement({:at, loc, statement}, state) do
+    statement(statement, state)
+  catch
+    {:unsupported, description} -> throw({:unsupported, description, loc})
+  end
+
+  defp statement({:text, text}, state), do: text(text, state)
+
+  defp statement({:output, expression, escape}, state) do
+    value = expression(expression, state)
+
+    value =
+      cond do
+        escape == state.escape -> value
+        escape -> [value, "|", filter_name("escape", state)]
+        true -> [value, "|", if(state.dialect == :twig, do: "raw", else: "safe")]
+      end
+
+    ["{{ ", value, " }}"]
+  end
+
+  # Django's {% if %} has no parentheses: a condition it can't write in one tag is written as
+  # ifs inside ifs, each body and else written where the condition leads to it.
+  defp statement({:if, branches, else_body} = statement, %{dialect: :django} = state) do
+    if_tags(branches, else_body, state)
+  catch
+    {:unsupported, "Django can't " <> grouping} = error ->
+      nested = nest(statement, state)
+
+      if String.starts_with?(grouping, ["group", "negate"]) and nested != [statement],
+        do: statements(nested, state),
+        else: throw(error)
+  end
+
+  defp statement({:if, branches, else_body}, state), do: if_tags(branches, else_body, state)
+
+  defp statement({:for, list, bind, body, else_body, context?}, state) do
+    # Django has no reverse filter, and loops `reversed`.
+    {list, reversed} =
+      case {state.dialect, list, bind} do
+        {:django, {:call, "reverse", [list], []}, {:pair, _key, _value}} ->
+          unsupported(
+            "Django can't reverse a loop over a map's items: #{IO.iodata_to_binary(expression(list, state))}"
+          )
+
+        {:django, {:call, "reverse", [list], []}, _bind} ->
+          {list, " reversed"}
+
+        _other ->
+          {list, ""}
+      end
+
+    list_source = expression(list, state)
+    # A loop that reads its key names it.
+    bind = if bind == nil and reads_key?(body), do: {:pair, "key", "item"}, else: bind
+    {names, inner, saved} = bind(bind, list_source, context?, state, body)
+    empty = if state.dialect == :django, do: "empty", else: "else"
+
+    else_part =
+      case else_body do
+        nil -> []
+        else_body -> [tag(empty), statements(else_body, state)]
+      end
+
+    case {bind, state.dialect} do
+      # Jinja loops over a map's items, and a list has none: a loop for each, with a list's
+      # index as its key. Twig gives a list's index as its key.
+      {{:pair, _key, _value}, dialect} when dialect != :twig ->
+        [key, ", ", item] = names
+        list = group(list_source)
+
+        {mapping, items, index_open, index_close} =
+          case dialect do
+            :django ->
+              {list <> ".items", ".items", tag("with #{key}=forloop.counter0"), tag("endwith")}
+
+            :nunjucks ->
+              {list <> " is mapping", "", tag("set #{key} = loop.index0"), []}
+
+            :tera ->
+              {list <> " is object", "", tag("set #{key} = loop.index0"), []}
+
+            _jinja ->
+              {list <> " is mapping", ".items()", tag("set #{key} = loop.index0"), []}
+          end
+
+        [
+          tag("if " <> mapping),
+          tag(["for ", names, " in ", list, items]),
+          [saved, statements(body, inner)],
+          else_part,
+          tag("endfor"),
+          tag("else"),
+          tag(["for ", item, " in ", list]),
+          index_open,
+          [saved, statements(body, inner)],
+          index_close,
+          else_part,
+          tag("endfor"),
+          tag("endif")
+        ]
+
+      _other ->
+        [
+          tag(["for ", names, " in ", list_source, reversed]),
+          [saved, statements(body, inner)],
+          else_part,
+          tag("endfor")
+        ]
+    end
+  end
+
+  defp statement({:with, value, bind, body, else_body, context?}, state) do
+    source = IO.iodata_to_binary(expression(value, state))
+    inner = if bind, do: put_local(state, bind, source), else: state
+    inner = if context?, do: %{inner | contexts: [source | inner.contexts]}, else: inner
+
+    [
+      tag("if " <> IO.iodata_to_binary(condition(value, state))),
+      statements(body, inner),
+      else_part(else_body, state),
+      tag("endif")
+    ]
+  end
+
+  # A Mustache section: a loop over a list, the value as the context, or nothing.
+  defp statement({:section, value, true, body}, state) do
+    source = IO.iodata_to_binary(expression(value, state))
+
+    test =
+      if state.dialect == :django,
+        do: django_not(source, %{state | truth: :mustache}),
+        else: "not " <> group(mustache_truth(source, state))
+
+    [tag("if " <> test), statements(body, state), tag("endif")]
+  end
+
+  defp statement({:section, value, false, body}, state) do
+    source = IO.iodata_to_binary(expression(value, state))
+    {name, inner, saved} = bind(nil, source, true, state, body)
+
+    [
+      tag("if " <> list_test(source, state)),
+      tag(["for ", name, " in ", source]),
+      saved,
+      statements(body, inner),
+      tag("endfor"),
+      # Handlebars renders a section of true in the context it's in.
+      tag(elif(state) <> true_test(source, state)),
+      statements(body, state),
+      tag(elif(state) <> mustache_truth(source, state)),
+      statements(body, %{state | contexts: [source | state.contexts]}),
+      tag("endif")
+    ]
+  end
+
+  defp statement({:assign, name, value}, state) do
+    cond do
+      state.dialect == :django ->
+        unsupported("Django has no variables")
+
+      state.loops != [] and state.dialect != :tera ->
+        unsupported("#{name(state)}'s variables set in a loop stay in the loop")
+
+      true ->
+        tag([
+          "set",
+          if(state.loops != [], do: "_global", else: ""),
+          " ",
+          name,
+          " = ",
+          expression(value, state)
+        ])
+    end
+  end
+
+  defp statement({:capture, name, body}, state) do
+    cond do
+      state.dialect in [:django, :tera] ->
+        unsupported("#{name(state)} can't capture output in a variable")
+
+      state.loops != [] ->
+        unsupported("#{name(state)}'s variables set in a loop stay in the loop")
+
+      true ->
+        [tag("set " <> name), statements(body, state), tag("endset")]
+    end
+  end
+
+  defp statement(control, state) when control in [:break, :continue] do
+    if state.dialect in [:jinja, :tera],
+      do: tag(Atom.to_string(control)),
+      else: unsupported("#{name(state)} loops can't #{control}")
+  end
+
+  defp else_part(nil, _state), do: []
+  defp else_part(body, state), do: [tag("else"), statements(body, state)]
+
+  # The names a loop gives its element, and the state inside it.
+  defp if_tags(branches, else_body, state) do
+    elif = if state.dialect == :twig, do: "elseif", else: "elif"
+
+    tags =
+      branches
+      |> Enum.with_index()
+      |> Enum.map(fn {{condition, body}, index} ->
+        tag = if index == 0, do: "if", else: elif
+
+        [
+          tag(tag <> " " <> IO.iodata_to_binary(condition(condition, state))),
+          statements(body, state)
+        ]
+      end)
+
+    [tags, else_part(else_body, state), tag("endif")]
+  end
+
+  # An if as ifs of one test each: `if a and b` is `if a` with `if b` inside it, `if a or b`
+  # is `if a`, and `if b` in its else, and `not` is pushed to the tests by De Morgan's laws.
+  # A condition Django can write in one tag stays one.
+  defp nest({:if, [{condition, body} | branches], else_body}, state) do
+    else_body =
+      case branches do
+        [] -> else_body
+        branches -> nest({:if, branches, else_body}, state)
+      end
+
+    nest(condition, body, else_body, state)
+  end
+
+  defp nest(test, body, else_body, state) do
+    if writable?(test, state),
+      do: [{:if, [{test, body}], else_body}],
+      else: split(test, body, else_body, state)
+  end
+
+  defp split({:and, a, b}, body, else_body, state),
+    do: nest(a, nest(b, body, else_body, state), else_body, state)
+
+  defp split({:or, a, b}, body, else_body, state),
+    do: nest(a, body, nest(b, body, else_body, state), state)
+
+  defp split({:not, {:and, a, b}}, body, else_body, state),
+    do: nest({:or, {:not, a}, {:not, b}}, body, else_body, state)
+
+  defp split({:not, {:or, a, b}}, body, else_body, state),
+    do: nest({:and, {:not, a}, {:not, b}}, body, else_body, state)
+
+  defp split({:not, {:not, a}}, body, else_body, state), do: nest(a, body, else_body, state)
+  defp split(test, body, else_body, _state), do: [{:if, [{test, body}], else_body}]
+
+  defp writable?(test, state) do
+    condition(test, state)
+    true
+  catch
+    {:unsupported, _description} -> false
+  end
+
+  # The loop's names, the state inside it, and the tags that save the loop's variables its
+  # inner loops read, where the language names only the innermost loop.
+  defp bind(bind, list_source, context?, state, body) do
+    {item, key} =
+      case bind do
+        {:item, name} -> {fresh(name, state), nil}
+        {:pair, key, name} -> {fresh(name, state), fresh(key, state)}
+        nil -> {fresh("item", state), nil}
+      end
+
+    {saved, tags, names} = save_loop(body, MapSet.put(state.names, item), state)
+
+    inner = %{
+      state
+      | names: names,
+        loops: [%{list: list_source, key: key, saved: saved} | state.loops]
+    }
+
+    inner = if context?, do: %{inner | contexts: [item | inner.contexts]}, else: inner
+    inner = put_local(inner, item, item)
+
+    inner =
+      case bind do
+        {:item, name} -> put_local(inner, name, item)
+        {:pair, key_name, name} -> inner |> put_local(name, item) |> put_local(key_name, key)
+        nil -> inner
+      end
+
+    names = if key, do: [key, ", ", item], else: item
+
+    {names, inner, tags}
+  end
+
+  # Jinja, HubL, Nunjucks and Tera have no loop.parent: a loop sets the variables its inner
+  # loops read, {% set loop1_index = loop.index %}, which inner loops see.
+  defp save_loop(body, names, %{dialect: dialect} = state)
+       when dialect in [:jinja, :hubl, :nunjucks, :tera] do
+    level = length(state.loops) + 1
+
+    body
+    |> outer_fields(0, MapSet.new())
+    |> Enum.filter(&loop_field(&1, state))
+    |> Enum.sort()
+    |> Enum.reduce({%{}, [], names}, fn field, {saved, tags, names} ->
+      native = loop_field(field, state)
+      name = fresh_name("loop#{level}_#{native}", names)
+
+      {Map.put(saved, field, name), tags ++ [tag(["set ", name, " = loop.", native])],
+       MapSet.put(names, name)}
+    end)
+  end
+
+  defp save_loop(_body, names, _state), do: {%{}, [], names}
+
+  # The loop variables read from loops inside this one's body.
+  defp outer_fields({:loop, field, up}, depth, acc)
+       when up == depth and depth > 0 and field != :key,
+       do: MapSet.put(acc, field)
+
+  defp outer_fields({:for, list, _bind, body, else_body, _context}, depth, acc) do
+    acc = outer_fields(list, depth, acc)
+    acc = outer_fields(body, depth + 1, acc)
+    outer_fields(else_body, depth, acc)
+  end
+
+  defp outer_fields({:section, value, false, body}, depth, acc),
+    do: outer_fields(body, depth + 1, outer_fields(value, depth, acc))
+
+  defp outer_fields(list, depth, acc) when is_list(list),
+    do: Enum.reduce(list, acc, &outer_fields(&1, depth, &2))
+
+  defp outer_fields(tuple, depth, acc) when is_tuple(tuple),
+    do: outer_fields(Tuple.to_list(tuple), depth, acc)
+
+  defp outer_fields(_other, _depth, acc), do: acc
+
+  defp fresh_name(name, names),
+    do: if(MapSet.member?(names, name), do: fresh_name(name <> "_", names), else: name)
+
+  defp put_local(state, name, source), do: %{state | locals: Map.put(state.locals, name, source)}
+
+  # A name the template's data doesn't use.
+  defp fresh(name, state) do
+    if MapSet.member?(state.names, name), do: fresh(name <> "_", state), else: name
+  end
+
+  defp text("", _state), do: []
+
+  defp text(text, state) do
+    if String.contains?(text, ["{{", "{%", "{#"]) do
+      raw = if state.dialect in [:django, :twig], do: "verbatim", else: "raw"
+
+      if String.contains?(text, "end" <> raw),
+        do: unsupported("The text holds {% end#{raw} %}"),
+        else: [tag(raw), text, tag("end" <> raw)]
+    else
+      text
+    end
+  end
+
+  defp tag(inner), do: ["{% ", inner, " %}"]
+
+  ## Conditions: the template's truth, written in the language's.
+
+  # and and or test each side in the template's truth.
+  defp condition(expression, state) do
+    if boolean?(expression) or elem(expression, 0) in [:and, :or],
+      do: expression(expression, state),
+      else: truth(IO.iodata_to_binary(expression(expression, state)), state)
+  end
+
+  defp truth(x, %{truth: from} = state) do
+    to = language_truth(state.dialect)
+
+    if from == to do
+      x
+    else
+      case {state.dialect, from} do
+        {dialect, :handlebars} when dialect in [:jinja, :hubl, :nunjucks] and to == :python ->
+          "(#{x} or #{x} is mapping)"
+
+        {:tera, :handlebars} ->
+          "(#{x} or #{x} is object)"
+
+        {:django, :handlebars} ->
+          "#{x} or #{x}.items is not None"
+
+        {dialect, :php} when dialect in [:jinja, :hubl, :tera] ->
+          "(#{x} and #{x} != \"0\")"
+
+        {:django, :php} ->
+          "#{x} and #{x} != \"0\""
+
+        {:jinja, :javascript} ->
+          "(#{x} or #{x} == [] or #{x} == {})"
+
+        {:hubl, :javascript} ->
+          "(#{x} or #{x} == [] or #{x} == {})"
+
+        {:tera, :javascript} ->
+          "(#{x} or #{x} is iterable)"
+
+        {:django, :liquid} ->
+          "#{x} is not None and #{x} is not False"
+
+        # Tera's 0 != false, where Python's 0 == False: Liquid's truth without comparing.
+        {:tera, :liquid} ->
+          "(#{x} is defined and (#{x} or #{x} is number or #{x} is string or #{x} is iterable))"
+
+        {dialect, :liquid} when dialect in [:jinja, :hubl] ->
+          "(#{x} is defined and #{x} is not none and #{x} is not false)"
+
+        {:tera, :mustache} ->
+          "(#{x} is defined and (#{x} or #{x} is number or #{x} is string or #{x} is object))"
+
+        # Django writes [] as "[]": an empty list is the one value, but the string, written so.
+        {:django, :mustache} ->
+          ~s(#{x} is not None and #{x} is not False and #{x}|stringformat:"s" != "[]" or #{x} == "[]")
+
+        # Python's 0 == False: `is not false` tests for False itself.
+        {dialect, :mustache} when dialect in [:jinja, :hubl] ->
+          "(#{x} is defined and #{x} is not false and #{x} != [] and #{x} is not none)"
+
+        {:nunjucks, :python} ->
+          "(#{x} and not ((#{x} is iterable or #{x} is mapping) and #{x}|length == 0))"
+
+        {:nunjucks, :handlebars} ->
+          "(#{x} and not (#{x} is iterable and #{x}|length == 0))"
+
+        {:nunjucks, :mustache} ->
+          "(#{x} is defined and not (#{x} is null) and #{x} !== false and not (#{x} is iterable and #{x} is not string and #{x}|length == 0))"
+
+        {:nunjucks, :liquid} ->
+          "(#{x} is defined and not (#{x} is null) and #{x} !== false)"
+
+        {:nunjucks, :php} ->
+          "(#{x} and #{x} !== \"0\" and not ((#{x} is iterable or #{x} is mapping) and #{x}|length == 0))"
+
+        # PHP has one empty array for [] and {}, so they're tested alike.
+        {:twig, from} when from in [:python, :handlebars] ->
+          "(#{x} or #{x} is same as(\"0\"))"
+
+        {:twig, :javascript} ->
+          "(#{x} or #{x} is same as(\"0\") or #{x} is iterable)"
+
+        {:twig, :mustache} ->
+          "(#{x} is not null and #{x} is not same as(false) and not (#{x} is iterable and #{x} is empty))"
+
+        {:twig, :liquid} ->
+          "(#{x} is defined and #{x} is not null and #{x} is not same as(false))"
+
+        {dialect, from} ->
+          unsupported("#{name(%{dialect: dialect})} can't test a value as #{from} does: #{x}")
+      end
+    end
+  end
+
+  defp mustache_truth(x, state), do: truth(x, %{state | truth: :mustache})
+
+  defp elif(%{dialect: :twig}), do: "elseif "
+  defp elif(_state), do: "elif "
+
+  defp true_test(x, %{dialect: :django}), do: "#{x} is True"
+  defp true_test(x, %{dialect: :twig}), do: "#{x} is same as(true)"
+  defp true_test(x, %{dialect: :nunjucks}), do: "#{x} === true"
+  defp true_test(x, %{dialect: :tera}), do: "#{x} is defined and #{x} == true"
+  defp true_test(x, _state), do: "#{x} is sameas true"
+
+  # A list with items, and not a string or a map, for a Mustache section's loop.
+  defp list_test(x, %{dialect: :jinja}),
+    do: "#{x} is sequence and #{x} is not string and #{x} is not mapping"
+
+  defp list_test(x, %{dialect: :nunjucks}),
+    do: "#{x} is defined and not (#{x} is null) and #{x} is iterable and #{x} is not string"
+
+  defp list_test(x, %{dialect: :tera}), do: "#{x} is iterable and #{x} is not object"
+
+  # A PHP list's keys are 0 to its length less one. twig.js gives them as strings, and PHP 8
+  # and JavaScript take "n" == 0 as false.
+  defp list_test(x, %{dialect: :twig}),
+    do:
+      "#{x} is iterable and #{x}|length > 0 and (#{x}|default([])|keys|first) == 0 and (#{x}|default([])|keys|last) == #{x}|length - 1"
+
+  # A map has an items method, and a string writes itself.
+  defp list_test(x, %{dialect: :django}),
+    do: ~s(#{x}.items is None and #{x}|stringformat:"s" != #{x} and #{x}|length > 0)
+
+  defp list_test(_x, state),
+    do: unsupported("#{name(state)} can't tell a list from a map, as a Mustache section does")
+
+  # Django's conditions have no parentheses: a negated test is written by De Morgan's laws.
+  defp django_not(x, %{truth: :python}), do: "not " <> x
+  defp django_not(x, %{truth: :handlebars}), do: "not #{x} and #{x}.items is None"
+  defp django_not(x, %{truth: :php}), do: "not #{x} or #{x} == \"0\""
+  defp django_not(x, %{truth: :liquid}), do: "#{x} is None or #{x} is False"
+
+  defp django_not(x, %{truth: :mustache}),
+    do: ~s(#{x} is None or #{x} is False or #{x}|stringformat:"s" == "[]" and #{x} != "[]")
+
+  defp django_not(x, state),
+    do: unsupported("Django can't test a value as #{state.truth} does: #{x}")
+
+  defp language_truth(:nunjucks), do: :javascript
+  defp language_truth(:twig), do: :php
+  defp language_truth(_dialect), do: :python
+
+  @booleans ~w(eq ne gt gte lt lte in is truthy)
+  defp boolean?({:call, name, _args, _kwargs}), do: name in @booleans
+  defp boolean?({:not, _value}), do: true
+  defp boolean?({:and, a, b}), do: boolean?(a) and boolean?(b)
+  defp boolean?({:or, a, b}), do: boolean?(a) and boolean?(b)
+  defp boolean?({:loop, field, _up}), do: field in [:first, :last]
+  defp boolean?({:literal, value}), do: is_boolean(value)
+  defp boolean?(_expression), do: false
+
+  @operators %{
+    "eq" => "==",
+    "ne" => "!=",
+    "lt" => "<",
+    "gt" => ">",
+    "lte" => "<=",
+    "gte" => ">=",
+    "add" => "+",
+    "subtract" => "-",
+    "multiply" => "*",
+    "divide" => "/",
+    "modulo" => "%",
+    "concat" => "~",
+    "in" => "in"
+  }
+
+  ## Expressions
+
+  defp expression({:literal, value}, state), do: literal(value, state)
+
+  defp expression({:path, base, segments}, state) do
+    head =
+      case base do
+        :root ->
+          nil
+
+        :this ->
+          hd(state.contexts)
+
+        {:up, n} ->
+          context(state, n)
+
+        {:local, name} ->
+          Map.get(state.locals, name) || name
+
+        :search ->
+          unsupported(
+            "#{name(state)} doesn't look names up through the enclosing sections, as Mustache does"
+          )
+      end
+
+    path(head, segments, state)
+  end
+
+  defp expression({:data, name}, state),
+    do: unsupported("#{name(state)} has no data variable @#{name}")
+
+  defp expression({:loop, field, up}, state), do: loop(field, up, state)
+
+  # De Morgan's laws, since Django's not can't take a group.
+  defp expression({:not, {:and, a, b}}, %{dialect: :django} = state),
+    do: expression({:or, {:not, a}, {:not, b}}, state)
+
+  defp expression({:not, {:or, a, b}}, %{dialect: :django} = state),
+    do: expression({:and, {:not, a}, {:not, b}}, state)
+
+  defp expression({:not, {:not, value}}, %{dialect: :django} = state),
+    do: condition(value, state)
+
+  defp expression({:not, value}, %{dialect: :django} = state) do
+    source = IO.iodata_to_binary(expression(value, state))
+
+    cond do
+      boolean?(value) and String.contains?(source, [" and ", " or "]) ->
+        unsupported("Django can't negate a condition of and or or: #{source}")
+
+      boolean?(value) ->
+        "not " <> source
+
+      true ->
+        django_not(source, state)
+    end
+  end
+
+  defp expression({:not, value}, state) do
+    test =
+      if boolean?(value),
+        do: expression(value, state),
+        else: truth(IO.iodata_to_binary(expression(value, state)), state)
+
+    ["not ", group(test)]
+  end
+
+  defp expression({:and, a, b}, %{dialect: :django} = state) do
+    sides = [condition(a, state), condition(b, state)] |> Enum.map(&IO.iodata_to_binary/1)
+
+    if Enum.any?(sides, &String.contains?(&1, " or ")),
+      do: unsupported("Django can't group a condition: #{Enum.join(sides, " and ")}"),
+      else: Enum.join(sides, " and ")
+  end
+
+  defp expression({:or, a, b}, %{dialect: :django} = state),
+    do: [condition(a, state), " or ", condition(b, state)]
+
+  defp expression({op, a, b}, state) when op in [:and, :or] do
+    if language_truth(state.dialect) == state.truth do
+      [group(expression(a, state), state), " #{op} ", group(expression(b, state), state)]
+    else
+      [group(condition(a, state)), " #{op} ", group(condition(b, state))]
+    end
+  end
+
+  defp expression({:default, value, fallback, mode}, state) do
+    v = expression(value, state)
+    f = expression(fallback, state)
+
+    case {state.dialect, mode} do
+      {:django, :falsy} when state.truth == :python ->
+        [v, "|default:", f]
+
+      {:django, _mode} ->
+        unsupported("Django's default replaces any false value, and default_if_none only None")
+
+      {:twig, :missing} ->
+        [group(v), " ?? ", group(f)]
+
+      {:twig, :empty} ->
+        [v, "|default(", f, ")"]
+
+      {:tera, :missing} ->
+        [v, " | default(value=", f, ")"]
+
+      {_dialect, :missing} ->
+        [v, "|default(", f, ")"]
+
+      {dialect, :falsy} when dialect in [:jinja, :hubl, :nunjucks] ->
+        if language_truth(dialect) == state.truth,
+          do: [v, "|default(", f, ", true)"],
+          else: inline_if(v, truth(IO.iodata_to_binary(v), state), f, state)
+
+      {_dialect, :falsy} ->
+        inline_if(v, truth(IO.iodata_to_binary(v), state), f, state)
+
+      {_dialect, :empty} ->
+        inline_if(v, not_empty(IO.iodata_to_binary(v), state), f, state)
+    end
+  end
+
+  defp expression({:call, "is", [value, {:literal, "none"}], []}, %{dialect: :django} = state),
+    do: [group(expression(value, state), state), " is None"]
+
+  # A value tested as another language tests it.
+  defp expression({:call, "truthy", [value | truth], []}, state) do
+    from =
+      case truth do
+        [] -> :python
+        [{:literal, truth}] -> String.to_existing_atom(truth)
+      end
+
+    condition(value, %{state | truth: from})
+  end
+
+  # Liquid's `x == empty`: "", [] or {}.
+  defp expression({:call, "is", [value, {:literal, "liquid_empty"}], []}, state) do
+    if state.dialect == :django,
+      do: unsupported("Django can't write an empty map, as Liquid's empty")
+
+    x = group(expression(value, state), state)
+    group([x, ~s( == "" or ), x, " == [] or ", x, " == {}"], state)
+  end
+
+  defp expression({:call, "is", [_value, {:literal, "blank"}], []}, state),
+    do: unsupported("#{name(state)} can't test a value as Liquid's blank does")
+
+  defp expression({:call, "is", [a, {:literal, "sameas"}, b], []}, %{dialect: :nunjucks} = state),
+    do: [group(expression(a, state), state), " === ", group(expression(b, state), state)]
+
+  defp expression({:call, "is", [value, {:literal, test} | args], []}, state) do
+    test = test_name(test, state)
+
+    args =
+      if args == [],
+        do: [],
+        else: ["(", Enum.map_intersperse(args, ", ", &expression(&1, state)), ")"]
+
+    [group(expression(value, state), state), " is ", test, args]
+  end
+
+  defp expression({:call, name, [a, b], []}, state) when is_map_key(@operators, name) do
+    case {state.dialect, @operators[name]} do
+      {:django, "+"} ->
+        [group(expression(a, state), state), "|add:", group(expression(b, state), state)]
+
+      {:django, op} when op in ~w(+ - * / % ~) ->
+        unsupported("Django has no #{op} operator")
+
+      {_dialect, op} ->
+        [group(expression(a, state), state), " ", op, " ", group(expression(b, state), state)]
+    end
+  end
+
+  defp expression({:call, name, [input | args], kwargs}, state) do
+    [group(expression(input, state), state), filter(name, args, kwargs, state)]
+  end
+
+  defp expression({:call, name, [], _kwargs}, state),
+    do: unsupported("#{name(state)} has no function #{name}")
+
+  # Not missing, none, false, "", [] or {}: Twig's and Liquid's default.
+  defp not_empty(x, %{dialect: dialect}) when dialect in [:jinja, :hubl],
+    do:
+      "(#{x} is defined and #{x} is not none and #{x} is not false and #{x} != \"\" and #{x} != [] and #{x} != {})"
+
+  defp not_empty(x, %{dialect: :nunjucks}),
+    do:
+      "(#{x} is defined and not (#{x} is null) and #{x} !== false and #{x} !== \"\" and not ((#{x} is iterable or #{x} is mapping) and #{x}|length == 0))"
+
+  defp not_empty(_x, state), do: unsupported("#{name(state)} can't test for an empty value")
+
+  defp inline_if(v, test, f, %{dialect: :twig}), do: ["(", test, " ? ", v, " : ", f, ")"]
+
+  defp inline_if(v, test, f, %{dialect: dialect}) when dialect in [:jinja, :hubl, :nunjucks],
+    do: ["(", v, " if ", test, " else ", f, ")"]
+
+  defp inline_if(_v, _test, _f, state), do: unsupported("#{name(state)} has no inline if")
+
+  # The Braces.Filters name of a filter in each dialect, and Tera's keyword arguments.
+  defp filter(name, args, kwargs, %{dialect: :tera} = state) do
+    {name, keys} =
+      case name do
+        "strftime" -> {"date", ["format"]}
+        "truncate_after" -> {"truncate", ["length", "end"]}
+        "default" -> {"default", ["value"]}
+        "replace" -> {"replace", ["from", "to"]}
+        "join" -> {"join", ["sep"]}
+        "split" -> {"split", ["pat"]}
+        "round" -> {"round", ["precision"]}
+        name -> {name, []}
+      end
+
+    if length(args) > length(keys), do: unsupported("Tera's #{name} takes its arguments by name")
+    named = Enum.zip(keys, args) ++ kwargs
+
+    arguments =
+      Enum.map_intersperse(named, ", ", fn {key, value} ->
+        [key, "=", expression(value, state)]
+      end)
+
+    [" | ", name, if(named == [], do: [], else: ["(", arguments, ")"])]
+  end
+
+  defp filter(name, args, kwargs, %{dialect: :django} = state) do
+    if kwargs != [] or length(args) > 1, do: unsupported("Django's filters take one argument")
+
+    case args do
+      [] -> ["|", name]
+      [arg] -> ["|", name, ":", expression(arg, state)]
+    end
+  end
+
+  defp filter(name, args, kwargs, state) do
+    name = filter_name(name, state)
+
+    arguments =
+      Enum.map(args, &expression(&1, state)) ++
+        Enum.map(kwargs, fn {key, value} -> [key, "=", expression(value, state)] end)
+
+    ["|", name, if(arguments == [], do: [], else: ["(", Enum.intersperse(arguments, ", "), ")"])]
+  end
+
+  defp filter_name("urlencode", %{dialect: :twig}), do: "url_encode"
+
+  defp filter_name("strftime", %{dialect: dialect}) when dialect != :tera,
+    do: unsupported_filter("strftime", dialect)
+
+  defp filter_name("truncate_after", %{dialect: dialect}),
+    do: unsupported_filter("truncate_after", dialect)
+
+  defp filter_name(name, _state), do: name
+
+  defp unsupported_filter(name, dialect),
+    do: unsupported("#{name(%{dialect: dialect})} has no filter like Braces.Filters' #{name}")
+
+  defp test_name("none", %{dialect: :twig}), do: "null"
+  defp test_name("js_iterable", %{dialect: :nunjucks}), do: "iterable"
+
+  defp test_name("js_iterable", state),
+    do: unsupported("#{name(state)} has no test like Nunjucks' iterable")
+
+  defp test_name("sameas", %{dialect: :twig}), do: "same as"
+  defp test_name("sameas", %{dialect: :tera}), do: unsupported("Tera has no sameas test")
+  defp test_name("divisibleby", %{dialect: :twig}), do: "divisible by"
+  defp test_name("mapping", %{dialect: :tera}), do: "object"
+  defp test_name("string_startingwith", %{dialect: :tera}), do: "starting_with"
+  defp test_name("string_endingwith", %{dialect: :tera}), do: "ending_with"
+  defp test_name(_test, %{dialect: :django}), do: unsupported("Django has no tests")
+  defp test_name(test, _state), do: test
+
+  defp loop(field, up, state) do
+    if length(state.loops) <= up, do: unsupported("A loop variable is outside its loop")
+    loop = Enum.at(state.loops, up)
+
+    prefix =
+      cond do
+        up == 0 and state.dialect == :django -> "forloop"
+        up == 0 -> "loop"
+        state.dialect == :django -> "forloop" <> String.duplicate(".parentloop", up)
+        state.dialect == :twig -> "loop" <> String.duplicate(".parent.loop", up)
+        true -> nil
+      end
+
+    native = loop_field(field, state)
+
+    cond do
+      field == :key and loop.key -> loop.key
+      field == :key -> unsupported("A loop's key needs the loop to name its key")
+      native && prefix -> [prefix, ".", native]
+      native && Map.has_key?(loop[:saved] || %{}, field) -> loop.saved[field]
+      native -> unsupported("#{name(state)} can't read an outer loop's variables")
+      field == :length -> [group(loop.list), "|length"]
+      true -> unsupported("#{name(state)} has no loop.#{field}")
+    end
+  end
+
+  # A loop variable's name in the language, or nil when it has none.
+  defp loop_field(field, state) do
+    case {state.dialect, field} do
+      {:django, :index} -> "counter"
+      {:django, :index0} -> "counter0"
+      {:django, :revindex} -> "revcounter"
+      {:django, :revindex0} -> "revcounter0"
+      {:django, :length} -> nil
+      {:tera, field} when field in [:revindex, :revindex0, :length] -> nil
+      {_dialect, :key} -> nil
+      {_dialect, field} -> Atom.to_string(field)
+    end
+  end
+
+  defp context(state, n) do
+    case Enum.at(state.contexts, n, :none) do
+      :none -> unsupported("A path reaches out past the template's data")
+      context -> context
+    end
+  end
+
+  defp path(nil, [], _state), do: unsupported("Jinja can't name the whole data")
+
+  defp path(nil, [first | rest], state),
+    do: [name(first, state), Enum.map(rest, &segment(&1, state))]
+
+  defp path(head, segments, state), do: [head, Enum.map(segments, &segment(&1, state))]
+
+  defp name(segment, _state) when is_binary(segment) do
+    if segment =~ ~r/\A[A-Za-z_][A-Za-z0-9_]*\z/,
+      do: segment,
+      else: unsupported("#{inspect(segment)} isn't a name Jinja can write")
+  end
+
+  defp name(_expression, _state), do: unsupported("A path can't start with an expression")
+
+  defp segment(segment, state) when is_binary(segment) do
+    cond do
+      segment =~ ~r/\A[A-Za-z_][A-Za-z0-9_]*\z/ -> [".", segment]
+      segment =~ ~r/\A\d+\z/ and state.dialect in [:django, :tera] -> [".", segment]
+      segment =~ ~r/\A\d+\z/ -> ["[", segment, "]"]
+      state.dialect == :django -> unsupported("Django can't read the key #{inspect(segment)}")
+      true -> ["[", literal(segment, state), "]"]
+    end
+  end
+
+  defp segment(expression, %{dialect: :django}),
+    do: unsupported("Django can't read a key it computes: #{inspect(expression)}")
+
+  defp segment(expression, state), do: ["[", expression(expression, state), "]"]
+
+  # Django's strings have no escapes.
+  defp literal(value, %{dialect: :django}) when is_binary(value) do
+    cond do
+      not String.contains?(value, "\"") -> ["\"", value, "\""]
+      not String.contains?(value, "'") -> ["'", value, "'"]
+      true -> unsupported("Django can't write a string with both quotes")
+    end
+  end
+
+  defp literal(value, _state) when is_binary(value),
+    do: ["\"", String.replace(value, ["\\", "\""], &("\\" <> &1)), "\""]
+
+  defp literal(value, _state) when is_number(value), do: to_string(value)
+  defp literal(true, %{dialect: :django}), do: "True"
+  defp literal(false, %{dialect: :django}), do: "False"
+  defp literal(value, _state) when is_boolean(value), do: to_string(value)
+  defp literal(nil, %{dialect: :django}), do: "None"
+  defp literal(nil, %{dialect: :twig}), do: "null"
+  defp literal(nil, %{dialect: :tera}), do: unsupported("Tera has no null")
+  defp literal(nil, _state), do: "none"
+  defp literal([], _state), do: "[]"
+
+  defp literal(map, %{dialect: dialect}) when map == %{} and dialect in [:django, :tera],
+    do: unsupported("#{name(%{dialect: dialect})} can't write an empty map")
+
+  defp literal(map, _state) when map == %{}, do: "{}"
+
+  # An expression in parentheses, unless it's a name or a literal.
+  defp group(iodata, %{dialect: :django}), do: IO.iodata_to_binary(iodata)
+  defp group(iodata, _state), do: group(iodata)
+
+  defp group(iodata) do
+    source = IO.iodata_to_binary(iodata)
+
+    if source =~ ~r/\A[\w.\[\]"']+\z/ or source =~ ~r/\A"(?:[^"\\]|\\.)*"\z/ or
+         wrapped?(source),
+       do: source,
+       else: "(" <> source <> ")"
+  end
+
+  # Whether the parenthesis that opens the source closes it: `(a) or (b)` isn't wrapped.
+  defp wrapped?("(" <> rest), do: closes_at_end?(rest, 1)
+  defp wrapped?(_source), do: false
+
+  defp closes_at_end?(")", 1), do: true
+  defp closes_at_end?(<<")", _rest::binary>>, 1), do: false
+  defp closes_at_end?(<<")", rest::binary>>, depth), do: closes_at_end?(rest, depth - 1)
+  defp closes_at_end?(<<"(", rest::binary>>, depth), do: closes_at_end?(rest, depth + 1)
+
+  defp closes_at_end?(<<quote, rest::binary>>, depth) when quote in [?", ?'] do
+    case :binary.split(rest, <<quote>>) do
+      [_string, rest] -> closes_at_end?(rest, depth)
+      [_unclosed] -> false
+    end
+  end
+
+  defp closes_at_end?(<<_char, rest::binary>>, depth), do: closes_at_end?(rest, depth)
+  defp closes_at_end?(<<>>, _depth), do: false
+
+  defp reads_key?({:loop, :key, 0}), do: true
+
+  defp reads_key?({:for, list, _bind, _body, else_body, _context}),
+    do: reads_key?(list) or reads_key?(else_body)
+
+  defp reads_key?(tuple) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> reads_key?()
+  defp reads_key?(list) when is_list(list), do: Enum.any?(list, &reads_key?/1)
+  defp reads_key?(_other), do: false
+
+  # The data's names the template reads, which a loop's element mustn't hide.
+  defp names(body, acc) when is_list(body), do: Enum.reduce(body, acc, &names/2)
+
+  defp names({:path, base, [first | _]}, acc) when base in [:root, :this] and is_binary(first),
+    do: MapSet.put(acc, first)
+
+  defp names(tuple, acc) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> names(acc)
+  defp names(_other, acc), do: acc
+
+  defp name(%{dialect: dialect}) do
+    %{
+      jinja: "Jinja",
+      hubl: "HubL",
+      django: "Django",
+      nunjucks: "Nunjucks",
+      twig: "Twig",
+      tera: "Tera"
+    }[dialect]
+  end
+
+  defp unsupported(description), do: throw({:unsupported, description})
+end

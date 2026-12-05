@@ -1,9 +1,9 @@
-defmodule Handlebars.CorpusHelpers.ByName do
+defmodule Braces.CorpusHelpers.ByName do
   @moduledoc """
   The Handlebars.js spec's `helper`, `helperMissing` and `blockHelperMissing` that write their
   name, whatever their arguments: `function() { return 'ran: ' + arguments[arguments.length - 1].name; }`.
   """
-  use Handlebars.Helpers
+  use Braces.Handlebars.Helpers
 
   def helper(options), do: "ran: " <> options.name
   def helper(_param, options), do: helper(options)

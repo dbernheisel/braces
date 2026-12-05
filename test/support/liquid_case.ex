@@ -1,12 +1,12 @@
-defmodule Handlebars.LiquidCase do
+defmodule Braces.LiquidCase do
   @moduledoc """
-  Checks that converted Liquid renders as Solid renders the Liquid: in Handlebars.js, and with
-  `Handlebars.render/3`.
+  Checks that Liquid converted with `escape: false` renders as Solid renders the Liquid: in
+  Handlebars.js, and with `Braces.Handlebars.render/3`.
   """
 
   import ExUnit.Assertions
 
-  alias Handlebars.{ASTCase, HandlebarsJS, Liquid}
+  alias Braces.{ASTCase, HandlebarsJS, Liquid}
 
   def assert_same(liquid, datasets, opts \\ []) do
     [conversion] = assert_same_many([{liquid, datasets}], opts)
@@ -19,15 +19,17 @@ defmodule Handlebars.LiquidCase do
   """
   def assert_same_many(cases, opts \\ []) do
     {convert_opts, solid_opts} = Keyword.split(opts, [:filters])
+    # Solid doesn't escape, so the Handlebars renders the same only without escaping.
+    convert_opts = Keyword.put_new(convert_opts, :escape, false)
 
     checks =
       Enum.map(cases, fn {liquid, datasets} ->
         case Solid.parse(liquid) do
           {:ok, template} ->
-            conversion = Handlebars.from_liquid!(liquid, convert_opts)
+            conversion = Braces.Handlebars.from_liquid!(liquid, convert_opts)
 
             assert ASTCase.comparable(conversion.ast) ==
-                     ASTCase.comparable(Handlebars.parse!(conversion.handlebars)),
+                     ASTCase.comparable(Braces.Handlebars.parse!(conversion.handlebars)),
                    "the AST of #{inspect(liquid)} isn't what its source parses to"
 
             renders =
@@ -40,7 +42,7 @@ defmodule Handlebars.LiquidCase do
             {liquid, conversion, renders}
 
           {:error, _error} ->
-            assert {:error, %Liquid.Error{}} = Handlebars.from_liquid(liquid, convert_opts),
+            assert {:error, %Liquid.Error{}} = Braces.Handlebars.from_liquid(liquid, convert_opts),
                    "Solid can't parse #{inspect(liquid)}, but it converts"
 
             {liquid, nil, []}
@@ -68,24 +70,24 @@ defmodule Handlebars.LiquidCase do
       """
 
       assert handlebars_js == {:ok, expected}, "Handlebars.js\n" <> message
-      template = Handlebars.compile!(conversion.handlebars)
-      assert Handlebars.render_to_string(template, variables) == {:ok, expected}, message
+      template = Braces.Handlebars.compile!(conversion.handlebars)
+      assert Braces.Handlebars.render_to_string(template, variables) == {:ok, expected}, message
     end)
 
     Enum.map(checks, &elem(&1, 1))
   end
 
   @doc """
-  Takes `{handlebars, datasets}` pairs, converts each with `Handlebars.to_liquid/1`, and checks
+  Takes `{handlebars, datasets}` pairs, converts each with `Braces.Handlebars.to_liquid/1`, and checks
   that Solid renders the Liquid as Handlebars.js renders the Handlebars. Handlebars that doesn't
   parse must fail in Handlebars.js too. Returns the Liquid, or `nil` for what doesn't parse.
   """
   def assert_to_liquid_many(cases) do
     converted =
       for {handlebars, datasets} <- cases do
-        case Handlebars.parse(handlebars) do
+        case Braces.Handlebars.parse(handlebars) do
           {:ok, ast} ->
-            liquid = Handlebars.to_liquid!(ast)
+            liquid = Braces.Handlebars.to_liquid!(ast)
             assert {:ok, template} = Solid.parse(liquid), "Solid can't parse #{inspect(liquid)}"
             {handlebars, liquid, template, datasets}
 

@@ -1,0 +1,1 @@
+<p>Hi {{ first_name|title }}</p>{% for item in items %}<li>{{ loop.index }}. {{ item.name }} {{ site }}</li>{% else %}none{% endfor %}{{ bio|safe }}

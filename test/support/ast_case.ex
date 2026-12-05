@@ -1,10 +1,10 @@
-defmodule Handlebars.ASTCase do
+defmodule Braces.ASTCase do
   @moduledoc """
   Compares Handlebars ASTs by what they render: without locations, original spellings or
   stripping flags, and with adjacent text joined, since `\\{{` splits text in two.
   """
 
-  alias Handlebars.AST
+  alias Braces.Handlebars.AST
 
   def comparable(%AST.Program{} = program),
     do: %{

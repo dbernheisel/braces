@@ -1,17 +1,22 @@
-defmodule Handlebars.MixProject do
+defmodule Braces.MixProject do
   use Mix.Project
 
-  @generated_parsers ["lib/handlebars/combinators.ex"]
+  @version "0.1.0"
+  @source_url "https://github.com/dbernheisel/braces"
+  @generated_parsers ["lib/braces/handlebars/combinators.ex"]
 
   def project do
     [
-      app: :handlebars,
-      version: "0.1.0",
+      app: :braces,
+      version: @version,
       elixir: "~> 1.20",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
-      aliases: aliases()
+      aliases: aliases(),
+      name: "Braces",
+      source_url: @source_url,
+      docs: docs()
     ]
   end
 
@@ -35,7 +40,95 @@ defmodule Handlebars.MixProject do
       {:phoenix_live_view, "~> 1.0", optional: true},
       {:phoenix_template, "~> 1.0", optional: true},
       {:solid, "~> 1.4", optional: true},
-      {:stream_data, "~> 1.1", only: :test}
+      {:stream_data, "~> 1.1", only: :test},
+      {:ex_doc, "~> 0.40", runtime: false, warn_if_outdated: true, only: :dev}
+    ]
+  end
+
+  defp docs do
+    [
+      main: "readme",
+      logo: "assets/docs/logo.png",
+      assets: %{"assets/docs" => "assets/docs"},
+      source_ref: "v#{@version}",
+      extras: [
+        "README.md",
+        "guides/conversions.md",
+        "guides/email-providers.md",
+        "guides/liquid-to-handlebars.md",
+        "guides/handlebars-to-liquid.md",
+        "guides/phoenix.md",
+        "guides/swoosh.md",
+        "guides/rendering.md",
+        "guides/helpers-and-partials.md",
+        "guides/compiled-templates.md",
+        "guides/parser.md",
+        "guides/compatibility.md",
+        "guides/security.md"
+      ],
+      groups_for_extras: [
+        Converting: [
+          "guides/conversions.md",
+          "guides/email-providers.md",
+          "guides/liquid-to-handlebars.md",
+          "guides/handlebars-to-liquid.md"
+        ],
+        Integrations: ["guides/phoenix.md", "guides/swoosh.md"],
+        Handlebars: [
+          "guides/rendering.md",
+          "guides/helpers-and-partials.md",
+          "guides/compiled-templates.md",
+          "guides/parser.md",
+          "guides/compatibility.md"
+        ],
+        Security: ["guides/security.md"]
+      ],
+      groups_for_modules: [
+        Braces: [Braces, Braces.IR],
+        Handlebars: [
+          Braces.Handlebars,
+          Braces.Handlebars.Template,
+          Braces.Handlebars.Sigil,
+          Braces.Handlebars.SafeString
+        ],
+        Helpers: [Braces.Handlebars.Helpers, Braces.Handlebars.Helpers.Options],
+        Phoenix: [Braces.Handlebars.Phoenix.Engine, Braces.Handlebars.HTML],
+        Mustache: [Braces.Mustache, Braces.Mustache.Template, Braces.Mustache.Phoenix.Engine],
+        "Jinja family": [
+          Braces.Jinja,
+          Braces.Jinja.Phoenix.Engine,
+          Braces.Django,
+          Braces.Django.Phoenix.Engine,
+          Braces.Nunjucks,
+          Braces.Nunjucks.Phoenix.Engine,
+          Braces.Twig,
+          Braces.Twig.Phoenix.Engine,
+          Braces.Tera,
+          Braces.Tera.Phoenix.Engine
+        ],
+        Liquid: [Braces.Liquid, Braces.Liquid.Conversion, Braces.Liquid.Phoenix.Engine],
+        Errors: [
+          Braces.Handlebars.ParseError,
+          Braces.Handlebars.RenderError,
+          Braces.Mustache.ParseError,
+          Braces.ConversionError,
+          Braces.Liquid.Error
+        ],
+        "Email providers": [
+          Braces.Mailchimp,
+          Braces.Mustachio,
+          Braces.SendGrid,
+          Braces.HubL,
+          Braces.Filters
+        ],
+        Tooling: [Braces.Handlebars.Formatter],
+        AST: [Braces.Handlebars.Printer, ~r/^Braces\.Handlebars\.AST\./]
+      ],
+      groups_for_docs:
+        for group <- ["Rendering", "Compiled templates", "Escaping", "Parsing", "Liquid"] do
+          {group, &(&1[:group] == group)}
+        end,
+      nest_modules_by_prefix: [Braces.Handlebars.AST, Braces.Handlebars, Braces]
     ]
   end
 

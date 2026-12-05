@@ -1,0 +1,1 @@
+{% for p in people %}{{ forloop.counter }}{{ p.name }}{% empty %}none{% endfor %}

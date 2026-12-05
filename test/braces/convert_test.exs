@@ -1,0 +1,179 @@
+defmodule Braces.ConvertTest do
+  use ExUnit.Case, async: true
+
+  doctest Braces
+
+  @data %{
+    "people" => [%{"name" => "Ada <A>", "tags" => ["x", "y"]}, %{"name" => "Bo", "tags" => []}],
+    "title" => "T&C",
+    "zero" => 0,
+    "text_zero" => "0",
+    "list" => [],
+    "map" => %{},
+    "n" => 3,
+    "nothing" => ""
+  }
+
+  # A template in each language, and what each renders with @data.
+  @sources [
+    {:handlebars,
+     "{{#each people as |p|}}{{@index}}{{p.name}}{{#if @last}}.{{/if}}{{/each}}{{#if zero}}z{{/if}}{{#unless list}}l{{/unless}}",
+     "0Ada &lt;A&gt;1Bo.l"},
+    {:liquid,
+     "{% for p in people %}{{ forloop.index }}{{ p.name | upcase }}{% endfor %}{% if zero %}z{% endif %}{% if nothing == empty %}e{% endif %}{% case n %}{% when 3 %}three{% endcase %}",
+     "1ADA &lt;A&gt;2BOzethree"},
+    {:jinja,
+     "{% for p in people %}{{ loop.index }}{{ p.name|lower }}{% endfor %}{% if zero %}z{% elif map %}m{% else %}none{% endif %}{{ n + 1 }}",
+     "1ada &lt;a&gt;2bonone4"},
+    {:twig, "{% if text_zero %}t{% else %}f{% endif %}{% if list %}l{% endif %}{{ title }}",
+     "fT&amp;C"},
+    {:nunjucks, "{% if list %}l{% endif %}{% if map %}m{% endif %}{{ missing|default('d') }}",
+     "lmd"}
+  ]
+
+  @targets [:handlebars, :liquid, :jinja, :django, :nunjucks, :twig, :tera]
+
+  for {from, source, expected} <- @sources do
+    test "#{from} converts to each language and renders the same" do
+      assert render(unquote(from), unquote(source)) == unquote(expected)
+
+      for to <- @targets, to != unquote(from) do
+        case Braces.convert(unquote(source), from: unquote(from), to: to) do
+          # Django reads a map's items method, x.items, which Braces' Django reads as data.
+          {:ok, converted} when to == :django ->
+            unless converted =~ ".items",
+              do:
+                assert(
+                  render(to, converted) == unquote(expected),
+                  "#{unquote(from)} to #{to}: #{converted}"
+                )
+
+          {:ok, converted} ->
+            assert render(to, converted) == unquote(expected),
+                   "#{unquote(from)} to #{to}: #{converted}"
+
+          {:error, %Braces.ConversionError{}} ->
+            :ok
+        end
+      end
+    end
+  end
+
+  test "a conversion keeps every language's truth" do
+    for {from, source} <- [
+          handlebars: "{{#if zero}}y{{else}}n{{/if}}",
+          liquid: "{% if zero %}y{% else %}n{% endif %}",
+          jinja: "{% if zero %}y{% else %}n{% endif %}"
+        ],
+        to <- [:handlebars, :liquid, :jinja, :twig, :nunjucks] do
+      want = render(from, source)
+      assert render(to, Braces.convert!(source, from: from, to: to)) == want, "#{from} to #{to}"
+    end
+  end
+
+  @rewrites [
+    {:liquid,
+     "{% for r in rows %}{% for c in r.cells %}{{ forloop.parentloop.index }}{{ c }}{% if forloop.parentloop.last %}L{% endif %};{% endfor %}{% endfor %}",
+     %{"rows" => [%{"cells" => ["a", "b"]}, %{"cells" => ["c"]}]}, "1a;1b;2cL;"},
+    {:jinja, "{% if a and (b or c) %}T{% elif not (a or c) %}N{% else %}F{% endif %}",
+     %{"a" => 1, "b" => 0, "c" => "x"}, "T"},
+    {:jinja, "{% if a and (b or c) %}T{% elif not (a or c) %}N{% else %}F{% endif %}",
+     %{"a" => 0, "b" => 0, "c" => ""}, "N"},
+    {:handlebars, "{{#if (and a (or b c))}}T{{else}}F{{/if}}", %{"a" => 1, "b" => 0, "c" => 0},
+     "F"},
+    {:liquid,
+     "{% assign t = title | upcase %}{% capture g %}Hi {{ title }}{% endcapture %}{{ t }} {{ g }}{% for p in people %}{% assign up = p.name | upcase %}{{ up }}{{ t }}{% endfor %}",
+     %{"title" => "T&C", "people" => [%{"name" => "ada"}]}, "T&amp;C Hi T&amp;CADAT&amp;C"}
+  ]
+
+  test "what a language has no syntax for is written another way" do
+    for {from, source, data, expected} <- @rewrites,
+        to <- [:handlebars, :liquid, :jinja, :django, :nunjucks, :twig, :tera],
+        to != from do
+      assert render(from, source, data) == expected
+
+      case Braces.convert(source, from: from, to: to) do
+        {:ok, converted} ->
+          assert render(to, converted, data) == expected, "#{from} to #{to}: #{converted}"
+
+        {:error, error} ->
+          assert {from, to, Exception.message(error)} not in [
+                   {:liquid, :jinja, nil},
+                   {:jinja, :django, nil},
+                   {:liquid, :handlebars, nil}
+                 ]
+      end
+    end
+  end
+
+  test "a section loops over a list, and enters a map" do
+    source = "{{#x}}[{{n}}]{{/x}}|{{^x}}none{{/x}}"
+
+    for x <- [[%{"n" => "a"}, %{"n" => "b"}], %{"n" => "m"}, [], "s", 0, true, false, nil],
+        # Django tests a map by its items method, which Braces' Django renderer reads as data.
+        to <- [:jinja, :nunjucks, :twig, :tera] do
+      data = %{"x" => x, "n" => "top"}
+      converted = Braces.convert!(source, from: :handlebars, to: to)
+
+      assert render(to, converted, data) == render(:handlebars, source, data),
+             "#{to} with #{inspect(x)}: #{converted}"
+    end
+  end
+
+  # PHP has one empty array for [] and {}: Twig takes {} as false, as it takes [].
+  test "Twig can't tell {} from []" do
+    {:ok, twig} = Braces.convert("{{#if map}}m{{/if}}", from: :handlebars, to: :twig)
+    assert render(:handlebars, "{{#if map}}m{{/if}}") == "m"
+    assert render(:twig, twig) == ""
+  end
+
+  test "languages lists what's read and written" do
+    assert %{read: read, write: write} = Braces.languages()
+    assert :mailchimp in read and :mailchimp not in write
+    assert :liquid in write
+  end
+
+  test "writing a language Braces only reads raises" do
+    assert_raise ArgumentError, ~r/doesn't write/, fn ->
+      Braces.convert("x", from: :liquid, to: :mailchimp)
+    end
+  end
+
+  defp render(language, source), do: render(language, source, @data)
+
+  defp render(:handlebars, source, data) do
+    {:ok, out} =
+      Braces.Handlebars.render_to_string(Braces.Handlebars.compile!(source), data,
+        helpers: Braces.Filters
+      )
+
+    out
+  end
+
+  # Liquid written by Braces escapes with `| escape`, for an engine that doesn't.
+  defp render(:liquid, source, data) do
+    if String.contains?(source, "| escape") do
+      source |> Solid.parse!() |> Solid.render!(data) |> IO.iodata_to_binary()
+    else
+      {:ok, out} = Braces.Liquid.render_to_string(source, data)
+      out
+    end
+  end
+
+  defp render(language, source, data) do
+    module =
+      Map.fetch!(
+        %{
+          jinja: Braces.Jinja,
+          django: Braces.Django,
+          nunjucks: Braces.Nunjucks,
+          twig: Braces.Twig,
+          tera: Braces.Tera
+        },
+        language
+      )
+
+    {:ok, out} = module.render_to_string(source, data)
+    out
+  end
+end

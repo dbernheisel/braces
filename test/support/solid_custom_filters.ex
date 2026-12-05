@@ -1,4 +1,4 @@
-defmodule Handlebars.SolidCustomFilters do
+defmodule Braces.SolidCustomFilters do
   @moduledoc """
   Solid v1.5.0's test/support/custom_filters.ex, for its scenarios in test/fixtures/solid.
   """

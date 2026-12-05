@@ -1,0 +1,317 @@
+defmodule Braces.Mailchimp do
+  @moduledoc """
+  Mailchimp's merge tags, `*|FNAME|*`, rendered as Mailchimp fills them in, with the merge
+  fields as the data, by their tags' names.
+
+      iex> Braces.Mailchimp.render_to_string("Hi *|FNAME|*! *|IF:AGE >= 18|*Welcome.*|ELSE:|*Ask a parent.*|END:IF|*", %{"FNAME" => "Ada", "AGE" => 36})
+      {:ok, "Hi Ada! Welcome."}
+
+  ## Rendering
+
+  `render/3` renders a template with its data. `compile/2` compiles one to render many times,
+  and the ``~MAILCHIMP`` sigil compiles it with your code, so a template that can't be rendered is a
+  `CompileError` at its line:
+
+      import Braces.Mailchimp, only: :sigils
+      Braces.render(~MAILCHIMP"Hi *|FNAME|*", data)
+
+  `Braces.Mailchimp.Phoenix.Engine` renders ``.mailchimp`` files in Phoenix. `Braces.convert/2` converts merge tags
+  to the other languages.
+
+  ## What renders
+
+    * Merge fields: `*|FNAME|*`, `*|LIST:COMPANY|*`, and `*|HTML:BIO|*`, written without
+      escaping.
+    * `*|UPPER:FNAME|*`, `*|LOWER:…|*`, `*|TITLE:…|*` and `*|URL:…|*`.
+    * `*|DATE:d/m/y|*` and `*|CURRENT_YEAR|*`; `*|DATE:|*` with no format writes `F j, Y`,
+      "January 5, 2026".
+    * `*|AUTOMATION:CURRENTPOSITION(TEXTORDINAL)|*`, `(DIGITORDINAL)` and `(TEXT)`.
+    * `*|IF:VIP|*`, `*|ELSEIF:AGE>18|*`, `*|ELSE:|*`, `*|IFNOT:VIP|*` and `*|END:IF|*`, comparing
+      with `=`, `!=`, `>`, `<`, `>=` and `<=`. A merge field that's a number, or text that is
+      one, is compared as a number. `*|IF:NAME|*` is true when the field has a value: the
+      number `0` is false and the text `"0"` is true.
+
+  The tags Mailchimp fills in itself, such as `*|UNSUB|*`, `*|ARCHIVE|*`, `*|LIST:ADDRESS|*`,
+  `*|MC:SUBJECT|*`, `*|REWARDS|*` or `*|AUTOMATION:WORKFLOWADDURL(id)|*`, are values too: give
+  them in the data by their tags, `%{"UNSUB" => unsubscribe_url}`. `*|HTML:LIST_ADDRESS_HTML|*`
+  reads `LIST_ADDRESS_HTML`, written as it is. `*|MC:DATE|*` is a value too, since its format
+  is an account setting.
+
+  A tag that isn't a merge tag's name, such as `*|not a tag|*`, is kept as text, as Mailchimp
+  sends it. Groups (`*|INTERESTED:…|*`), RSS and feed blocks, polls, `*|UNSUB:url|*`, and the
+  tags that take `[$…]` parameters, such as `*|DISCOUNT_CODE:[…]|*` and
+  `*|TWITTER:TWEET [$text=…]|*`, are a `Braces.ConversionError`: they need Mailchimp's own
+  content.
+
+  Mailchimp doesn't document its escaping: values are HTML-escaped, except in `*|HTML:…|*`.
+  Pass `escape: false` to write them as they are, for a plain-text email.
+  """
+
+  use Braces.Template,
+    language: :mailchimp,
+    name: "Mailchimp",
+    sigil: "MAILCHIMP",
+    helpers: [Braces.Filters]
+
+  alias Braces.Dialect
+
+  @tag ~r/\*\|(.*?)\|\*/s
+  @name ~r/\A[A-Za-z0-9_]+(:[A-Za-z0-9_]+)*\z/
+  @condition ~r/\A\s*([A-Za-z0-9_]+)\s*(!=|>=|<=|=|>|<)\s*(.*?)\s*\z/s
+  @operators %{"=" => "eq", "!=" => "ne", ">" => "gt", "<" => "lt", ">=" => "gte", "<=" => "lte"}
+  @modifiers %{"UPPER" => "upper", "LOWER" => "lower", "TITLE" => "title", "URL" => "urlencode"}
+  # Blocks and tags that render Mailchimp's own content from parameters.
+  @unsupported ~w(INTERESTED RSSFEED RSSITEMS RSSITEM RSS FEEDBLOCK FEEDITEMS FEEDITEM FEED
+                  POLL DISCOUNT_CODE)
+  @number_formats %{
+    "DIGIT" => nil,
+    "DIGITORDINAL" => "ordinal",
+    "TEXT" => "number_words",
+    "TEXTORDINAL" => "ordinal_words"
+  }
+
+  @doc """
+  Converts merge tags to Handlebars source, or gives a `Braces.ConversionError` with the
+  tag's line and column. Takes `escape: false` to write values without HTML escaping.
+  """
+  def convert(source, opts \\ []) when is_binary(source) do
+    with {:ok, ir} <- to_ir(source, opts), do: Braces.Handlebars.FromIR.print(ir)
+  end
+
+  @doc """
+  Reads merge tags into a `Braces.IR`, for `Braces.convert/2`. Takes `escape: false`, as
+  `convert/2` does.
+  """
+  def to_ir(source, opts \\ []) when is_binary(source) do
+    opts = Keyword.validate!(opts, escape: true)
+    tokens = tokenize(source)
+
+    with {:ok, body, []} <- body(tokens, source, opts[:escape], nil) do
+      {:ok, %Braces.IR{body: body, truth: :handlebars, language: :mailchimp}}
+    else
+      {:ok, _body, [{:tag, tag, offset} | _rest]} ->
+        {:error, Dialect.error("*|#{tag}|* has no *|IF|* to belong to", source, offset)}
+
+      {:error, %Braces.ConversionError{} = error} ->
+        {:error, error}
+
+      {:error, description} ->
+        {:error, Braces.ConversionError.exception(description: description, loc: nil)}
+    end
+  end
+
+  @doc """
+  Like `convert/2`, raising `Braces.ConversionError` when the merge tags can't be converted.
+  """
+  def convert!(source, opts \\ []) do
+    case convert(source, opts) do
+      {:ok, converted} -> converted
+      {:error, error} -> raise error
+    end
+  end
+
+  defp tokenize(source) do
+    {tokens, last} =
+      @tag
+      |> Regex.scan(source, return: :index)
+      |> Enum.flat_map_reduce(0, fn [{start, length}, {tag_start, tag_length}], position ->
+        text = {:text, binary_part(source, position, start - position)}
+        {[text, {:tag, binary_part(source, tag_start, tag_length), start}], start + length}
+      end)
+
+    tokens ++ [{:text, binary_part(source, last, byte_size(source) - last)}]
+  end
+
+  # The statements up to a tag that ends a block: ELSEIF, ELSE or END:IF.
+  defp body(tokens, source, escape, opening), do: body(tokens, source, escape, opening, [])
+
+  defp body([], source, _escape, {tag, offset}, _acc),
+    do: {:error, Dialect.error("*|#{tag}|* has no *|END:IF|*", source, offset)}
+
+  defp body([], _source, _escape, nil, acc), do: {:ok, Enum.reverse(acc), []}
+
+  defp body([{:text, text} | rest], source, escape, opening, acc),
+    do: body(rest, source, escape, opening, [Dialect.text(text) | acc])
+
+  defp body([{:tag, tag, offset} = token | rest], source, escape, opening, acc) do
+    case classify(tag) do
+      {:end_block, _kind} ->
+        {:ok, Enum.reverse(acc), [token | rest]}
+
+      {:open, negate, condition} ->
+        open(negate, condition, tag, offset, rest, source, escape, opening, acc)
+
+      {:out, statement} ->
+        body(rest, source, escape, opening, [statement.(escape) | acc])
+
+      :text ->
+        body(rest, source, escape, opening, [Dialect.text("*|#{tag}|*") | acc])
+
+      {:unsupported, name} ->
+        {:error, Dialect.error("*|#{name}|* isn't supported", source, offset)}
+
+      {:error, description} ->
+        {:error, Dialect.error(description, source, offset)}
+    end
+  end
+
+  defp open(negate, condition, tag, offset, rest, source, escape, opening, acc) do
+    with {:ok, block, rest} <- block(negate, condition, {tag, offset}, rest, source, escape) do
+      body(rest, source, escape, opening, [block | acc])
+    end
+  end
+
+  # An IF block from its body to its END:IF, with its ELSEIF and ELSE.
+  defp block(negate, condition, opening, tokens, source, escape) do
+    with {:ok, program, rest} <- body(tokens, source, escape, opening),
+         {:ok, inverse, rest} <- inverse(rest, opening, source, escape) do
+      helper = if negate, do: "unless", else: "if"
+      {:ok, Dialect.block(helper, [condition], program, inverse), rest}
+    end
+  end
+
+  defp inverse([{:tag, tag, offset} | rest], opening, source, escape) do
+    case classify(tag) do
+      {:end_block, :end} ->
+        {:ok, nil, rest}
+
+      {:end_block, :else} ->
+        with {:ok, inverse, rest} <- body(rest, source, escape, opening),
+             {:ok, nil, rest} <- inverse(rest, opening, source, escape) do
+          {:ok, inverse, rest}
+        else
+          {:ok, _inverse, _rest} ->
+            {:error, Dialect.error("*|#{tag}|* is followed by another branch", source, offset)}
+
+          error ->
+            error
+        end
+
+      {:end_block, {:else_if, condition}} ->
+        with {:ok, block, rest} <- block(false, condition, opening, rest, source, escape),
+             do: {:ok, Dialect.chained(block), rest}
+    end
+  end
+
+  defp classify(tag) do
+    if String.contains?(tag, "[$"), do: {:unsupported, tag}, else: classify_tag(tag)
+  end
+
+  defp classify_tag(tag) do
+    case String.split(tag, ":", parts: 2) do
+      ["IF", condition] ->
+        open(false, condition)
+
+      ["IFNOT", condition] ->
+        open(true, condition)
+
+      ["ELSEIF", condition] ->
+        else_if(condition)
+
+      ["ELSE" | _] ->
+        {:end_block, :else}
+
+      ["END", "IF"] ->
+        {:end_block, :end}
+
+      ["END", other] ->
+        {:unsupported, "END:#{other}"}
+
+      ["CURRENT_YEAR"] ->
+        {:out, fn _escape -> date("Y") end}
+
+      ["DATE", format] ->
+        {:out, fn _escape -> date(if(format == "", do: "F j, Y", else: format)) end}
+
+      [prefix | _] when prefix in @unsupported ->
+        {:unsupported, tag}
+
+      ["UNSUB", _url] ->
+        {:unsupported, tag}
+
+      _other ->
+        value(tag)
+    end
+  end
+
+  defp open(negate, text) do
+    case condition(text) do
+      {:ok, condition} -> {:open, negate, condition}
+      :error -> {:error, "*|IF:#{text}|* isn't a condition"}
+    end
+  end
+
+  defp else_if(text) do
+    case condition(text) do
+      {:ok, condition} -> {:end_block, {:else_if, condition}}
+      :error -> {:error, "*|ELSEIF:#{text}|* isn't a condition"}
+    end
+  end
+
+  defp condition(text) do
+    cond do
+      match = Regex.run(@condition, text) ->
+        [_all, name, operator, value] = match
+        {:ok, Dialect.sub(@operators[operator], [Dialect.path([name]), Dialect.string(value)])}
+
+      Regex.match?(@name, String.trim(text)) ->
+        {:ok, Dialect.path([String.trim(text)])}
+
+      true ->
+        :error
+    end
+  end
+
+  # A merge field with modifiers: UPPER:TITLE:FNAME, HTML:BIO.
+  # *|AUTOMATION:CURRENTPOSITION(TEXTORDINAL)|*: a number written in a format.
+  defp value(tag) do
+    case Regex.run(~r/\A([A-Za-z0-9_:]+)\((DIGIT|DIGITORDINAL|TEXT|TEXTORDINAL)\)\z/, tag) do
+      [_all, name, format] ->
+        path = Dialect.path([name])
+
+        expression =
+          case @number_formats[format] do
+            nil -> path
+            helper -> Dialect.sub(helper, [path])
+          end
+
+        {:out, fn escape -> Dialect.out(expression, escape) end}
+
+      nil ->
+        modified_value(tag)
+    end
+  end
+
+  defp modified_value(tag) do
+    {modifiers, name} = modifiers(String.split(tag, ":"), [])
+
+    cond do
+      # *|AUTOMATION:WORKFLOWADDURL(id)|*: a value named by the whole tag.
+      modifiers == [] and Regex.match?(~r/\A[A-Za-z0-9_]+(:[A-Za-z0-9_]+)*\([\w-]*\)\z/, tag) ->
+        {:out, fn escape -> Dialect.out(Dialect.path([tag]), escape) end}
+
+      not Regex.match?(@name, name) ->
+        :text
+
+      true ->
+        html? = "HTML" in modifiers
+
+        expression =
+          modifiers
+          |> Enum.reject(&(&1 == "HTML"))
+          |> Enum.reverse()
+          |> Enum.reduce(Dialect.path([name]), &Dialect.sub(@modifiers[&1], [&2]))
+
+        {:out, fn escape -> Dialect.out(expression, escape and not html?) end}
+    end
+  end
+
+  defp modifiers([modifier | rest], acc)
+       when rest != [] and (modifier == "HTML" or is_map_key(@modifiers, modifier)),
+       do: modifiers(rest, [modifier | acc])
+
+  defp modifiers(parts, acc), do: {Enum.reverse(acc), Enum.join(parts, ":")}
+
+  defp date(format),
+    do: Dialect.out(Dialect.sub("date", [Dialect.sub("now", []), Dialect.string(format)]))
+end
