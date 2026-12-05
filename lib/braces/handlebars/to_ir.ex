@@ -69,9 +69,49 @@ defmodule Braces.Handlebars.ToIR do
     end
   end
 
+  # The block with no name of a layout: the content of the partial block that calls it.
+  defp statement(
+         %AST.PartialStatement{
+           name: %AST.PathExpression{data: true, parts: ["partial-block"]},
+           params: []
+         },
+         _state
+       ),
+       do: [{:block, nil, []}]
+
+  # {{> name hash}}, seeing the context, or {{> name null hash}}, only the hash.
+  defp statement(%AST.PartialStatement{params: params} = partial, state)
+       when params == [] or (length(params) == 1 and is_struct(hd(params), AST.NullLiteral)) do
+    scope = if params == [], do: :context, else: :isolated
+    [{:include, {:literal, partial_name(partial)}, hash(partial.hash, state), scope}]
+  end
+
+  # {{#> layout}}{{#*inline "name"}}…{{/inline}}…{{/layout}}: the layout, with the inline
+  # partials as its blocks and the rest as its block with no name, {{> @partial-block}}.
+  # Without inline partials, {{#> name}}default{{/name}} is a layout's block.
+  defp statement(%AST.PartialBlockStatement{params: [], hash: nil} = partial, state) do
+    name = partial_name(partial)
+    body = partial.program.body
+
+    if Enum.any?(body, &inline?/1) do
+      blocks =
+        for %AST.DecoratorBlock{params: [%AST.StringLiteral{value: block}]} = inline <- body,
+            do: {:block, block, program(inline.program, state)}
+
+      content = body |> Enum.reject(&inline?/1) |> statements(state)
+      [{:extends, {:literal, name}, blocks ++ content, :block}]
+    else
+      [{:block, name, statements(body, state)}]
+    end
+  end
+
   defp statement(%struct{} = node, _state)
        when struct in [AST.PartialStatement, AST.PartialBlockStatement],
-       do: unsupported("Partials aren't supported", node)
+       do:
+         unsupported(
+           "A partial with a context or arguments, or a dynamic name, isn't supported",
+           node
+         )
 
   defp statement(node, _state), do: unsupported("Decorators aren't supported", node)
 
@@ -284,6 +324,15 @@ defmodule Braces.Handlebars.ToIR do
        do: is_binary(head)
 
   defp simple?(_path), do: false
+
+  defp partial_name(%{name: %AST.PathExpression{data: false, parts: [name]}}), do: name
+  defp partial_name(%{name: %AST.StringLiteral{value: name}}), do: name
+
+  defp partial_name(partial),
+    do: unsupported("A partial named by a value isn't supported", partial)
+
+  defp inline?(%AST.DecoratorBlock{path: %AST.PathExpression{original: "inline"}}), do: true
+  defp inline?(_node), do: false
 
   defp unsupported(description, node), do: throw({:unsupported, description, node})
 end

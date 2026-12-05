@@ -12,6 +12,7 @@ defmodule Braces.Handlebars.FromIR do
   alias Braces.{ConversionError, IR}
 
   def print(%IR{} = ir) do
+    ir = IR.liquid_properties(ir)
     state = %{frames: [], truth: ir.truth}
     body = ir |> Braces.IR.Inline.inline() |> Map.fetch!(:body) |> statements(state)
     {:ok, Braces.Handlebars.to_string(%AST.Program{body: body |> merge() |> guard(true)})}
@@ -53,8 +54,10 @@ defmodule Braces.Handlebars.FromIR do
         %AST.MustacheStatement{path: path, escaped: escape}
 
       literal ->
-        # A literal is written as text, as Handlebars would print it.
-        text(literal_text(literal))
+        # A literal is written as text, as Handlebars would print it, escaped when it's output
+        # escaped.
+        text = literal_text(literal)
+        text(if escape, do: Braces.Handlebars.escape(text), else: text)
     end
   end
 
@@ -127,6 +130,64 @@ defmodule Braces.Handlebars.FromIR do
   defp statement(control, _state) when control in [:break, :continue],
     do: unsupported("Handlebars loops can't #{control}")
 
+  # {{> name}}: a partial sees the context, and, given `null`, only its hash.
+  defp statement({:include, name, bindings, scope}, state) do
+    %AST.PartialStatement{
+      name: partial_name(name),
+      params:
+        if(scope == :isolated, do: [%AST.NullLiteral{value: nil, original: "null"}], else: []),
+      hash: hash(Enum.map(bindings, fn {key, value} -> {key, expression(value, state)} end))
+    }
+  end
+
+  # The block with no name of a layout is the content of the partial block that calls it.
+  defp statement({:block, nil, body}, _state) do
+    if Enum.all?(body, &blank_text?/1),
+      do: %AST.PartialStatement{name: path(["partial-block"], data: true)},
+      else: unsupported("Handlebars' {{> @partial-block}} has no content of its own")
+  end
+
+  # A layout's block: the inline partial of its name, from the template that calls the
+  # layout, or its own content.
+  defp statement({:block, name, body}, state),
+    do: partial_block(name, statements(body, state))
+
+  defp statement({:extends, name, body, rest}, state) do
+    inlines =
+      for {:block, block, block_body} <- Enum.map(body, &strip_at/1), block != nil do
+        %AST.DecoratorBlock{
+          path: path(["inline"]),
+          params: [string(block)],
+          program: %AST.Program{body: statements(block_body, state)},
+          open_strip: %{open: false, close: false},
+          close_strip: %{open: false, close: false}
+        }
+      end
+
+    content =
+      case rest do
+        :block -> body |> Enum.reject(&match?({:block, _, _}, strip_at(&1))) |> statements(state)
+        :ignore -> []
+      end
+
+    partial_block(name, inlines ++ content)
+  end
+
+  defp statement({:macro, name, _params, _body}, _state),
+    do: unsupported("Handlebars has no macros: #{name} can't be converted")
+
+  defp statement({kind, _, _, _}, _state) when kind == :cycle,
+    do: unsupported("Handlebars has no cycle")
+
+  defp statement({:counter, name, _kind}, _state),
+    do: unsupported("Handlebars has no counters: #{name} can't be converted")
+
+  defp statement({:tablerow, _list, _bind, _cols, _body}, _state),
+    do: unsupported("Handlebars has no tablerow")
+
+  defp statement(:super, _state),
+    do: unsupported("Handlebars has no way to write the content of the block one replaces")
+
   # Handlebars' #if takes Handlebars' truth: another language's is tested with `truthy`.
   defp condition({:not, value}, state) do
     {helper, value} = condition(value, state)
@@ -182,6 +243,13 @@ defmodule Braces.Handlebars.FromIR do
     end
   end
 
+  defp expression({:get, value, keys}, state) do
+    Enum.reduce(keys, expression(value, state), fn key, object ->
+      key = if is_binary(key), do: string(key), else: expression(key, state)
+      sub("lookup", [object, key])
+    end)
+  end
+
   defp expression({:data, name}, _state), do: path([name], data: true)
 
   defp expression({:loop, field, up}, state) do
@@ -219,6 +287,30 @@ defmodule Braces.Handlebars.FromIR do
 
   defp expression({:not, value}, state), do: sub("not", [truth(value, state)])
 
+  defp expression({:cond, _test, _a, _b}, _state),
+    do: unsupported("Handlebars has no inline if: write {{#if}} around the output")
+
+  defp expression({:call, "undefined_test", [{:literal, name}], _kwargs}, _state),
+    do: unsupported("The test \"#{name}\" isn't supported")
+
+  defp expression({:call, "tuple", _items, _kwargs}, _state),
+    do: unsupported("Handlebars has no list literals")
+
+  defp expression({kind, _items}, _state) when kind in [:list, :map],
+    do: unsupported("Handlebars has no list or map literals")
+
+  defp expression({:macro_call, name, _args, _kwargs, _caller}, _state),
+    do: unsupported("Handlebars has no macros: #{name} can't be converted")
+
+  defp expression({:caller, _args}, _state), do: unsupported("Handlebars has no macros")
+  defp expression({:changed, _args}, _state), do: unsupported("Handlebars has no loop.changed()")
+
+  defp expression({:collect, _list, _bind, _expression}, _state),
+    do: unsupported("Handlebars can't map a list by an expression")
+
+  defp expression({:select, _list, _bind, _condition}, _state),
+    do: unsupported("Handlebars has no loop filters: write {{#if}} inside the loop")
+
   defp expression({op, a, b}, state) when op in [:and, :or],
     do: sub(Atom.to_string(op), [truth(a, state), truth(b, state)])
 
@@ -233,6 +325,12 @@ defmodule Braces.Handlebars.FromIR do
 
     sub("default", [expression(value, state), expression(fallback, state)], hash)
   end
+
+  defp expression({:call, "python_slice", _args, _kwargs}, _state),
+    do: unsupported("Handlebars has no slices like Python's")
+
+  defp expression({:call, "range", _args, _kwargs}, _state),
+    do: unsupported("Handlebars has no range")
 
   defp expression({:call, name, args, kwargs}, state) do
     sub(
@@ -339,6 +437,25 @@ defmodule Braces.Handlebars.FromIR do
 
   defp text(value), do: %AST.ContentStatement{value: value, original: value}
   defp string(value), do: %AST.StringLiteral{value: value, original: value}
+
+  defp partial_name({:literal, name}) when is_binary(name), do: path([name])
+  defp partial_name(_name), do: unsupported("A partial's name must be a string")
+
+  defp partial_block(name, body) do
+    %AST.PartialBlockStatement{
+      name: partial_name(if(is_binary(name), do: {:literal, name}, else: name)),
+      program: %AST.Program{body: body},
+      open_strip: %{open: false, close: false},
+      close_strip: %{open: false, close: false}
+    }
+  end
+
+  defp strip_at({:at, _loc, statement}), do: strip_at(statement)
+  defp strip_at(statement), do: statement
+
+  defp blank_text?({:at, _loc, statement}), do: blank_text?(statement)
+  defp blank_text?({:text, text}), do: String.trim(text) == ""
+  defp blank_text?(_statement), do: false
   defp number(value), do: %AST.NumberLiteral{value: value, original: to_string(value)}
 
   defp path(parts, opts \\ []) do

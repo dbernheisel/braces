@@ -1,6 +1,6 @@
 defmodule Braces.Liquid.FromIR do
   @moduledoc false
-  # Prints a Braces.IR as Liquid that Solid renders as the template's language renders it.
+  # Prints a Braces.IR as Liquid that renders as the template's language renders it.
   #
   # Liquid's conditions are left as they are for a Liquid template. Another language's truth
   # is tested in full: `x == nil or x == false or x == 0 or …`, which Liquid groups from the
@@ -13,7 +13,7 @@ defmodule Braces.Liquid.FromIR do
 
   alias Braces.{ConversionError, IR}
 
-  @escape ~s( | escape | replace: "&#39;", "&#x27;" | replace: "`", "&#x60;" | replace: "=", "&#x3D;")
+  @escape ~s( | escape | replace: "&#34;", "&quot;" | replace: "&#39;", "&#x27;" | replace: "`", "&#x60;" | replace: "=", "&#x3D;")
   @keywords ~w(empty blank nil null true false and or contains forloop tablerowloop)
   @reserved ~r/\A__(joined|value|each)_[0-9]+\z/
 
@@ -60,6 +60,9 @@ defmodule Braces.Liquid.FromIR do
     "modulo" => "modulo",
     "round" => "round",
     "abs" => "abs",
+    "sum" => "sum",
+    "sum:liquid" => "sum",
+    "map:liquid" => "map",
     "strftime" => "date"
   }
 
@@ -86,7 +89,7 @@ defmodule Braces.Liquid.FromIR do
   end
 
   # Items are {:text, text}, written as text, and {:liquid, iodata, blank?}, where blank? says
-  # whether Solid would take the tag as having no output.
+  # whether Shopify's Liquid would take the tag as having no output.
 
   defp statements(body, state) do
     {items, state} = Enum.map_reduce(body, state, &statement/2)
@@ -187,6 +190,11 @@ defmodule Braces.Liquid.FromIR do
     {pre ++ [{:liquid, ["{% assign ", name, " = ", value, " %}"], true}], state}
   end
 
+  # A with's names, written where they're read in its body, as Liquid's assigns would last
+  # past it.
+  defp statement({:let, _bindings, _body} = let, state),
+    do: statements(IR.Inline.inline(%IR{body: [let]}).body, state)
+
   defp statement({:capture, name, body}, state) do
     check_name(name)
     {items, state} = statements(body, state)
@@ -199,6 +207,38 @@ defmodule Braces.Liquid.FromIR do
 
   defp statement(control, state) when control in [:break, :continue],
     do: {[{:liquid, ["{% ", Atom.to_string(control), " %}"], true}], state}
+
+  defp statement({:extends, name, body, _rest}, state) do
+    {pre, name, state} = value(name, state)
+    {items, state} = statements(body, state)
+    {pre ++ [{:liquid, ["{% layout ", name, " %}"], false} | items], state}
+  end
+
+  defp statement({:block, name, body}, state) do
+    {items, state} = statements(body, state)
+    open = if name, do: ["{% block ", name, " %}"], else: "{% block %}"
+    {[{:liquid, [open, Enum.map(items, &render/1), "{% endblock %}"], false}], state}
+  end
+
+  defp statement({:macro, name, _params, _body}, _state),
+    do: unsupported("Liquid has no macros: #{name} can't be converted")
+
+  defp statement(:super, state), do: {[{:liquid, "{{ block.super }}", false}], state}
+
+  # Liquid's include sees the template's variables; render, only what it's given.
+  defp statement({:include, name, bindings, scope}, state) do
+    {pre, name, state} = value(name, state)
+
+    {pre, args, state} =
+      Enum.reduce(bindings, {pre, [], state}, fn {key, value}, {pre, args, state} ->
+        check_name(key)
+        {more, value, state} = value(value, state)
+        {pre ++ more, args ++ [[", ", key, ": ", value]], state}
+      end)
+
+    tag = if scope == :isolated, do: "render ", else: "include "
+    {pre ++ [{:liquid, ["{% ", tag, name, args, " %}"], false}], state}
+  end
 
   defp bind_name({:item, name}), do: name
   defp bind_name({:pair, _key, name}), do: name
@@ -482,6 +522,22 @@ defmodule Braces.Liquid.FromIR do
     end
   end
 
+  # Braces.IR's map and sum of an `attribute`: Liquid's `map: "key"` and `sum: "key"`.
+  defp value({:call, name, [input], [{"attribute", attribute}]}, state)
+       when name in ["map", "sum"],
+       do: value({:call, name <> ":liquid", [input, attribute], []}, state)
+
+  defp value({:call, name, args, kwargs}, _state)
+       when name == "map" or (name == "sum" and (kwargs != [] or length(args) > 1)),
+       do: unsupported("Liquid's #{name} takes only a key")
+
+  defp value({:call, "join", [input], []}, state),
+    do: value({:call, "join", [input, {:literal, ""}], []}, state)
+
+  defp value({:call, name, [input, property, {:literal, nil}], [{"null", _true}]}, state)
+       when name in ~w(where reject has find find_index),
+       do: value({:call, name, [input, property, {:literal, nil}], []}, state)
+
   defp value({:call, name, [input | args], kwargs}, state) when is_map_key(@filters, name) do
     if kwargs != [], do: unsupported("Liquid's filters take no named arguments")
     {pre, input, state} = value(input, state)
@@ -496,11 +552,62 @@ defmodule Braces.Liquid.FromIR do
     {pre ++ pre_args, [input, " | ", @filters[name], arguments], state}
   end
 
+  # Braces.IR's sort: Liquid's sort when it's case-sensitive, and sort_natural when it isn't.
+  defp value({:call, "sort", [input], kwargs}, state) do
+    flag = fn key ->
+      case List.keyfind(kwargs, key, 0) do
+        nil -> false
+        {_key, {:literal, value}} -> value in [true, "true"]
+        {_key, _value} -> unsupported("Liquid's sort can't take #{key} from a variable")
+      end
+    end
+
+    {pre, input, state} = value(input, state)
+
+    {pre_attribute, attribute, state} =
+      case List.keyfind(kwargs, "attribute", 0) do
+        nil ->
+          {[], [], state}
+
+        {_key, attribute} ->
+          {pre, attribute, state} = operand(attribute, state)
+          {pre, [": ", attribute], state}
+      end
+
+    name = if flag.("case_sensitive"), do: "sort", else: "sort_natural"
+    reverse = if flag.("reverse"), do: " | reverse", else: []
+    {pre ++ pre_attribute, [input, " | ", name, attribute, reverse], state}
+  end
+
+  defp value({:call, "tuple", _items, _kwargs}, _state),
+    do: unsupported("Liquid has no list literals")
+
   defp value({:call, name, _args, _kwargs} = expression, state) do
     if is_map_key(@comparisons, name) or name in ["is", "truthy"],
       do: boolean_value(expression, state),
       else: unsupported("Liquid has no filter like Braces.Filters' #{name}")
   end
+
+  defp value({:cond, _test, _a, _b}, _state),
+    do: unsupported("Liquid has no inline if: write {% if %} around the output")
+
+  defp value({kind, _items}, _state) when kind in [:list, :map],
+    do: unsupported("Liquid has no list or map literals")
+
+  defp value({:macro_call, name, _args, _kwargs, _caller}, _state),
+    do: unsupported("Liquid has no macros: #{name} can't be converted")
+
+  defp value({:caller, _args}, _state), do: unsupported("Liquid has no macros")
+  defp value({:changed, _args}, _state), do: unsupported("Liquid has no loop.changed()")
+
+  defp value({:get, _value, _segments}, _state),
+    do: unsupported("Liquid can't read a key of a value it computes: assign the value first")
+
+  defp value({:collect, _list, _bind, _expression}, _state),
+    do: unsupported("Liquid can't write a list mapped by an expression")
+
+  defp value({:select, _list, _bind, _condition}, _state),
+    do: unsupported("Liquid has no loop filters: write {% if %} inside the loop")
 
   defp value(expression, state) when elem(expression, 0) in [:not, :and, :or],
     do: boolean_value(expression, state)
@@ -588,11 +695,12 @@ defmodule Braces.Liquid.FromIR do
       do: unsupported("#{inspect(name)} can't be a Liquid variable")
   end
 
+  # A string as LiquidJS reads one, its backslashes and quotes escaped.
   defp string(text) do
     cond do
-      not String.contains?(text, "\"") -> [?", text, ?"]
-      not String.contains?(text, "'") -> [?', text, ?']
-      true -> unsupported("A name with both kinds of quotes isn't supported")
+      not String.contains?(text, ["\"", "\\"]) -> [?", text, ?"]
+      not String.contains?(text, ["'", "\\"]) -> [?', text, ?']
+      true -> [?", String.replace(text, ["\\", "\""], &("\\" <> &1)), ?"]
     end
   end
 
@@ -619,7 +727,7 @@ defmodule Braces.Liquid.FromIR do
     {:liquid, liquid, Enum.all?(bodies, &blank?/1)}
   end
 
-  # Solid drops the whitespace of a block with no output: write it as output.
+  # Shopify's Liquid drops the whitespace of a block with no output: write it as output.
   defp keep_whitespace(nil), do: nil
 
   defp keep_whitespace(items) do

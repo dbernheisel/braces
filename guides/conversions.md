@@ -88,6 +88,13 @@ another way, the conversion writes it that way:
 - **Computed keys in Handlebars**, `a[key]`, written `(lookup a key)`, and **names Handlebars
   would call as helpers**, written `{{this.title}}`.
 - **`+` in Django**, written with the `add` filter, and a reversed loop with `reversed`.
+- **`{% with %}`** in Liquid, Handlebars, Nunjucks and Tera, whose names would outlast the
+  block or which have none: its values are written where they're read. Jinja, Django and
+  Twig keep their own `{% with %}`.
+- **Recursive loops**, `{% for … recursive %}` and `loop(children)`, which Jinja reads as a
+  macro that calls itself, written as one in Nunjucks and Twig.
+- **`{% autoescape %}`**, which escapes each value in it, or doesn't, as the values are
+  written in any target.
 
 ## What can't be converted
 
@@ -95,12 +102,23 @@ A `Braces.ConversionError` names what the target can't say. The common ones:
 
 - **A variable whose value depends on which way an `if` or a loop went**, read where Handlebars
   or Django would have to write it in place.
-- **Partials, includes, macros and custom block helpers**, in any language.
+- **Includes with a context or arguments, and custom block helpers**, in any language.
+- **Macros, `{% call %}`, inline ifs, list and map literals and `range`** outside the Jinja
+  family, and **`{% break %}` and `{% continue %}`** outside Jinja, Tera and Liquid. Twig has
+  no `{% call %}`, and Django none of them.
 - **Grouping in Django output values**, and Django's missing `-`, `*` and `~`.
 - **Mustache's sections in Liquid**, which can't tell a list from a map.
 - **Liquid's `blank`** outside Liquid and Handlebars, and **Liquid's `tablerow`, `cycle`,
   `increment`, `ranges`, and loop `limit` and `offset`**.
 - **Filters** a target has no equivalent for, such as Tera's keyword arguments in Liquid.
+- **A sort that ignores case** in Twig, Tera and Django, whose sorts tell case apart, and a
+  sort by a key in Twig.
+- **Keys read off a computed value**, `(a ~ b).c`, in Liquid and Django.
+- **`{% filter %}` blocks** in Handlebars and Django, which can't filter written text, and
+  **`loop.changed()`, `loop.previtem` and `loop.nextitem`** outside Jinja and HubL, and
+  `{% set outer = loop %}` outside Jinja, HubL and Nunjucks.
+- **Python's slices**, `xs[1:3]`, outside Jinja and HubL, and **`//` and `**`** in Liquid,
+  Django and Tera.
 
 ## Known differences
 
@@ -108,8 +126,8 @@ A few values render differently, because the target engine treats the data diffe
 the template can't see it:
 
 - **Values written as text.** A list, a map, a boolean or a float is written the way the
-  target writes it, `['a', 'b']` in Jinja and `a,b` in Handlebars, `True` in Python and
-  `true` elsewhere. From Handlebars to Liquid, lists are joined as JavaScript joins them.
+  target writes it, `['a', 'b']` in Jinja and `a,b` in Handlebars, `True` in Python, `1` in
+  Twig and `true` elsewhere. `4 / 2` is `2.0` in Jinja and `2` elsewhere. From Handlebars to Liquid, lists are joined as JavaScript joins them.
 - **Comparing numbers with strings.** `Braces.Filters`' `eq`, which Handlebars output uses, takes
   `"1"` as equal to `1`, as Twig does, where Jinja and Liquid don't.
 - **Entities.** Each engine escapes with its own entities: `&#39;`, `&#x27;` or `&#34;`, the
@@ -124,8 +142,13 @@ the template can't see it:
 - **Django's `x.items`.** Django tests a map with `x.items is not None`, which Django reads
   as the map's method. `Braces.Django`'s own renderer reads `items` as a key.
 
+- **Liquid's `map` and `sum`** take a key, and convert to Jinja's with `attribute=`; Jinja's
+  `map("upper")`, which calls a filter, can't be converted to Liquid.
+- **Ties in a reversed sort.** Jinja's `sort(reverse=true)` keeps items that sort the same,
+  `A` and `a`, in their order; Liquid's `sort | reverse` turns them around too.
+
 ## How it's tested
 
 Conversions are tested by rendering the source and the converted template with the same
 data: with Braces' renderers in the test suite, and, while developing, with Python's Jinja2
-and Django, Node's Nunjucks and twig.js, and Solid, for every pair of languages.
+and Django, and Node's Nunjucks, twig.js and LiquidJS, for every pair of languages.

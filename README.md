@@ -56,7 +56,6 @@ The integrations are defined when their optional dependencies are installed:
 | `phoenix_template` | Phoenix engines for each language |
 | `phoenix_live_view` | `Braces.Handlebars.HTML`, to render Handlebars in HEEx |
 | `phoenix_html` | `Braces.Handlebars.safe/1` values as safe HTML |
-| `solid` 1.4 or later | Liquid: rendering, `.liquid` templates, and converting from and to Liquid |
 
 ## Quick start
 
@@ -128,8 +127,8 @@ Converting:
 - [Email providers](guides/email-providers.md): templates from Mailchimp, Postmark, SendGrid,
   HubSpot and Klaviyo.
 - [Liquid to Handlebars](guides/liquid-to-handlebars.md) and
-  [Handlebars to Liquid](guides/handlebars-to-liquid.md): Liquid rendered by way of Handlebars,
-  and Handlebars written as Liquid.
+  [Handlebars to Liquid](guides/handlebars-to-liquid.md): Liquid written as Handlebars, and
+  Handlebars written as Liquid.
 
 Integrations:
 
@@ -164,11 +163,14 @@ doesn't need NimbleParsec at runtime. After changing the grammar, regenerate it:
 mix compile.nimble
 ```
 
-The tests render with Handlebars.js and with Solid, so they need Node.js and the packages pinned in
-`test/js/package.json`:
+The tests compare Braces with Handlebars.js, LiquidJS and Python's Jinja2, so they need
+Node.js and the packages pinned in `test/js/package.json`, and Python with
+`test/python/requirements.txt`:
 
 ```sh
 npm ci --prefix test/js
+uv venv test/python/.venv
+uv pip install --python test/python/.venv -r test/python/requirements.txt
 ```
 
 `mix precommit` compiles with warnings as errors, checks for unused dependencies and
@@ -178,5 +180,6 @@ The upstream fixtures are rebuilt from checkouts of the upstream projects:
 
 ```sh
 node test/js/extract_handlebars_corpus.js <handlebars.js checkout> test/fixtures/handlebars_js_corpus.json
-mix run scripts/extract_solid_corpus.exs <solid checkout>
+scripts/extract_liquidjs_corpus.sh <liquidjs checkout>
+scripts/extract_jinja_corpus.sh <jinja checkout>
 ```

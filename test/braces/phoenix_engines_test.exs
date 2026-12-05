@@ -40,23 +40,23 @@ defmodule Braces.PhoenixEnginesTest do
       assigns = %{first_name: "<ada>", items: @items, site: "S", bio: "<b>bio</b>"}
 
       assert Phoenix.Template.render_to_string(Templates, "jinja_welcome", "html", assigns) ==
-               "<p>Hi &lt;Ada&gt;</p><li>1. &lt;Tea&gt; S</li><li>2. Cake S</li><b>bio</b>\n"
+               "<p>Hi &lt;Ada&gt;</p><li>1. &lt;Tea&gt; S</li><li>2. Cake S</li><b>bio</b>"
 
       assert Phoenix.Template.render_to_string(Templates, "jinja_welcome", "html",
                first_name: "a",
                items: []
              ) ==
-               "<p>Hi A</p>none\n"
+               "<p>Hi A</p>none"
     end
 
     test "writes text formats as they are" do
       assert IO.iodata_to_binary(Templates.jinja_plain(%{first_name: "<Ada>"})) ==
-               "Hi <Ada> & welcome\n"
+               "Hi <Ada> & welcome"
     end
   end
 
   describe "Braces.Liquid.Phoenix.Engine" do
-    test "renders .html.liquid, with Solid computing its values, escaped" do
+    test "renders .html.liquid, escaped" do
       assigns = %{first_name: "<ada>", items: @items}
 
       assert Phoenix.Template.render_to_string(Templates, "liquid_welcome", "html", assigns) ==
@@ -95,15 +95,32 @@ defmodule Braces.PhoenixEnginesTest do
     assert render.("mustachio_hi", person: %{name: "<Bo>"}) == "Hi &lt;Bo&gt;\n"
   end
 
+  describe "layouts and includes" do
+    test "a template extends and includes templates by their path from its directory" do
+      assert Phoenix.Template.render_to_string(Templates, "jinja_page", "html",
+               first_name: "<Ada>"
+             ) == "<main>Hi &lt;Ada&gt; <c>&lt;Ada&gt;</c></main>"
+
+      assert Phoenix.Template.render_to_string(Templates, "liquid_page", "html",
+               first_name: "<Ada>"
+             ) == "<main>Hi &lt;Ada&gt; <c>&lt;Ada&gt;</c></main>\n"
+    end
+
+    test "a layout renders on its own with its blocks' content" do
+      assert Phoenix.Template.render_to_string(Templates, "jinja_layout", "html", []) ==
+               "<main>default</main>"
+    end
+  end
+
   @tag :tmp_dir
   test "templates that don't parse or convert fail compilation at their line", %{tmp_dir: dir} do
     for {file, source, message} <- [
           {"bad.html.mustache", "a\n{{#x}}", "Mustache template error: Section x isn't closed"},
           {"bad.html.jinja", "a\n{% include \"x\" %}",
-           "Jinja template error: The tag {% include %} isn't supported"},
+           ~s(Jinja template error: "x" isn't one of the templates given)},
           {"bad.html.liquid", "a\n{% if %}", "Liquid template error:"},
           {"bad.html.mailchimp", "a\n*|END:IF|*", "Mailchimp template error:"},
-          {"bad.html.hubl", "a\n{% macro x() %}{% endmacro %}", "HubL template error:"}
+          {"bad.html.hubl", "a\n{% trans %}{% endtrans %}", "HubL template error:"}
         ] do
       File.write!(Path.join(dir, file), source)
 

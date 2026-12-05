@@ -27,12 +27,18 @@ defmodule Braces.Django do
       `forloop.counter`, `counter0`, `revcounter`, `revcounter0`, `first`, `last` and
       `parentloop`.
     * `{% comment %}` and `{% verbatim %}`.
+    * `dictsort:"key"` and `dictsortreversed:"key"`.
+    * `{% with a=1 b=x %}` and `{% with x as a %}`, and `{% autoescape on %}` and
+      `{% autoescape off %}`.
 
-  Values are HTML-escaped, as Django escapes them, except with `|safe`. `default` replaces any
+  Values are written as Python writes them, `True` and `['a', 1]`, and HTML-escaped, as Django escapes them, except with `|safe`. `default` replaces any
   value that's false, as in Django.
 
-  `{% with %}`, `{% cycle %}`, `{% include %}`, `{% extends %}`, `{% load %}` and the other
-  tags are a `Braces.ConversionError` with the tag's line and column. Klaviyo's templates are Django's:
+  `{% extends %}`, `{% block %}` with `{{ block.super }}`, and
+  `{% include "card.html" with name=value only %}` render with the templates given as
+  `templates:` (see [Layouts and includes](layouts.md)). `{% cycle %}`,
+  `{% load %}` and the other tags are a `Braces.ConversionError` with the tag's line and
+  column. Klaviyo's templates are Django's:
   render them with this module. Klaviyo's own tags, such as `{% unsubscribe %}`, `{% web_view %}`
   and `{% current_year %}`, are a `Braces.ConversionError` too; its filters, such as
   `lookup` and `format_date_string`, are in `Braces.Filters`.

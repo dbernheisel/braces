@@ -49,10 +49,42 @@ if Code.ensure_loaded?(Phoenix.Template) do
     with `helpers`, as Phoenix's engines do.
     """
     def compile(path, name, module, language, helpers) do
+      if module.__runtime__(),
+        do: compile_ir(path, name, module, language, helpers),
+        else: compile_handlebars(path, name, module, language, helpers)
+    end
+
+    # A language rendered from its Braces.IR: the IR is compiled into the module.
+    defp compile_ir(path, name, module, language, helpers) do
+      output = output(path, name)
+      opts = [templates: &load(path, &1), escape: output != :text]
+
+      ir =
+        case path |> File.read!() |> Braces.Template.__ir__(module, opts) do
+          {:ok, ir} -> ir
+          {:error, error} -> compile_error!(path, language, error)
+        end
+
+      quote do
+        case Braces.IR.Renderer.render(
+               unquote(Macro.escape(ir)),
+               var!(assigns),
+               unquote(module.__runtime__()),
+               helpers: unquote(helpers)
+             ) do
+          {:ok, iodata} -> Braces.Phoenix.result(iodata, unquote(output))
+          {:error, error} -> raise error
+        end
+      end
+    end
+
+    defp compile_handlebars(path, name, module, language, helpers) do
       output = output(path, name)
 
       source =
-        case path |> File.read!() |> module.convert() do
+        case path
+             |> File.read!()
+             |> Braces.Template.__convert__(module, templates: &load(path, &1)) do
           {:ok, source} -> source
           {:error, error} -> compile_error!(path, language, error)
         end
@@ -77,6 +109,22 @@ if Code.ensure_loaded?(Phoenix.Template) do
           unquote(output),
           strict: false
         )
+      end
+    end
+
+    # A template that one extends or includes: its name is a path from the template's
+    # directory, with or without the template's extensions (`.html.jinja`).
+    defp load(path, name) do
+      dir = Path.dirname(path)
+      [_base | extensions] = path |> Path.basename() |> String.split(".")
+      extension = Enum.map_join(extensions, &("." <> &1))
+
+      [name, name <> extension]
+      |> Enum.map(&Path.expand(&1, dir))
+      |> Enum.find(&File.regular?/1)
+      |> case do
+        nil -> :error
+        file -> {:ok, File.read!(file)}
       end
     end
 

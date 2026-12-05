@@ -29,10 +29,15 @@ defmodule Braces.Tera do
     * Its tests: `starting_with`, `ending_with`, `containing`, `object`, `iterable`.
     * `default` replaces only a missing value.
     * `{% set %}` sets a variable for the loop it's in, and `{% set_global %}` for the template.
+    * `sort(attribute="name")`, telling case apart.
+    * `range(end=5)`, with `start=` and `step_by=`, arrays, `[1, x]`, and `{% break %}` and
+      `{% continue %}`.
 
   Values are HTML-escaped, as Tera escapes them in HTML files, except with `| safe`. Macros,
-  `{% include %}`, `{% extends %}` and blocks, and the other tags are a
-  `Braces.ConversionError` with the tag's line and column.
+  which Tera imports from other files, and the other tags are a `Braces.ConversionError` with
+  the tag's line and column.
+  `{% extends %}`, `{% block %}` with `{{ super() }}`, and `{% include %}` render with the
+  templates given as `templates:`; see [Layouts and includes](layouts.md).
   """
 
   use Braces.Jinja.Language, dialect: :tera, sigil: "TERA", name: "Tera"

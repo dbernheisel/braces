@@ -98,8 +98,7 @@ config :phoenix_template, :template_engines,
 `welcome.html.jinja`, `welcome.html.liquid` and the others then work as `welcome.html.hbs`
 does: compiled with your module, so a template that doesn't parse fails the build at its
 line, escaped in HTML formats, and written as it is in others. Each renders as its module's
-`render/3` does, with its own language's rules: a missing value renders nothing. The Liquid
-engine needs `solid`.
+`render/3` does, with its own language's rules: a missing value renders nothing.
 
 To compile a template inside a module instead of from a file, use its language's sigil,
 such as `~JINJA` (`import Braces.Jinja, only: :sigils`), and render it with

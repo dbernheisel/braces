@@ -117,7 +117,7 @@ defmodule Braces.ToLiquidTest do
       )
     end
 
-    test "whitespace in blocks is kept, though Solid removes it from blocks with no output" do
+    test "whitespace in blocks is kept, though Shopify's Liquid removes it from blocks with no output" do
       data = [%{"a" => true, "l" => [1, 2]}, %{"a" => false, "l" => []}]
 
       assert_to_liquid(
@@ -163,7 +163,7 @@ defmodule Braces.ToLiquidTest do
     ]
     @in_each ["{{this.a}}", "{{../a}}", "{{@index}}", "{{@first}}", "{{@last}}", "{{b}}"]
 
-    property "converted Handlebars renders in Solid as Handlebars.js renders it" do
+    property "converted Handlebars renders as Liquid as Handlebars.js renders it" do
       check all(
               templates <- list_of(template(), min_length: 1, max_length: 8),
               datasets <- list_of(data(), min_length: 1, max_length: 3),
@@ -257,8 +257,10 @@ defmodule Braces.ToLiquidTest do
 
   test "what can't be converted is an error with its line and column" do
     for {handlebars, description, line, column} <- [
-          {"{{> footer}}", "Partials aren't supported", 1, 0},
-          {"a\n {{#> layout}}x{{/layout}}", "Partials aren't supported", 2, 1},
+          {"{{> footer this}}",
+           "A partial with a context or arguments, or a dynamic name, isn't supported", 1, 0},
+          {"a\n {{#> layout this}}x{{/layout}}",
+           "A partial with a context or arguments, or a dynamic name, isn't supported", 2, 1},
           {"{{name key=1}}", "Liquid has no filter like Braces.Filters' name", 1, 0},
           {"{{custom a}}", "Liquid has no filter like Braces.Filters' custom", 1, 0},
           {"{{#upper}}x{{/upper}}",
@@ -273,7 +275,6 @@ defmodule Braces.ToLiquidTest do
           {"{{@partial-block}}", "@partial-block isn't supported", 1, 0},
           {"{{lookup}}", "{{lookup}} calls Handlebars' lookup helper", 1, 0},
           {"{{*decorator}}", "Decorators aren't supported", 1, 0},
-          {"{{[a'\"b]}}", "A name with both kinds of quotes isn't supported", 1, 0},
           {"{{#if a}}x{{/if}}{{__joined_1}}",
            "Names like __joined_1 and __value_1 are reserved for the Liquid's own variables", 1,
            17},
@@ -301,15 +302,15 @@ defmodule Braces.ToLiquidTest do
           helpers: Braces.Filters
         )
 
-      assert liquid |> Solid.parse!() |> Solid.render!(data) |> IO.iodata_to_binary() == expected
+      assert Braces.LiquidCase.render_liquid(liquid, data) == {:ok, expected}
     end
   end
 
   test "to_liquid! raises" do
     assert_raise Braces.ConversionError,
-                 "Partials aren't supported on line 1, column 0",
+                 "A partial with a context or arguments, or a dynamic name, isn't supported on line 1, column 0",
                  fn ->
-                   "{{> p}}" |> Braces.Handlebars.parse!() |> Braces.Handlebars.to_liquid!()
+                   "{{> p this}}" |> Braces.Handlebars.parse!() |> Braces.Handlebars.to_liquid!()
                  end
   end
 
@@ -317,16 +318,15 @@ defmodule Braces.ToLiquidTest do
     liquid =
       "{% for item in items %}{% if item.price > 1 %}{{ item.name | upcase }}{% endif %}{% endfor %}"
 
-    # Solid doesn't escape, so the round trip renders the same only without escaping.
-    conversion = Braces.Handlebars.from_liquid!(liquid, escape: false)
-    back = Braces.Handlebars.to_liquid!(Braces.Handlebars.parse!(conversion.handlebars))
+    back =
+      liquid
+      |> Braces.Liquid.convert!(escape: false)
+      |> Braces.Handlebars.parse!()
+      |> Braces.Handlebars.to_liquid!()
 
     for data <- @lists, is_list(data["items"]), Enum.all?(data["items"], &is_map/1) do
-      {:ok, variables} = Braces.Liquid.render_variables(conversion, data)
-      expected = liquid |> Solid.parse!() |> Solid.render!(data) |> IO.iodata_to_binary()
-
-      assert back |> Solid.parse!() |> Solid.render!(variables) |> IO.iodata_to_binary() ==
-               expected
+      assert Braces.LiquidCase.render_liquid(back, data) ==
+               Braces.LiquidCase.render_liquid(liquid, data)
     end
   end
 end

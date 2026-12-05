@@ -47,7 +47,8 @@ defmodule Braces.Jinja.Language do
         language: dialect,
         name: name,
         sigil: sigil,
-        helpers: [Braces.Filters]
+        helpers: [Braces.Filters],
+        runtime: Module.concat(Braces.Jinja.Runtime, Macro.camelize(Atom.to_string(dialect)))
     end
   end
 end

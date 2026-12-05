@@ -35,6 +35,23 @@ defmodule Braces.IR do
       of a list, once with a true value as the context, or, inverted, once when it's false.
     * `{:assign, name, expression}` and `{:capture, name, body}`: set a variable.
     * `:break` and `:continue`, in a loop.
+    * `{:let, [{name, value}], body}`: `body` with variables set to the values, which have
+      what they had before after it, as Jinja's and Django's `{% with %}`.
+    * `{:macro, name, params, body}`: defines the macro `name`, whose `params` are
+      `[{name, default}]`, with `nil` for no default. It's called with `:macro_call`.
+    * `{:block, name, body}`: a layout's block, which a template that extends the layout
+      replaces with its own block of that name, or `body`. `name` is `nil` for the block a
+      template's content outside its blocks goes in, as LiquidJS's `{% block %}` and
+      Handlebars' `{{> @partial-block}}`.
+    * `:super`, in a block: the block it replaces.
+    * `{:extends, name, body, rest}`: the layout `name` names, with the blocks of `body`
+      in place of its own. `rest` says what `body` has outside its blocks is: `:ignore`d,
+      but for the variables it sets, as in Jinja, or the layout's `:block` with no name.
+    * `{:include, name, bindings, scope}`: the template `name` names, with `bindings`,
+      `[{name, expression}]`, set for it. `scope` says what it sees and sets: `:context`,
+      the including template's variables, setting its own, as Jinja's include; `:shared`,
+      setting them for the including template too, as Liquid's include; or `:isolated`, only
+      its bindings, as Liquid's render.
     * `{:at, %{line: line, column: column}, statement}`: where a statement is in the source,
       for errors.
 
@@ -45,6 +62,8 @@ defmodule Braces.IR do
       an expression. `base` is `:this`, the context; `{:up, n}`, the context `n` changes out;
       `:root`, the template's data; `{:local, name}`, a variable; or `:search`, the first
       context out from this one that has the first segment, as Mustache looks names up.
+    * `{:get, value, segments}`: a value read through `segments` from the value of an
+      expression, as `{'a': x}.a` and `(a ~ b).c`.
     * `{:data, name}`: a Handlebars data variable, `@name`.
     * `{:loop, field, up}`: a loop's `:index0`, `:index` (from 1), `:revindex0`, `:revindex`
       (from 1), `:first`, `:last`, `:length` or `:key`, of the loop `up` loops out.
@@ -54,7 +73,14 @@ defmodule Braces.IR do
       `:falsy` (false by the template's `truth`), or `:empty` (`nil`, `false`, `""`, `[]` or
       `%{}`).
     * `{:call, name, arguments, keyword_arguments}`: a filter, function or operator, by its
-      name in `Braces.Filters`: `{{ a + b }}` is `{:call, "add", [a, b], []}`.
+      name in `Braces.Filters`: `{{ a + b }}` is `{:call, "add", [a, b], []}`. `"range"` is
+      Python's range, which stops before its end, and `"liquid_range"` Liquid's, which ends
+      with it.
+    * `{:cond, test, a, b}`: `a` when `test` is true, otherwise `b`.
+    * `{:list, items}` and `{:map, [{key, value}]}`: a list and a map of expressions.
+    * `{:macro_call, name, arguments, keyword_arguments, caller}`: what the macro `name`
+      writes, as safe HTML. `caller` is `nil`, or `{params, body}`, the body that the macro
+      writes for `{:caller, arguments}`, with its params set from those arguments.
   """
 
   defstruct body: [], truth: :handlebars, language: nil
@@ -87,6 +113,33 @@ defmodule Braces.IR do
   def truthy?(map, _truth) when map == %{}, do: false
   def truthy?("0", :php), do: false
   def truthy?(_value, _truth), do: true
+
+  @doc false
+  # A template read from Liquid, with `.size`, `.first` and `.last` at the end of a path as
+  # the calls that give a list's length and ends, for languages whose paths don't.
+  def liquid_properties(%__MODULE__{language: :liquid} = ir),
+    do: %{ir | body: liquid_properties(ir.body)}
+
+  def liquid_properties(%__MODULE__{} = ir), do: ir
+
+  def liquid_properties({:path, base, segments}) when segments != [] do
+    {init, [last]} = Enum.split(segments, -1)
+
+    case {init, last} do
+      {[_ | _], property} when property in ["size", "first", "last"] ->
+        name = if property == "size", do: "length", else: property
+        {:call, name, [{:path, base, liquid_properties(init)}], []}
+
+      _other ->
+        {:path, base, liquid_properties(segments)}
+    end
+  end
+
+  def liquid_properties(tuple) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> Enum.map(&liquid_properties/1) |> List.to_tuple()
+
+  def liquid_properties(list) when is_list(list), do: Enum.map(list, &liquid_properties/1)
+  def liquid_properties(other), do: other
 
   @doc false
   # An expression read from `contexts` contexts and `loops` loops inside where it was written.

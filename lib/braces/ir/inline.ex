@@ -31,6 +31,17 @@ defmodule Braces.IR.Inline do
   defp statement({:assign, name, value}, state),
     do: {[], put_var(state, name, {:value, expression(value, state), here(state)})}
 
+  # A with's names, written where they're read in its body, and what they were after it.
+  defp statement({:let, bindings, body}, state) do
+    inner =
+      Enum.reduce(bindings, state, fn {name, value}, inner ->
+        put_var(inner, name, {:value, expression(value, state), here(state)})
+      end)
+
+    {body, inner} = statements(body, inner)
+    {body, %{inner | vars: state.vars}}
+  end
+
   defp statement({:capture, name, body}, state) do
     {body, state} = statements(body, state)
     {[], put_var(state, name, {:capture, body, here(state)})}
@@ -89,6 +100,22 @@ defmodule Braces.IR.Inline do
     {[{:section, value, inverted, body}], after_block(original, state)}
   end
 
+  # A block's variables are the template's: a layout's blocks are written in its order.
+  defp statement({:block, name, body}, state) do
+    {body, state} = statements(body, state)
+    {[{:block, name, body}], state}
+  end
+
+  defp statement({:extends, name, body, rest}, state) do
+    {body, state} = statements(body, state)
+    {[{:extends, name, body, rest}], state}
+  end
+
+  defp statement({:include, name, bindings, scope}, state) do
+    bindings = Enum.map(bindings, fn {key, value} -> {key, expression(value, state)} end)
+    {[{:include, name, bindings, scope}], state}
+  end
+
   defp statement(statement, state), do: {[statement], state}
 
   defp block(body, state), do: body |> statements(state) |> elem(0)
@@ -133,7 +160,10 @@ defmodule Braces.IR.Inline do
         unsupported("#{name} has the value of whichever way an if or a loop went")
 
       %{^name => {:capture, _body, _at}} ->
-        unsupported("#{name} is captured text, which can only be written out")
+        if String.starts_with?(name, "__filter"),
+          do:
+            unsupported("A {% filter %} block can't be converted to a language without variables"),
+          else: unsupported("#{name} is captured text, which can only be written out")
 
       %{^name => {:value, value, {contexts, loops}}} ->
         value = IR.shift(value, state.contexts - contexts, state.loops - loops)

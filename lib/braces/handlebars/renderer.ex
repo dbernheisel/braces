@@ -944,6 +944,15 @@ defmodule Braces.Handlebars.Renderer do
 
   defp object?(value), do: is_map(value) or is_list(value)
 
+  @doc false
+  # A key of a value, as a path reads it, or nil.
+  def __property__(container, key) when is_binary(key), do: property_value(container, key)
+  def __property__(container, key), do: property_value(container, key_string(key))
+
+  @doc false
+  # The keys and values of a map, in the order #each takes them.
+  def __entries__(map), do: entries(map)
+
   defp property_value(container, key) do
     case property(container, key) do
       {:ok, value} -> value

@@ -60,20 +60,21 @@ defmodule Braces.SigilsTest do
     assert Templates.preview() == {:ok, "ADA"}
   end
 
-  test "a compiled template takes no other helpers" do
-    assert_raise ArgumentError, ~r/helpers it was compiled with/, fn ->
-      Braces.render(Templates.all()[:jinja], %{}, helpers: Braces.SendGrid)
-    end
+  test "a sigil's template takes other helpers" do
+    assert {:ok, "B"} =
+             Braces.render_to_string(Templates.all()[:jinja], %{"name" => "b"},
+               helpers: Braces.EchoHelpers
+             )
   end
 
   test "compile/2 gives a template read as it renders, which takes helpers" do
     template = Braces.Jinja.compile!("{{ x|upper }} {{ x|echo }}")
 
-    assert {:ok, "A [&quot;echo&quot;" <> _} =
+    assert {:ok, "A [&#34;echo&#34;" <> _} =
              Braces.render_to_string(template, %{"x" => "a"}, helpers: Braces.EchoHelpers)
 
     assert {:error, %Braces.ConversionError{}} =
-             Braces.HubL.compile("{% macro x() %}{% endmacro %}")
+             Braces.HubL.compile("{% trans %}{% endtrans %}")
 
     assert {:ok, "1"} =
              "{{ a }}" |> Braces.Liquid.compile!() |> Braces.render_to_string(%{"a" => 1})
@@ -81,7 +82,8 @@ defmodule Braces.SigilsTest do
 
   test "a template that doesn't convert is a CompileError at its line" do
     for {module, sigil, source, message} <- [
-          {Braces.Jinja, "~JINJA", ~S|{% include "x" %}|, "Jinja template error: The tag"},
+          {Braces.Jinja, "~JINJA", ~S|{% trans %}{% endtrans %}|,
+           "Jinja template error: The tag"},
           {Braces.Liquid, "~LIQUID", "{% if %}", "Liquid template error:"},
           {Braces.Mustache, "~MUSTACHE", "{{#x}}", "Mustache template error:"},
           {Braces.Mailchimp, "~MAILCHIMP", "*|END:IF|*", "Mailchimp template error:"}

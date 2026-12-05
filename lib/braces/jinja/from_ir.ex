@@ -10,6 +10,8 @@ defmodule Braces.Jinja.FromIR do
   alias Braces.{ConversionError, IR}
 
   def print(%IR{} = ir, dialect, opts \\ []) do
+    ir = IR.liquid_properties(ir)
+
     state = %{
       dialect: dialect,
       truth: ir.truth,
@@ -47,7 +49,9 @@ defmodule Braces.Jinja.FromIR do
     do: %IR{body: body} |> Braces.IR.Inline.inline() |> Map.fetch!(:body) |> statements(state)
 
   defp variables?(description),
-    do: description =~ ~r/has no variables|variables set in a loop|can't capture output/
+    do:
+      description =~
+        ~r/has no variables|variables set in a loop|can't capture output/
 
   defp statements(body, state), do: Enum.map(body, &statement(&1, state))
 
@@ -59,6 +63,19 @@ defmodule Braces.Jinja.FromIR do
   end
 
   defp statement({:text, text}, state), do: text(text, state)
+
+  defp statement({:output, {:macro_call, name, args, kwargs, {params, body}}, _escape}, state) do
+    unless state.dialect in [:jinja, :hubl, :nunjucks],
+      do: unsupported("#{name(state)} has no {% call %}")
+
+    params = if params == [], do: "", else: ["(", Enum.intersperse(params, ", "), ")"]
+
+    [
+      tag(["call", params, " ", macro_call(name, args, kwargs, state)]),
+      statements(body, state),
+      tag("endcall")
+    ]
+  end
 
   defp statement({:output, expression, escape}, state) do
     value = expression(expression, state)
@@ -89,6 +106,18 @@ defmodule Braces.Jinja.FromIR do
   defp statement({:if, branches, else_body}, state), do: if_tags(branches, else_body, state)
 
   defp statement({:for, list, bind, body, else_body, context?}, state) do
+    {list, filter} =
+      case list do
+        {:select, list, ^bind, condition} when state.dialect in [:jinja, :hubl] ->
+          {list, condition}
+
+        {:select, _list, _bind, _condition} ->
+          unsupported("#{name(state)} has no loop filters, for … if …")
+
+        list ->
+          {list, nil}
+      end
+
     # Django has no reverse filter, and loops `reversed`.
     {list, reversed} =
       case {state.dialect, list, bind} do
@@ -109,6 +138,7 @@ defmodule Braces.Jinja.FromIR do
     bind = if bind == nil and reads_key?(body), do: {:pair, "key", "item"}, else: bind
     {names, inner, saved} = bind(bind, list_source, context?, state, body)
     empty = if state.dialect == :django, do: "empty", else: "else"
+    filter = if filter, do: [" if ", condition(filter, inner)], else: []
 
     else_part =
       case else_body do
@@ -140,12 +170,12 @@ defmodule Braces.Jinja.FromIR do
 
         [
           tag("if " <> mapping),
-          tag(["for ", names, " in ", list, items]),
+          tag(["for ", names, " in ", list, items, filter]),
           [saved, statements(body, inner)],
           else_part,
           tag("endfor"),
           tag("else"),
-          tag(["for ", item, " in ", list]),
+          tag(["for ", item, " in ", list, filter]),
           index_open,
           [saved, statements(body, inner)],
           index_close,
@@ -156,7 +186,7 @@ defmodule Braces.Jinja.FromIR do
 
       _other ->
         [
-          tag(["for ", names, " in ", list_source, reversed]),
+          tag(["for ", names, " in ", list_source, reversed, filter]),
           [saved, statements(body, inner)],
           else_part,
           tag("endfor")
@@ -208,6 +238,40 @@ defmodule Braces.Jinja.FromIR do
     ]
   end
 
+  # Jinja's and Django's with, and Twig's with a map; the others write the values in place.
+  # A with with no names, which Django can't write: its body, when it sets no variables.
+  defp statement({:let, [], body}, %{dialect: :django} = state), do: statements(body, state)
+
+  defp statement({:let, bindings, body}, %{dialect: dialect} = state)
+       when dialect in [:jinja, :hubl, :django, :twig] do
+    inner =
+      Enum.reduce(bindings, state, fn {name, _value}, inner -> put_local(inner, name, name) end)
+
+    pairs =
+      Enum.map(bindings, fn {name, value} ->
+        value = expression(value, state)
+
+        case dialect do
+          :django -> [name, "=", value]
+          :twig -> [name, ": ", value]
+          _jinja -> [name, " = ", value]
+        end
+      end)
+
+    open =
+      case dialect do
+        :django -> ["with ", Enum.intersperse(pairs, " ")]
+        :twig -> ["with {", Enum.intersperse(pairs, ", "), "}"]
+        _jinja -> ["with ", Enum.intersperse(pairs, ", ")]
+      end
+
+    [tag(open), statements(body, inner), tag("endwith")]
+  end
+
+  # Nunjucks and Tera have no with: its values are written where they're read.
+  defp statement({:let, _bindings, _body}, state),
+    do: unsupported("#{name(state)} has no variables for a block")
+
   defp statement({:assign, name, value}, state) do
     cond do
       state.dialect == :django ->
@@ -247,8 +311,111 @@ defmodule Braces.Jinja.FromIR do
       else: unsupported("#{name(state)} loops can't #{control}")
   end
 
+  defp statement({:extends, name, body, rest}, state) do
+    outside = Enum.reject(body, &(block?(&1) or blank_text?(&1)))
+
+    cond do
+      Enum.any?(body, &match?({:block, nil, _}, strip_at(&1))) or
+          (rest == :block and outside != []) ->
+        unsupported("#{name(state)} layouts have no block without a name")
+
+      true ->
+        [tag(["extends ", expression(name, state)]), statements(body, state)]
+    end
+  end
+
+  defp statement({:block, nil, _body}, state),
+    do: unsupported("#{name(state)} layouts have no block without a name")
+
+  defp statement({:block, name, body}, state),
+    do: [tag("block " <> name), statements(body, state), tag("endblock")]
+
+  defp statement({:cycle, _group, _values, _escape}, state),
+    do: unsupported("#{name(state)} has no cycle outside a loop's loop.cycle")
+
+  defp statement({:counter, name, _kind}, state),
+    do: unsupported("#{name(state)} has no counters: #{name} can't be converted")
+
+  defp statement({:tablerow, _list, _bind, _cols, _body}, state),
+    do: unsupported("#{name(state)} has no tablerow")
+
+  defp statement({:macro, name, params, body}, state) do
+    unless state.dialect in [:jinja, :hubl, :nunjucks, :twig],
+      do: unsupported("#{name(state)} has no macros: #{name} can't be converted")
+
+    params =
+      Enum.map_intersperse(params, ", ", fn
+        {param, nil} ->
+          param
+
+        {param, default} ->
+          [param, if(state.dialect == :twig, do: " = ", else: "="), expression(default, state)]
+      end)
+
+    [tag(["macro ", name, "(", params, ")"]), statements(body, state), tag("endmacro")]
+  end
+
+  defp statement(:super, state) do
+    case state.dialect do
+      :django -> "{{ block.super }}"
+      :twig -> "{{ parent() }}"
+      _dialect -> "{{ super() }}"
+    end
+  end
+
+  defp statement({:include, name, bindings, scope}, state) do
+    name = expression(name, state)
+    pairs = Enum.map(bindings, fn {key, value} -> {key, expression(value, state)} end)
+
+    case {state.dialect, pairs, scope} do
+      {:twig, [], scope} ->
+        tag(["include ", name, if(scope == :isolated, do: " only", else: "")])
+
+      {:twig, pairs, scope} ->
+        hash = Enum.map_intersperse(pairs, ", ", fn {key, value} -> [key, ": ", value] end)
+
+        tag([
+          "include ",
+          name,
+          " with {",
+          hash,
+          "}",
+          if(scope == :isolated, do: " only", else: "")
+        ])
+
+      {:django, pairs, scope} ->
+        with_args = Enum.map(pairs, fn {key, value} -> [" ", key, "=", value] end)
+        only = if scope == :isolated, do: " only", else: ""
+        tag(["include ", name, if(pairs == [], do: "", else: [" with" | with_args]), only])
+
+      {:jinja, [], :isolated} ->
+        tag(["include ", name, " without context"])
+
+      {_dialect, [], :isolated} ->
+        unsupported("#{name(state)}'s includes see the including template's variables")
+
+      {_dialect, [], _scope} ->
+        tag(["include ", name])
+
+      _other ->
+        unsupported("#{name(state)} can't give an include its own variables")
+    end
+  end
+
   defp else_part(nil, _state), do: []
   defp else_part(body, state), do: [tag("else"), statements(body, state)]
+
+  defp block?(statement), do: match?({:block, _name, _body}, strip_at(statement))
+
+  defp strip_at({:at, _loc, statement}), do: strip_at(statement)
+  defp strip_at(statement), do: statement
+
+  defp blank_text?(statement) do
+    case strip_at(statement) do
+      {:text, text} -> String.trim(text) == ""
+      _statement -> false
+    end
+  end
 
   # The names a loop gives its element, and the state inside it.
   defp if_tags(branches, else_body, state) do
@@ -576,6 +743,8 @@ defmodule Braces.Jinja.FromIR do
     "subtract" => "-",
     "multiply" => "*",
     "divide" => "/",
+    "floordiv" => "//",
+    "power" => "**",
     "modulo" => "%",
     "concat" => "~",
     "in" => "in"
@@ -613,6 +782,12 @@ defmodule Braces.Jinja.FromIR do
     do: unsupported("#{name(state)} has no data variable @#{name}")
 
   defp expression({:loop, field, up}, state), do: loop(field, up, state)
+
+  defp expression({:changed, args}, %{dialect: dialect} = state) when dialect in [:jinja, :hubl],
+    do: ["loop.changed(", Enum.map_intersperse(args, ", ", &expression(&1, state)), ")"]
+
+  defp expression({:changed, _args}, state),
+    do: unsupported("#{name(state)} has no loop.changed()")
 
   # De Morgan's laws, since Django's not can't take a group.
   defp expression({:not, {:and, a, b}}, %{dialect: :django} = state),
@@ -743,18 +918,149 @@ defmodule Braces.Jinja.FromIR do
     [group(expression(value, state), state), " is ", test, args]
   end
 
+  defp expression({:cond, test, a, b}, state) do
+    test = IO.iodata_to_binary(condition(test, state))
+    inline_if(expression(a, state), test, expression(b, state), state)
+  end
+
+  defp expression({:call, "undefined_test", [{:literal, name}], []}, _state),
+    do: unsupported("The test \"#{name}\" isn't supported")
+
+  # Python's tuples, (a, b), (a,) and (); a list in the others.
+  defp expression({:call, "tuple", [item], []}, %{dialect: dialect} = state)
+       when dialect in [:jinja, :hubl],
+       do: ["(", expression(item, state), ",)"]
+
+  defp expression({:call, "tuple", items, []}, %{dialect: dialect} = state)
+       when dialect in [:jinja, :hubl],
+       do: ["(", Enum.map_intersperse(items, ", ", &expression(&1, state)), ")"]
+
+  defp expression({:call, "tuple", items, []}, state), do: expression({:list, items}, state)
+
+  defp expression({:select, _list, _bind, _condition}, state),
+    do: unsupported("#{name(state)} can't filter a list by an expression outside a loop")
+
+  defp expression({:collect, _list, _bind, _expression}, state),
+    do: unsupported("#{name(state)} can't map a list by an expression")
+
+  defp expression({:list, _items}, %{dialect: :django}),
+    do: unsupported("Django has no list literals")
+
+  defp expression({:list, items}, state),
+    do: ["[", Enum.map_intersperse(items, ", ", &expression(&1, state)), "]"]
+
+  defp expression({:map, _pairs}, %{dialect: dialect} = state) when dialect in [:django, :tera],
+    do: unsupported("#{name(state)} has no map literals")
+
+  defp expression({:map, pairs}, state) do
+    pairs =
+      Enum.map_intersperse(pairs, ", ", fn {key, value} ->
+        [expression(key, state), ": ", expression(value, state)]
+      end)
+
+    ["{", pairs, "}"]
+  end
+
+  defp expression({:macro_call, name, args, kwargs, nil}, state) do
+    unless state.dialect in [:jinja, :hubl, :nunjucks, :twig],
+      do: unsupported("#{name(state)} has no macros: #{name} can't be converted")
+
+    macro_call(name, args, kwargs, state)
+  end
+
+  defp expression({:get, _value, _segments}, %{dialect: :django}),
+    do: unsupported("Django can't read a key of a value it computes")
+
+  defp expression({:get, value, segments}, state),
+    do: [group(expression(value, state), state), Enum.map(segments, &segment(&1, state))]
+
+  defp expression({:caller, args}, state),
+    do: ["caller(", Enum.map_intersperse(args, ", ", &expression(&1, state)), ")"]
+
+  # Python's range, which stops before its end.
+  defp expression({:call, "range", args, []}, state) do
+    case {state.dialect, args} do
+      {:django, _args} ->
+        unsupported("Django has no range")
+
+      {:twig, [stop]} ->
+        ["range(0, ", group(expression(stop, state)), " - 1)"]
+
+      {:twig, [start, stop]} ->
+        ["range(", expression(start, state), ", ", group(expression(stop, state)), " - 1)"]
+
+      {:twig, _args} ->
+        unsupported("Twig's range with a step can't be converted")
+
+      {:tera, args} ->
+        [start, stop, step] =
+          case args do
+            [stop] -> [{:literal, 0}, stop, {:literal, 1}]
+            [start, stop] -> [start, stop, {:literal, 1}]
+            args -> args
+          end
+
+        [
+          "range(start=",
+          expression(start, state),
+          ", end=",
+          expression(stop, state),
+          ", step_by=",
+          expression(step, state),
+          ")"
+        ]
+
+      {_dialect, args} ->
+        ["range(", Enum.map_intersperse(args, ", ", &expression(&1, state)), ")"]
+    end
+  end
+
+  # Liquid's and Twig's range, which ends with its end.
+  defp expression({:call, "liquid_range", [from, to], []}, state) do
+    case state.dialect do
+      :django ->
+        unsupported("Django has no range")
+
+      :twig ->
+        [group(expression(from, state)), "..", group(expression(to, state))]
+
+      _dialect ->
+        expression({:call, "range", [from, {:call, "add", [to, {:literal, 1}], []}], []}, state)
+    end
+  end
+
   defp expression({:call, name, [a, b], []}, state) when is_map_key(@operators, name) do
     case {state.dialect, @operators[name]} do
       {:django, "+"} ->
         [group(expression(a, state), state), "|add:", group(expression(b, state), state)]
 
-      {:django, op} when op in ~w(+ - * / % ~) ->
+      {:django, op} when op in ~w(+ - * / // ** % ~) ->
         unsupported("Django has no #{op} operator")
+
+      {:tera, op} when op in ~w(// **) ->
+        unsupported("Tera has no #{op} operator")
 
       {_dialect, op} ->
         [group(expression(a, state), state), " ", op, " ", group(expression(b, state), state)]
     end
   end
+
+  defp expression({:call, "python_slice", [value, start, stop, step], []}, %{dialect: d} = state)
+       when d in [:jinja, :hubl] do
+    part = fn
+      {:literal, nil} -> ""
+      part -> expression(part, state)
+    end
+
+    step = if step == {:literal, nil}, do: [], else: [":", part.(step)]
+    [group(expression(value, state), state), "[", part.(start), ":", part.(stop), step, "]"]
+  end
+
+  defp expression({:call, "python_slice", _args, _kwargs}, state),
+    do: unsupported("#{name(state)} has no slices like Python's")
+
+  defp expression({:call, "sort", [input], kwargs}, state),
+    do: [group(expression(input, state), state), sort(kwargs, state)]
 
   defp expression({:call, name, [input | args], kwargs}, state) do
     [group(expression(input, state), state), filter(name, args, kwargs, state)]
@@ -773,6 +1079,20 @@ defmodule Braces.Jinja.FromIR do
       "(#{x} is defined and not (#{x} is null) and #{x} !== false and #{x} !== \"\" and not ((#{x} is iterable or #{x} is mapping) and #{x}|length == 0))"
 
   defp not_empty(_x, state), do: unsupported("#{name(state)} can't test for an empty value")
+
+  defp macro_call(name, args, kwargs, state) do
+    args =
+      Enum.map(args, &expression(&1, state)) ++
+        Enum.map(kwargs, fn {key, value} -> [key, "=", expression(value, state)] end)
+
+    [
+      if(state.dialect == :twig, do: "_self.", else: ""),
+      name,
+      "(",
+      Enum.intersperse(args, ", "),
+      ")"
+    ]
+  end
 
   defp inline_if(v, test, f, %{dialect: :twig}), do: ["(", test, " ? ", v, " : ", f, ")"]
 
@@ -825,6 +1145,67 @@ defmodule Braces.Jinja.FromIR do
     ["|", name, if(arguments == [], do: [], else: ["(", Enum.intersperse(arguments, ", "), ")"])]
   end
 
+  # Braces.IR's sort, with Jinja's arguments by name, as each dialect sorts.
+  defp sort(kwargs, %{dialect: dialect} = state) when dialect in [:jinja, :hubl] do
+    arguments = Enum.map(kwargs, fn {key, value} -> [key, "=", expression(value, state)] end)
+    ["|sort", if(arguments == [], do: [], else: ["(", Enum.intersperse(arguments, ", "), ")"])]
+  end
+
+  defp sort(kwargs, %{dialect: :nunjucks} = state) do
+    arguments =
+      ["reverse", "case_sensitive", "attribute"]
+      |> Enum.map(fn key ->
+        case List.keyfind(kwargs, key, 0) do
+          {_key, value} -> expression(value, state)
+          nil -> if key == "attribute", do: nil, else: "false"
+        end
+      end)
+      |> Enum.reject(&is_nil/1)
+
+    ["|sort(", Enum.intersperse(arguments, ", "), ")"]
+  end
+
+  defp sort(kwargs, state) do
+    flag = fn key ->
+      case List.keyfind(kwargs, key, 0) do
+        nil -> false
+        {_key, {:literal, value}} -> value in [true, "true"]
+        {_key, _value} -> unsupported("#{name(state)}'s sort can't take #{key} from a variable")
+      end
+    end
+
+    unless flag.("case_sensitive"),
+      do: unsupported("#{name(state)}'s sort can't ignore case")
+
+    attribute =
+      case List.keyfind(kwargs, "attribute", 0) do
+        nil -> nil
+        {_key, attribute} -> expression(attribute, state)
+      end
+
+    reverse = flag.("reverse")
+
+    case {state.dialect, attribute} do
+      {:twig, nil} ->
+        ["|sort", if(reverse, do: "|reverse", else: [])]
+
+      {:twig, _attribute} ->
+        unsupported("Twig's sort can't sort by a key without an arrow function")
+
+      {:tera, nil} ->
+        ["|sort", if(reverse, do: "|reverse", else: [])]
+
+      {:tera, attribute} ->
+        ["|sort(attribute=", attribute, ")", if(reverse, do: "|reverse", else: [])]
+
+      {:django, nil} ->
+        unsupported("Django can sort only by a key, with dictsort")
+
+      {:django, attribute} ->
+        [if(reverse, do: "|dictsortreversed:", else: "|dictsort:"), attribute]
+    end
+  end
+
   defp filter_name("urlencode", %{dialect: :twig}), do: "url_encode"
 
   defp filter_name("strftime", %{dialect: dialect}) when dialect != :tera,
@@ -869,6 +1250,8 @@ defmodule Braces.Jinja.FromIR do
     native = loop_field(field, state)
 
     cond do
+      field == :object and up == 0 and state.dialect in [:jinja, :hubl, :nunjucks] -> "loop"
+      field == :object -> unsupported("#{name(state)} can't read a loop as a value")
       field == :key and loop.key -> loop.key
       field == :key -> unsupported("A loop's key needs the loop to name its key")
       native && prefix -> [prefix, ".", native]
@@ -882,14 +1265,32 @@ defmodule Braces.Jinja.FromIR do
   # A loop variable's name in the language, or nil when it has none.
   defp loop_field(field, state) do
     case {state.dialect, field} do
-      {:django, :index} -> "counter"
-      {:django, :index0} -> "counter0"
-      {:django, :revindex} -> "revcounter"
-      {:django, :revindex0} -> "revcounter0"
-      {:django, :length} -> nil
-      {:tera, field} when field in [:revindex, :revindex0, :length] -> nil
-      {_dialect, :key} -> nil
-      {_dialect, field} -> Atom.to_string(field)
+      {:django, :index} ->
+        "counter"
+
+      {:django, :index0} ->
+        "counter0"
+
+      {:django, :revindex} ->
+        "revcounter"
+
+      {:django, :revindex0} ->
+        "revcounter0"
+
+      {:django, :length} ->
+        nil
+
+      {:tera, field} when field in [:revindex, :revindex0, :length] ->
+        nil
+
+      {dialect, field} when field in [:previtem, :nextitem] and dialect not in [:jinja, :hubl] ->
+        nil
+
+      {_dialect, :key} ->
+        nil
+
+      {_dialect, field} ->
+        Atom.to_string(field)
     end
   end
 

@@ -76,7 +76,7 @@ defmodule Braces do
 
       iex> {:error, error} = Braces.convert("{% for p in people %}{% assign last = p %}{% endfor %}{{ last.name }}", from: :liquid, to: :handlebars)
       iex> error.message
-      "last has the value of whichever way an if or a loop went on line 1, column 57"
+      "last has the value of whichever way an if or a loop went on line 1, column 54"
   """
   @spec convert(String.t(), keyword) :: {:ok, String.t()} | {:error, Exception.t()}
   def convert(source, opts) when is_binary(source) do
@@ -157,6 +157,9 @@ defmodule Braces do
       write: Enum.filter(languages, &function_exported?(language!(&1), :from_ir, 2))
     }
   end
+
+  @doc false
+  def __module__(language), do: language!(language)
 
   defp language!(name) do
     case @languages do

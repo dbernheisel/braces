@@ -68,14 +68,14 @@ defmodule Braces.JinjaTest do
     end
 
     test "errors" do
-      assert error(Jinja, "{% include 'x' %}") ==
-               "The tag {% include %} isn't supported on line 1, column 0"
+      assert error(Jinja, "{% trans %}{% endtrans %}") ==
+               "The tag {% trans %} isn't supported on line 1, column 0"
 
       assert error(Jinja, "{% for x in y if x %}{% endfor %}") =~
-               "Loop filters"
+               "Handlebars has no loop filters"
 
-      assert error(Jinja, "{% for x in y %}{{ loop.depth }}{% endfor %}") =~
-               "loop.depth isn't supported"
+      assert error(Jinja, "{% for x in y %}{{ loop.cycle }}{% endfor %}") =~
+               "loop.cycle isn't supported"
     end
   end
 
@@ -136,12 +136,12 @@ defmodule Braces.JinjaTest do
                HubL,
                "{{ personalization_token('contact.firstname', 'there') }} {{ personalization_token('contact.lastname', 'there') }} {{ 'a<b' }} {{ 3 }} {{ true }}"
              ) ==
-               "ada &lt;x&gt; there a<b 3 True"
+               "ada &lt;x&gt; there a&lt;b 3 True"
     end
 
     test "errors" do
-      assert error(HubL, "{% include 'x' %}") ==
-               "The tag {% include %} isn't supported on line 1, column 0"
+      assert error(HubL, "{% trans %}{% endtrans %}") ==
+               "The tag {% trans %} isn't supported on line 1, column 0"
 
       assert error(HubL, "a\n {% if a %}") == "{% if %} has no {% endif %} on line 2, column 1"
 

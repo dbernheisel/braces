@@ -152,12 +152,9 @@ defmodule Braces.ConvertTest do
 
   # Liquid written by Braces escapes with `| escape`, for an engine that doesn't.
   defp render(:liquid, source, data) do
-    if String.contains?(source, "| escape") do
-      source |> Solid.parse!() |> Solid.render!(data) |> IO.iodata_to_binary()
-    else
-      {:ok, out} = Braces.Liquid.render_to_string(source, data)
-      out
-    end
+    escape = not String.contains?(source, "| escape")
+    {:ok, out} = Braces.Liquid.render_to_string(source, data, escape: escape)
+    out
   end
 
   defp render(language, source, data) do

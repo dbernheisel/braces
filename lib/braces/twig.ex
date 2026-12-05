@@ -29,11 +29,21 @@ defmodule Braces.Twig do
     * `{%~ … ~%}`, which strips the spaces and tabs next to the tag, and not the newlines.
     * Values are true and false as in PHP: `0`, `"0"`, `""` and `[]` are false.
     * `{% set %}` in a loop is set after it, as in Twig.
+    * `test ? a : b`, `a ?: b`, ranges, `1..5` and `range(1, 5)`, which end with 5, arrays,
+      `[1, x]`, and hashes, `{name: x}`.
+    * Values written as PHP writes them: `true` is `1`, `false` and `null` nothing, and an
+      array `Array`. `|sort` sorts as PHP does, telling case apart.
+    * `{% macro name(a, b = 1) %}`, called as `_self.name(x)`, or as `forms.name(x)` after
+      `{% import _self as forms %}`.
+    * `{% with {a: 1} %}`, `{% apply upper %}…{% endapply %}`, and `{% autoescape %}`,
+      `{% autoescape 'html' %}` and `{% autoescape false %}`.
 
   Values are HTML-escaped, as Twig escapes them, except with `|raw`. String interpolation
-  (`"\#{x}"`), ranges (`1..5`), the ternary `?:`, `starts with`, `matches`, macros,
-  `{% include %}`, `{% extends %}` and blocks, and the other tags are a
-  `Braces.ConversionError` with the line and column.
+  (`"\#{x}"`), `starts with`, `matches`, macros from other templates, `{% embed %}` and the
+  other tags are a `Braces.ConversionError` with the line and column.
+  `{% extends %}`, `{% block %}` with `{{ parent() }}`, and
+  `{% include 'card.html' with {name: value} only %}` render with the templates given as
+  `templates:`; see [Layouts and includes](layouts.md).
   """
 
   use Braces.Jinja.Language, dialect: :twig, sigil: "TWIG", name: "Twig"

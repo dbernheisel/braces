@@ -25,3 +25,4 @@ handlebars-*.tar
 
 # Handlebars.js for the tests, installed with `npm ci --prefix test/js`.
 /test/js/node_modules/
+/test/python/.venv/

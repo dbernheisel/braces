@@ -23,6 +23,7 @@ defmodule Braces.HubL do
 
     * `{% unless a %}` … `{% endunless %}`.
     * `personalization_token("contact.firstname", "there")`.
+    * Loop filters, macros and `{% call %}`, inline ifs, lists, dicts and `range`, as in `Braces.Jinja`.
 
   Filters HubSpot has and `Braces.Filters` doesn't, such as `format_date`, are yours to give
   as `helpers:`.
@@ -30,11 +31,18 @@ defmodule Braces.HubL do
   Values are HTML-escaped, except with `|safe`. HubSpot doesn't escape them: pass
   `escape: false` to render as HubSpot does, where `|escape` still escapes.
 
-  `{% set %}` sets a variable, as in `Braces.Jinja`. Macros, modules, `{% include %}` and the
-  other tags are a `Braces.ConversionError` with the tag's line and column.
+  `{% set %}` sets a variable, as in `Braces.Jinja`. `{% extends %}`, `{% block %}`
+  and `{% include %}` render with the templates given as `templates:` (see
+  [Layouts and includes](layouts.md)). Modules and the other tags are a
+  `Braces.ConversionError` with the tag's line and column.
   """
 
-  use Braces.Template, language: :hubl, name: "HubL", sigil: "HUBL", helpers: [Braces.Filters]
+  use Braces.Template,
+    language: :hubl,
+    name: "HubL",
+    sigil: "HUBL",
+    helpers: [Braces.Filters],
+    runtime: Braces.Jinja.Runtime.Hubl
 
   @doc """
   Converts HubL to Handlebars source, or gives a `Braces.ConversionError`. Takes

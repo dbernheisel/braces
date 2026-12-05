@@ -24,30 +24,81 @@ defmodule Braces.Jinja do
 
     * Values: `{{ user.name }}`, `{{ user['first name'] }}`, `{{ items[0] }}`, with filters,
       `{{ name|upper }}`, `{{ text|truncate(40) }}`, and expressions: `a ~ b`, `a + b * 2`,
-      `-a`, `'x' in list`, comparisons, `and`, `or` and `not`.
+      `-a`, `'x' in list`, comparisons, `and`, `or` and `not`, `a if test else b`, lists,
+      `[1, x]`, tuples, `(1, 2)`, `(1,)` and `()`, written as Python writes them, maps, `{'a': x}`, and `range(stop)`, `range(start, stop)`
+      and `range(start, stop, step)`, which stop before `stop`, as Python's do.
+    * Keys of any value, `{'a': 1}.a`, `[1, 2][0]` and `(a ~ b).c`, and keys the template
+      computes, `user[field]`. Python's numbers, `1_000`, `1e20` and `0x1F`, strings'
+      escapes, `'\\n'` and `'\\x41'`, and strings next to each other, `"a" "b"`. `+` joins
+      strings and lists, as in Python.
     * `{% if %}`, `{% elif %}`, `{% else %}`; `{% for item in items %}` with `{% else %}`, and
-      `{% for key, value in map.items() %}`; `loop.index`, `loop.index0`, `loop.first`,
-      `loop.last`, `loop.length`, `loop.revindex` and `loop.revindex0`.
-    * Tests: `x is defined`, `x is not divisibleby 3`, and the others of `Braces.Filters`.
+      `{% for key, value in map.items() %}`, `{% for a, b, c in rows %}`, loops over a
+      string's characters, and loop filters, `{% for x in xs if x.ok %}`;
+      `loop.index`, `loop.index0`, `loop.first`, `loop.last`, `loop.length`, `loop.revindex`,
+      `loop.revindex0`, `loop.previtem`, `loop.nextitem`, `loop.changed(x)`, and `loop` as a
+      value, `{% set outer = loop %}`. A loop's names have what they had before it after it.
+    * Recursive loops, `{% for item in tree recursive %}…{{ loop(item.children) }}`, with
+      `loop.depth` and `loop.depth0`.
+    * `{% with a = 1, b = x %}`, whose names, and those set in it, last until `{% endwith %}`;
+      `{% filter upper %}…{% endfilter %}`; and `{% autoescape true %}` and
+      `{% autoescape false %}`.
+    * Python's operators: chained comparisons, `1 < x < 5`, `//`, `**`, and slices,
+      `xs[1:3]`, `xs[::-1]`, and negative indexes, `xs[-1]`.
+    * Tests: `x is defined`, `x is not divisibleby 3`, the comparisons, `x is eq 1`,
+      `x is lt 3` and `x is in list`, and the others of `Braces.Filters`.
     * `{% set %}` and `{% set %}…{% endset %}`, scoped as Jinja scopes them: one set in a loop
       is the loop's.
-    * `{# comments #}`, `{% raw %}`, and whitespace control, `{%- … -%}`.
+    * `{% macro name(a, b=1) %}`, called as `name(x, b=2)`, with the template's variables
+      and its own; `{% call name() %}…{% endcall %}` and `{% call(item) name() %}`, whose body
+      the macro writes with `caller()`, or `caller(item)`. What a macro writes isn't escaped
+      again.
+    * `{% break %}` and `{% continue %}`, as Jinja's `loopcontrols` extension has them.
+    * `{# comments #}`, `{% raw %}`, and whitespace control, `{%- … -%}`, and `{%+ … +%}`,
+      which keeps what Braces never strips.
+    * `{% extends "base.html" %}` and `{% block %}`, with `{{ super() }}`, and
+      `{% include "card.html" %}`, `with context` or `without context`, from the templates
+      given as `templates:`. See [Layouts and includes](layouts.md).
 
-  Filters are the functions of `Braces.Filters`; give `helpers:` for others. Values are true
-  and false as in Python: `0`, `""`, `[]` and `{}` are false.
+  Filters are the functions of `Braces.Filters`, such as `sort(reverse, case_sensitive,
+  attribute)`; give `helpers:` for others. Values are true and false as in Python: `0`, `""`,
+  `[]` and `{}` are false. They're written as Python writes them, `True`, `2.0`, `1e+20`,
+  `['a', 1]` and `{'k': None}`, and `/` divides to a float, as in Jinja. `nil` is written as
+  nothing, as a missing value is, except in a list or a map, where it's `None`.
 
   Values are HTML-escaped, except with `|safe`, as Jinja does with autoescaping on. Pass
   `escape: false` to render as Jinja does without it, where `|escape` still escapes.
 
-  Macros, `{% include %}`, `{% extends %}` and blocks, loop filters (`for x in y if z`) and the
-  other tags are a `Braces.ConversionError` with the tag's line and column. `Braces.Django`,
+  `{% import %}` and `{% from … import %}`, `{% include … ignore missing %}` and the
+  other tags are a `Braces.ConversionError` with the tag's
+  line and column. Converting to a language without them, macros, inline ifs, literals and
+  loop controls are a `Braces.ConversionError` too. `Braces.Django`,
   `Braces.Nunjucks`, `Braces.Twig`, `Braces.Tera` and `Braces.HubL` render
   Jinja's relatives.
   """
 
   alias Braces.Dialect
 
-  @end_tags %{"if" => "endif", "unless" => "endunless", "for" => "endfor", "set" => "endset"}
+  @end_tags %{
+    "if" => "endif",
+    "unless" => "endunless",
+    "for" => "endfor",
+    "set" => "endset",
+    "block" => "endblock",
+    "macro" => "endmacro",
+    "call" => "endcall",
+    "with" => "endwith",
+    "filter" => "endfilter",
+    "apply" => "endapply",
+    "autoescape" => "endautoescape"
+  }
+
+  # The dialects with macros called by name, and with {% call %}.
+  @macro_dialects [:jinja, :hubl, :nunjucks, :twig]
+  @call_dialects [:jinja, :hubl, :nunjucks]
+  # Jinja's loop filters, for x in xs if x.ok.
+  @loop_filter_dialects [:jinja, :hubl]
+  # Jinja's loopcontrols extension, and Tera.
+  @loop_control_dialects [:jinja, :tera]
 
   @tera_arguments %{
     "default" => ["value"],
@@ -75,7 +126,41 @@ defmodule Braces.Jinja do
     "string_containing" => "string_containing",
     "string_startingwith" => "string_startingwith",
     "iterable" => "iterable",
-    "sameas" => "sameas"
+    "sameas" => "sameas",
+    "boolean" => "boolean",
+    "integer" => "integer",
+    "float" => "float",
+    "lower" => "lower",
+    "upper" => "upper",
+    "true" => "true",
+    "false" => "false",
+    "escaped" => "escaped",
+    "filter" => "filter",
+    "test" => "test"
+  }
+  # Jinja's filters whose arguments after the first `positional` Braces.IR takes by name.
+  @keyword_arguments %{
+    "sort" => %{positional: 0, named: ["reverse", "case_sensitive", "attribute"]},
+    "unique" => %{positional: 0, named: ["case_sensitive", "attribute"]},
+    "min" => %{positional: 0, named: ["case_sensitive", "attribute"]},
+    "max" => %{positional: 0, named: ["case_sensitive", "attribute"]},
+    "dictsort" => %{positional: 0, named: ["case_sensitive", "by", "reverse"]},
+    "sum" => %{positional: 0, named: ["attribute", "start"]},
+    "groupby" => %{positional: 1, named: ["default", "case_sensitive"]}
+  }
+
+  # Jinja's tests that compare, and their operators.
+  @comparison_tests %{
+    "eq" => "==",
+    "equalto" => "==",
+    "ne" => "!=",
+    "lt" => "<",
+    "lessthan" => "<",
+    "le" => "<=",
+    "gt" => ">",
+    "greaterthan" => ">",
+    "ge" => ">=",
+    "in" => "in"
   }
   @dialect_tests %{
     twig: %{"null" => "none", "empty" => "empty", "iterable" => "iterable"},
@@ -101,6 +186,7 @@ defmodule Braces.Jinja do
   @doc false
   def __to_ir__(source, dialect, opts) do
     opts = Keyword.validate!(opts, escape: true)
+    source = newlines(source, dialect)
 
     state = %{
       source: source,
@@ -109,11 +195,18 @@ defmodule Braces.Jinja do
       params: [],
       loops: 0,
       loop_stack: [],
-      sets: []
+      sets: [],
+      macros: MapSet.new(),
+      macro_aliases: ["_self"],
+      in_macro: false,
+      loop_filter: false,
+      recursive: nil,
+      conditional: false
     }
 
     with {:ok, tokens} <- tokenize(source, dialect),
          state = %{state | sets: sets(tokens, dialect)},
+         state = macros(tokens, state),
          {:ok, body, []} <- statements(tokens, state, nil) do
       {:ok, %Braces.IR{body: body, truth: truth(dialect), language: dialect}}
     else
@@ -166,6 +259,7 @@ defmodule Braces.Jinja do
 
     with {:ok, stop} <- closing(source, start + 2, close, nil) do
       inner = binary_part(source, start + 2, stop - start - 2)
+      inner = plus_markers(inner, opener, dialect)
       {left, inner} = strip_marker(inner, :leading, dialect)
       {right, inner} = strip_marker(inner, :trailing, dialect)
       inner = String.trim(inner)
@@ -182,15 +276,31 @@ defmodule Braces.Jinja do
     end
   end
 
-  # {% raw %}, {% verbatim %} and {% comment %} hold text that isn't read.
+  # Jinja's `{%+` and `+%}` keep the whitespace lstrip_blocks and trim_blocks would strip,
+  # which Braces never strips.
+  defp plus_markers(inner, "{%", dialect) when dialect in [:jinja, :hubl] do
+    inner = String.replace_prefix(inner, "+", "")
+    if String.ends_with?(inner, "+"), do: String.slice(inner, 0..-2//1), else: inner
+  end
+
+  defp plus_markers(inner, _opener, _dialect), do: inner
+
+  # {% raw %}, {% verbatim %} and {% comment %} hold text that isn't read. A `-` inside them,
+  # `{% raw -%}` and `{%- endraw %}`, strips the text's own ends.
   defp block_text(source, _dialect, name, _args, start, left, right, next)
        when name in ["raw", "verbatim", "comment"] do
-    ending = ~r/\{%-?\s*end#{name}\s*-?%\}/
+    ending = ~r/\{%([-+]?)\s*end#{name}\s*([-+]?)%\}/
 
     case Regex.run(ending, source, return: :index, offset: next) do
-      [{stop, length}] ->
+      [{stop, length}, inner_left, end_right] ->
         text = binary_part(source, next, stop - next)
-        token = if name == "comment", do: {:skip, left, right}, else: {:raw, text, left, right}
+        text = if right == true, do: String.trim_leading(text), else: text
+        text = if marker(source, inner_left) == "-", do: String.trim_trailing(text), else: text
+        after? = marker(source, end_right) == "-"
+
+        token =
+          if name == "comment", do: {:skip, left, after?}, else: {:raw, text, left, after?}
+
         {:ok, token, stop + length}
 
       nil ->
@@ -205,29 +315,42 @@ defmodule Braces.Jinja do
   defp block_text(_source, _dialect, name, args, start, left, right, next),
     do: {:ok, {:tag, name, args, start, left, right}, next}
 
+  defp marker(_source, {_start, 0}), do: ""
+  defp marker(source, {start, length}), do: binary_part(source, start, length)
+
   # The end of a tag, past quoted strings.
-  defp closing(source, position, close, quote) when position < byte_size(source) - 1 do
+  # Where a tag ends: its closing outside strings, and outside a map's braces, as Jinja's lexer
+  # balances them, so `{{ {'a': 1}}}` ends at the last }}.
+  defp closing(source, position, close, quote, depth \\ 0)
+
+  defp closing(source, position, close, quote, depth) when position < byte_size(source) - 1 do
     case {binary_part(source, position, 1), quote} do
       {"\\", q} when q != nil ->
-        closing(source, position + 2, close, quote)
+        closing(source, position + 2, close, quote, depth)
 
       {q, nil} when q in ["'", "\""] ->
-        closing(source, position + 1, close, q)
+        closing(source, position + 1, close, q, depth)
 
       {q, q} ->
-        closing(source, position + 1, close, nil)
+        closing(source, position + 1, close, nil, depth)
+
+      {"{", nil} ->
+        closing(source, position + 1, close, nil, depth + 1)
+
+      {"}", nil} when depth > 0 ->
+        closing(source, position + 1, close, nil, depth - 1)
 
       {_char, nil} ->
         if binary_part(source, position, 2) == close,
           do: {:ok, position},
-          else: closing(source, position + 1, close, nil)
+          else: closing(source, position + 1, close, nil, depth)
 
       {_char, _quote} ->
-        closing(source, position + 1, close, quote)
+        closing(source, position + 1, close, quote, depth)
     end
   end
 
-  defp closing(_source, _position, _close, _quote), do: :error
+  defp closing(_source, _position, _close, _quote, _depth), do: :error
 
   # `-` strips all whitespace; Twig's `~` strips spaces and tabs, and not newlines.
   defp strip_marker("-" <> rest, :leading, _dialect), do: {true, rest}
@@ -241,6 +364,9 @@ defmodule Braces.Jinja do
       true -> {false, inner}
     end
   end
+
+  # {% call(item) m() %} has its caller's parameters right after its name.
+  defp split_tag("call(" <> _ = inner), do: {"call", String.trim_leading(inner, "call")}
 
   defp split_tag(inner) do
     case String.split(inner, ~r/\s+/, parts: 2) do
@@ -318,19 +444,447 @@ defmodule Braces.Jinja do
              do: statements(rest, state, closers, [at(block, offset, state) | acc])
 
       name == "for" ->
-        with {:ok, block, rest} <- for_block(args, offset, rest, state),
-             do: statements(rest, state, closers, [at(block, offset, state) | acc])
+        with {:ok, block, rest} <- for_block(args, offset, rest, state) do
+          block =
+            if is_list(block),
+              do: Enum.map(block, &at(&1, offset, state)),
+              else: [at(block, offset, state)]
+
+          statements(rest, state, closers, Enum.reverse(block, acc))
+        end
 
       name in ["set", "set_global"] and state.dialect != :django ->
         with {:ok, statement, rest} <- set(name, args, offset, rest, state),
              do: statements(rest, state, closers, [at(statement, offset, state) | acc])
 
-      name in ["elif", "else", "empty", "endif", "endunless", "endfor"] ->
+      name == "extends" and closers == nil ->
+        with {:ok, layout} <- expression(args, offset, state),
+             {:ok, body, []} <- statements(rest, state, nil) do
+          extends = {:extends, layout, body, :ignore}
+          {:ok, Enum.reverse(acc, [at(extends, offset, state)]), []}
+        end
+
+      name == "extends" ->
+        {:error, Dialect.error("{% extends %} is inside a block", state.source, offset)}
+
+      name == "block" ->
+        with {:ok, block, rest} <- block(args, offset, rest, state),
+             do: statements(rest, state, closers, [at(block, offset, state) | acc])
+
+      name == "include" ->
+        with {:ok, include} <- include(args, offset, state),
+             do: statements(rest, state, closers, [at(include, offset, state) | acc])
+
+      name == "macro" and state.dialect in @macro_dialects ->
+        with {:ok, macro, rest} <- macro(args, offset, rest, state),
+             do: statements(rest, state, closers, [at(macro, offset, state) | acc])
+
+      name == "call" and state.dialect in @call_dialects ->
+        with {:ok, call, rest} <- call_block(args, offset, rest, state),
+             do: statements(rest, state, closers, [at(call, offset, state) | acc])
+
+      # Twig's {% import _self as forms %}: the template's own macros, as forms.name().
+      name == "import" and state.dialect == :twig and args =~ ~r/\A_self\s+as\s+\w+\z/ ->
+        statements(rest, state, closers, acc)
+
+      name == "with" and state.dialect in [:jinja, :hubl, :django, :twig] ->
+        with {:ok, block, rest} <- with_block(args, offset, rest, state),
+             do: statements(rest, state, closers, [at(block, offset, state) | acc])
+
+      (name == "filter" and state.dialect in [:jinja, :hubl, :nunjucks]) or
+          (name == "apply" and state.dialect == :twig) ->
+        with {:ok, block, rest} <- filter_block(name, args, offset, rest, state),
+             do: statements(rest, state, closers, Enum.reverse(block, acc))
+
+      name == "autoescape" and state.dialect in [:jinja, :hubl, :twig, :django] ->
+        with {:ok, body, rest} <- autoescape_block(args, offset, rest, state),
+             do: statements(rest, state, closers, Enum.reverse(body, acc))
+
+      name in ["break", "continue"] and state.dialect in @loop_control_dialects ->
+        if state.loops > 0,
+          do: statements(rest, state, closers, [at(String.to_atom(name), offset, state) | acc]),
+          else:
+            {:error,
+             Dialect.error("{% #{name} %} is only allowed in a loop", state.source, offset)}
+
+      name in [
+        "elif",
+        "else",
+        "empty",
+        "endif",
+        "endunless",
+        "endfor",
+        "endblock",
+        "endmacro",
+        "endcall",
+        "endwith",
+        "endfilter",
+        "endapply",
+        "endautoescape"
+      ] ->
         {:error, Dialect.error("{% #{name} %} has no block to belong to", state.source, offset)}
 
       true ->
         {:error, Dialect.error("The tag {% #{name} %} isn't supported", state.source, offset)}
     end
+  end
+
+  ## Scopes and filters
+
+  # {% with a = 1, b = x %}…{% endwith %}: names set for the block, as Jinja's with; Django's
+  # `{% with a=1 b=x %}` and `{% with x as a %}`; Twig's `{% with {a: 1} %}`.
+  defp with_block(args, offset, tokens, state) do
+    with {:ok, pairs} <- with_bindings(String.trim(args), offset, state) do
+      names = Enum.map(pairs, &elem(&1, 0))
+      inner = %{state | params: names ++ state.params, loop_stack: [offset | state.loop_stack]}
+
+      with {:ok, body, [{:tag, "endwith", _args, _at} | rest]} <-
+             statements(tokens, inner, {"with", offset, ["endwith"]}),
+           do: {:ok, {:let, pairs, body}, rest}
+    end
+  end
+
+  defp with_bindings("", _offset, %{dialect: dialect}) when dialect != :django, do: {:ok, []}
+
+  defp with_bindings(args, offset, %{dialect: :twig} = state) do
+    with {:ok, {:map, pairs}} <- expression(args, offset, state) do
+      Enum.reduce_while(pairs, {:ok, []}, fn
+        {{:literal, name}, value}, {:ok, acc} when is_binary(name) ->
+          {:cont, {:ok, acc ++ [{name, value}]}}
+
+        _pair, _acc ->
+          {:halt,
+           {:error, Dialect.error("{% with %} takes a map of names", state.source, offset)}}
+      end)
+    else
+      {:ok, _value} -> {:error, Dialect.error("{% with %} takes a map", state.source, offset)}
+      error -> error
+    end
+  end
+
+  defp with_bindings(args, offset, %{dialect: :django} = state) do
+    case Regex.run(~r/\A(.+?)\s+as\s+(\w+)\z/s, args) do
+      [_all, value, name] ->
+        with {:ok, value} <- expression(value, offset, state), do: {:ok, [{name, value}]}
+
+      nil ->
+        args
+        |> split_top(" ")
+        |> Enum.reject(&(&1 == ""))
+        |> binding_pairs(offset, state)
+    end
+  end
+
+  defp with_bindings(args, offset, state),
+    do: args |> split_top(",") |> binding_pairs(offset, state)
+
+  defp binding_pairs(parts, offset, state) do
+    Enum.reduce_while(parts, {:ok, []}, fn part, {:ok, acc} ->
+      with [name, value] <- String.split(part, "=", parts: 2),
+           name = String.trim(name),
+           true <- name =~ ~r/\A[A-Za-z_]\w*\z/,
+           {:ok, value} <- expression(String.trim(value), offset, state) do
+        {:cont, {:ok, acc ++ [{name, value}]}}
+      else
+        {:error, error} ->
+          {:halt, {:error, error}}
+
+        _other ->
+          {:halt,
+           {:error,
+            Dialect.error("{% with #{part} %} isn't a name = value", state.source, offset)}}
+      end
+    end)
+  end
+
+  # {% filter upper|replace('a', 'b') %}…{% endfilter %}, Twig's {% apply %}: the block's text
+  # through the filters.
+  defp filter_block(tag, args, offset, tokens, state) do
+    name = "__filter#{offset}"
+    inner = %{state | params: [name | state.params]}
+    closing = "end" <> tag
+
+    with {:ok, filtered} <- expression(name <> "|" <> String.trim(args), offset, inner),
+         {:ok, body, [{:tag, ^closing, _args, _at} | rest]} <-
+           statements(tokens, state, {tag, offset, [closing]}) do
+      {:ok, [{:capture, name, body}, at({:output, filtered, false}, offset, state)], rest}
+    end
+  end
+
+  # {% autoescape true %}…{% endautoescape %}: values in the block escaped, or not. Django's
+  # takes on and off, and Twig's an escaping strategy, "html", or false.
+  defp autoescape_block(args, offset, tokens, state) do
+    escape =
+      case {state.dialect, String.trim(args)} do
+        {:django, "on"} ->
+          {:ok, true}
+
+        {:django, "off"} ->
+          {:ok, false}
+
+        {:twig, value} when value in ["", "'html'", "\"html\""] ->
+          {:ok, true}
+
+        {:twig, "false"} ->
+          {:ok, false}
+
+        {dialect, "true"} when dialect in [:jinja, :hubl] ->
+          {:ok, true}
+
+        {dialect, "false"} when dialect in [:jinja, :hubl] ->
+          {:ok, false}
+
+        _other ->
+          {:error,
+           Dialect.error("{% autoescape #{args} %} isn't supported", state.source, offset)}
+      end
+
+    with {:ok, escape} <- escape,
+         {:ok, body, [{:tag, "endautoescape", _args, _at} | rest]} <-
+           statements(
+             tokens,
+             %{state | escape: escape, loop_stack: [offset | state.loop_stack]},
+             {"autoescape", offset, ["endautoescape"]}
+           ),
+         do: {:ok, scoped(body, state), rest}
+  end
+
+  # Jinja's autoescape is a scope: the variables set in it are its own.
+  defp scoped(body, %{dialect: dialect}) when dialect in [:jinja, :hubl] do
+    if Enum.any?(body, &sets?/1), do: [{:let, [], body}], else: body
+  end
+
+  defp scoped(body, _state), do: body
+
+  defp sets?({:at, _loc, statement}), do: sets?(statement)
+  defp sets?({tag, _name, _value}) when tag in [:assign, :capture], do: true
+  defp sets?(_statement), do: false
+
+  ## Macros
+
+  # The macros a template defines, which it calls by name, and the names Twig imports its own
+  # macros as.
+  defp macros(tokens, state) do
+    Enum.reduce(tokens, state, fn
+      {:tag, "macro", args, _offset}, state ->
+        case Regex.run(~r/\A\s*(\w+)\s*\(/, args) do
+          [_all, name] -> %{state | macros: MapSet.put(state.macros, name)}
+          nil -> state
+        end
+
+      {:tag, "import", args, _offset}, %{dialect: :twig} = state ->
+        case Regex.run(~r/\A_self\s+as\s+(\w+)\z/, String.trim(args)) do
+          [_all, alias] -> %{state | macro_aliases: [alias | state.macro_aliases]}
+          nil -> state
+        end
+
+      _token, state ->
+        state
+    end)
+  end
+
+  # {% macro name(a, b=1) %}…{% endmacro %}
+  defp macro(args, offset, tokens, state) do
+    error = fn ->
+      {:error, Dialect.error("{% macro #{args} %} isn't a macro", state.source, offset)}
+    end
+
+    with {:ok, {:call, name, positional, defaults}} <- parse(args, offset, state),
+         names when is_list(names) <- param_names(positional),
+         {:ok, defaults} <- convert_hash(defaults, offset, state) do
+      params = Enum.map(names, &{&1, nil}) ++ defaults
+
+      inner = %{
+        state
+        | params: Enum.map(params, &elem(&1, 0)) ++ state.params,
+          loops: 0,
+          loop_stack: [offset | state.loop_stack],
+          in_macro: true
+      }
+
+      with {:ok, body, [{:tag, "endmacro", _args, _at} | rest]} <-
+             statements(tokens, inner, {"macro", offset, ["endmacro"]}),
+           do: {:ok, {:macro, name, params, body}, rest}
+    else
+      {:error, %Braces.ConversionError{} = error} -> {:error, error}
+      _other -> error.()
+    end
+  end
+
+  defp param_names(trees) do
+    Enum.reduce_while(trees, [], fn
+      {:var, [name]}, acc -> {:cont, acc ++ [name]}
+      _tree, _acc -> {:halt, :error}
+    end)
+  end
+
+  # {% call m(x) %}…{% endcall %}, or {% call(item) m(x) %}, whose body is the macro's caller().
+  defp call_block(args, offset, tokens, state) do
+    {caller_params, call} =
+      case Regex.run(~r/\A\s*\(([^)]*)\)\s*(.+)\z/s, args) do
+        [_all, params, call] ->
+          {params |> String.split(",", trim: true) |> Enum.map(&String.trim/1), call}
+
+        nil ->
+          {[], args}
+      end
+
+    with {:ok, {:macro_call, name, call_args, kwargs, nil}} <- expression(call, offset, state) do
+      inner = %{
+        state
+        | params: caller_params ++ state.params,
+          loop_stack: [offset | state.loop_stack]
+      }
+
+      with {:ok, body, [{:tag, "endcall", _args, _at} | rest]} <-
+             statements(tokens, inner, {"call", offset, ["endcall"]}) do
+        call = {:macro_call, name, call_args, kwargs, {caller_params, body}}
+        {:ok, Dialect.out(call, false), rest}
+      end
+    else
+      {:error, error} -> {:error, error}
+      {:ok, _other} -> {:error, Dialect.error("{% call %} calls a macro", state.source, offset)}
+    end
+  end
+
+  ## Layouts, blocks and includes
+
+  defp block(args, offset, tokens, state) do
+    words = String.split(args)
+
+    case words do
+      [name | flags]
+      when length(words) <= 3 and
+             flags in [
+               [],
+               ["scoped"],
+               ["required"],
+               ["scoped", "required"],
+               ["required", "scoped"]
+             ] ->
+        if state.loops > 0 and "scoped" not in flags and state.dialect in [:jinja, :hubl] do
+          {:error,
+           Dialect.error(
+             "{% block #{name} %} is in a loop, whose variables a block sees only when scoped",
+             state.source,
+             offset
+           )}
+        else
+          inner = %{state | loop_stack: [offset | state.loop_stack]}
+
+          with {:ok, body, [{:tag, "endblock", _args, _at} | rest]} <-
+                 statements(tokens, inner, {"block", offset, ["endblock"]}),
+               do: {:ok, {:block, name, body}, rest}
+        end
+
+      _args ->
+        {:error, Dialect.error("{% block #{args} %} isn't a block", state.source, offset)}
+    end
+  end
+
+  defp include(args, offset, state) do
+    error = fn description -> {:error, Dialect.error(description, state.source, offset)} end
+    args = String.trim(args)
+
+    {args, scope} =
+      cond do
+        String.ends_with?(args, " without context") ->
+          {String.replace_suffix(args, " without context", ""), :isolated}
+
+        String.ends_with?(args, " with context") ->
+          {String.replace_suffix(args, " with context", ""), :context}
+
+        state.dialect in [:twig, :django] and String.ends_with?(args, " only") ->
+          {String.replace_suffix(args, " only", ""), :isolated}
+
+        true ->
+          {args, :context}
+      end
+
+    {name, with} =
+      case Regex.run(~r/\A(.+?)\s+with\s+(.+)\z/s, args) do
+        [_all, name, with] when state.dialect in [:twig, :django] -> {name, with}
+        _other -> {args, nil}
+      end
+
+    cond do
+      name =~ ~r/\signore\s+missing\z/ ->
+        error.("{% include … ignore missing %} isn't supported")
+
+      true ->
+        with {:ok, template} <- expression(name, offset, state),
+             {:ok, bindings} <- bindings(with, offset, state) do
+          {:ok, {:include, template, bindings, scope}}
+        end
+    end
+  end
+
+  defp bindings(nil, _offset, _state), do: {:ok, []}
+
+  # Twig's `with {name: value, …}`.
+  defp bindings("{" <> _ = hash, offset, state) do
+    hash
+    |> String.trim()
+    |> String.slice(1..-2//1)
+    |> split_top(",")
+    |> Enum.reject(&(String.trim(&1) == ""))
+    |> binding_pairs(~r/\A\s*(?:'([^']*)'|"([^"]*)"|(\w+))\s*:\s*(.+)\z/s, offset, state)
+  end
+
+  # Django's `with name=value …`.
+  defp bindings(with, offset, state) do
+    with
+    |> String.split(~r/\s+(?=\w+\s*=)/)
+    |> binding_pairs(~r/\A\s*()()(\w+)\s*=\s*(.+)\z/s, offset, state)
+  end
+
+  defp binding_pairs(pairs, pattern, offset, state) do
+    Enum.reduce_while(pairs, {:ok, []}, fn pair, {:ok, acc} ->
+      with [_all, a, b, c, value] <- Regex.run(pattern, pair),
+           {:ok, value} <- expression(value, offset, state) do
+        {:cont, {:ok, acc ++ [{a <> b <> c, value}]}}
+      else
+        {:error, error} ->
+          {:halt, {:error, error}}
+
+        nil ->
+          {:halt,
+           {:error,
+            Dialect.error(
+              "#{String.trim(pair)} isn't a variable to include with",
+              state.source,
+              offset
+            )}}
+      end
+    end)
+  end
+
+  # Splits on `separator` outside quotes and brackets.
+  defp split_top(string, separator) do
+    {parts, current, _depth, _quote} =
+      string
+      |> String.graphemes()
+      |> Enum.reduce({[], "", 0, nil}, fn
+        char, {parts, current, depth, nil} when char in ["'", "\""] ->
+          {parts, current <> char, depth, char}
+
+        char, {parts, current, depth, quote} when char == quote ->
+          {parts, current <> char, depth, nil}
+
+        char, {parts, current, depth, nil} when char in ["(", "[", "{"] ->
+          {parts, current <> char, depth + 1, nil}
+
+        char, {parts, current, depth, nil} when char in [")", "]", "}"] ->
+          {parts, current <> char, depth - 1, nil}
+
+        ^separator, {parts, current, 0, nil} ->
+          {[current | parts], "", 0, nil}
+
+        char, {parts, current, depth, quote} ->
+          {parts, current <> char, depth, quote}
+      end)
+
+    Enum.reverse([current | parts])
   end
 
   # A statement with its line and column, for a conversion's errors.
@@ -343,9 +897,12 @@ defmodule Braces.Jinja do
     closing = @end_tags[name]
     closers = if name == "if", do: ["elif", "else", closing], else: ["else", closing]
 
+    # In an if, a test Jinja doesn't know is an error only when it's run.
+    inner = %{state | conditional: true}
+
     with {:ok, condition} <- expression(args, offset, state),
-         {:ok, program, rest} <- statements(tokens, state, {name, offset, closers}),
-         {:ok, inverse, rest} <- if_inverse(name, offset, rest, state) do
+         {:ok, program, rest} <- statements(tokens, inner, {name, offset, closers}),
+         {:ok, inverse, rest} <- if_inverse(name, offset, rest, inner) do
       {:ok, Dialect.block(name, [condition], program, inverse), rest}
     end
   end
@@ -367,32 +924,139 @@ defmodule Braces.Jinja do
     end
   end
 
+  # Jinja's recursive loop, `{% for item in tree recursive %}…{{ loop(item.children) }}`: a
+  # macro that loops over its items, called with the list, and by loop(…) in its body with the
+  # children, a level deeper, which loop.depth gives.
+  defp for_block(args, offset, tokens, state)
+       when state.dialect in [:jinja, :hubl] and
+              binary_part(args, byte_size(args) - 9, 9) == "recursive" and
+              byte_size(args) > 9 do
+    args = String.trim_trailing(binary_part(args, 0, byte_size(args) - 9))
+    error = fn description -> {:error, Dialect.error(description, state.source, offset)} end
+    {list_args, filter} = loop_filter(args)
+    name = "__loop#{offset}"
+
+    with {:ok, names, list_source, false} <- for_args(list_args, error),
+         names = with({:unpack, names} <- names, do: names),
+         {:ok, list} <- expression(list_source, offset, state) do
+      inner_args =
+        Enum.join(names, ", ") <> " in __items" <> if(filter, do: " if " <> filter, else: "")
+
+      macro_state = %{
+        state
+        | params: ["__items", "__depth" | state.params],
+          loops: 0,
+          loop_stack: [offset | state.loop_stack],
+          in_macro: true,
+          recursive: {name, 1}
+      }
+
+      with {:ok, loop, rest} <- for_block(inner_args, offset, tokens, macro_state) do
+        macro = {:macro, name, [{"__items", nil}, {"__depth", nil}], [loop]}
+        call = {:macro_call, name, [list, Dialect.number(1)], [], nil}
+        {:ok, [macro, {:output, call, false}], rest}
+      end
+    else
+      {:ok, _names, _source, true} -> error.("A reversed loop can't be recursive")
+      error -> error
+    end
+  end
+
   defp for_block(args, offset, tokens, state) do
     error = fn description -> {:error, Dialect.error(description, state.source, offset)} end
     closers = {"for", offset, ["else", "empty", "endfor"]}
 
+    {list_args, filter} = loop_filter(args)
+
     with :ok <-
-           if(args =~ ~r/\sif\s/,
+           if(filter != nil and state.dialect not in @loop_filter_dialects,
              do: error.("Loop filters, {% for … if … %}, aren't supported"),
              else: :ok
            ),
-         {:ok, names, list_source, reversed?} <- for_args(args, error),
+         {:ok, names, list_source, reversed?} <- for_args(list_args, error),
+         {:ok, names, unpacked} <- unpack(names, filter, offset, state),
          {:ok, list} <- expression(list_source, offset, state),
          list = if(reversed?, do: Dialect.sub("reverse", [list]), else: list),
          inner = %{
            state
-           | params: names ++ state.params,
+           | params: names ++ unpacked ++ state.params,
              loops: state.loops + 1,
              loop_stack: [offset | state.loop_stack]
          },
+         {:ok, list} <- filtered_list(list, names, filter, offset, state),
          {:ok, program, rest} <- statements(tokens, inner, closers),
          {:ok, inverse, rest} <- for_inverse(rest, offset, state) do
+      program = unpacked(program, names, unpacked)
       params = if match?([_key, _value], names), do: Enum.reverse(names), else: names
       {:ok, Dialect.block("each", [list], program, inverse, params), rest}
     end
   end
 
+  # Python's unpacking, `for a, b, c in rows`: a loop over each row, with a, b and c set to its
+  # items in each turn.
+  defp unpack({:unpack, names}, filter, offset, state) do
+    cond do
+      state.dialect not in [:jinja, :hubl, :django] ->
+        {:error, Dialect.error("A loop can't name more than two values", state.source, offset)}
+
+      filter != nil ->
+        {:error, Dialect.error("A loop filter can't read unpacked names", state.source, offset)}
+
+      true ->
+        {:ok, ["__row#{offset}"], names}
+    end
+  end
+
+  defp unpack(names, _filter, _offset, _state), do: {:ok, names, []}
+
+  defp unpacked(program, _row, []), do: program
+
+  defp unpacked(program, [row], names) do
+    pairs =
+      names
+      |> Enum.with_index()
+      |> Enum.map(fn {name, i} -> {name, {:path, {:local, row}, [{:literal, i}]}} end)
+
+    [{:let, pairs, program}]
+  end
+
+  # Jinja's loop filter, `for x in xs if x.ok`: the items the condition is true for, with the
+  # loop's names set to each.
+  defp filtered_list(list, _names, nil, _offset, _state), do: {:ok, list}
+
+  defp filtered_list(list, names, filter, offset, state) do
+    bind =
+      case names do
+        [name] -> {:item, name}
+        [key, value] -> {:pair, key, value}
+      end
+
+    inner = %{state | params: names ++ state.params, loop_filter: true}
+
+    with {:ok, condition} <- expression(filter, offset, inner),
+         do: {:ok, {:select, list, bind, condition}}
+  end
+
+  # A loop's arguments, and the condition after their first `if` outside strings and
+  # brackets, or nil.
+  defp loop_filter(args) do
+    case split_top(args, " ") |> Enum.split_while(&(&1 != "if")) do
+      {_list, []} -> {args, nil}
+      {list, ["if" | condition]} -> {Enum.join(list, " "), Enum.join(condition, " ")}
+    end
+  end
+
   defp for_args(args, error) do
+    case Regex.run(~r/\A(\w+(?:\s*,\s*\w+){2,})\s+in\s+(.+?)(\s+reversed)?\z/s, String.trim(args)) do
+      [_all, names, list | reversed] ->
+        {:ok, {:unpack, String.split(names, ~r/\s*,\s*/)}, list, reversed != []}
+
+      nil ->
+        for_pair_args(args, error)
+    end
+  end
+
+  defp for_pair_args(args, error) do
     case Regex.run(~r/\A(\w+)(?:\s*,\s*(\w+))?\s+in\s+(.+?)(\s+reversed)?\z/s, String.trim(args)) do
       [_all, name, "", list | reversed] ->
         {:ok, [name], list, reversed != []}
@@ -425,16 +1089,20 @@ defmodule Braces.Jinja do
   defp sets(tokens, dialect) do
     {sets, _stack} =
       Enum.reduce(tokens, {[], []}, fn
-        {:tag, "for", _args, offset}, {sets, stack} ->
+        # A variable set in a block is the block's, as one set in a loop is the loop's.
+        {:tag, tag, _args, offset}, {sets, stack}
+        when tag in ["for", "block", "macro", "call", "with", "autoescape"] ->
           {sets, [offset | stack]}
 
-        {:tag, "endfor", _args, _offset}, {sets, stack} ->
+        {:tag, tag, _args, _offset}, {sets, stack}
+        when tag in ["endfor", "endblock", "endmacro", "endcall", "endwith", "endautoescape"] ->
           {sets, Enum.drop(stack, 1)}
 
         {:tag, tag, args, offset}, {sets, stack} when tag in ["set", "set_global"] ->
           case Regex.run(~r/\A\s*(\w+)\s*(=)?/, args) do
             [_all, name | assign] ->
-              loop = if tag == "set" and dialect in [:jinja, :hubl, :tera], do: List.first(stack)
+              loop = if tag == "set", do: List.first(stack)
+              loop = if dialect in [:jinja, :hubl, :tera] or macro?(loop, tokens), do: loop
               depth = if loop, do: length(stack), else: 0
               set = %{name: name, offset: offset, loop: loop, depth: depth, capture: assign == []}
               {[set | sets], stack}
@@ -449,6 +1117,13 @@ defmodule Braces.Jinja do
 
     sets
   end
+
+  # Whether the scope at `offset` is a macro's or a call's, whose variables are its own in every
+  # dialect.
+  defp macro?(nil, _tokens), do: false
+
+  defp macro?(offset, tokens),
+    do: Enum.any?(tokens, &match?({:tag, tag, _args, ^offset} when tag in ["macro", "call"], &1))
 
   # The variable a name read at `offset` is, if a {% set %} before it set it in a loop it's in.
   defp variable(name, offset, state) do
@@ -489,6 +1164,17 @@ defmodule Braces.Jinja do
   ## {{ output }}
 
   defp output(inner, offset, state) do
+    if super?(String.trim(inner), state.dialect),
+      do: {:ok, :super},
+      else: parsed_output(inner, offset, state)
+  end
+
+  defp super?("block.super", :django), do: true
+  defp super?("parent()", :twig), do: true
+  defp super?("super()", dialect), do: dialect not in [:django, :twig]
+  defp super?(_inner, _dialect), do: false
+
+  defp parsed_output(inner, offset, state) do
     with {:ok, tree} <- parse(inner, offset, state) do
       {tree, escaped} = escaping(tree, state.escape)
 
@@ -502,7 +1188,11 @@ defmodule Braces.Jinja do
             {:ok, Dialect.block("if", [expression], [Dialect.text(yes)], [Dialect.text(no)])}
 
           {:literal, value} ->
-            {:ok, Dialect.text(literal_text(value))}
+            text = literal_text(value, state.dialect)
+
+            if escaped and text =~ ~r/[&<>"'\/]/,
+              do: {:ok, Dialect.out(expression, true)},
+              else: {:ok, Dialect.text(text)}
 
           expression ->
             {:ok, Dialect.out(expression, escaped)}
@@ -530,6 +1220,17 @@ defmodule Braces.Jinja do
 
   defp escaping(tree, escape), do: {tree, escape}
 
+  # Jinja writes its line endings as "\n", and leaves out the template's last newline.
+  defp newlines(source, :jinja) do
+    source = String.replace(source, ~r/\r\n|\r/, "\n")
+
+    if String.ends_with?(source, "\n"),
+      do: binary_part(source, 0, byte_size(source) - 1),
+      else: source
+  end
+
+  defp newlines(source, _dialect), do: source
+
   @doc false
   # Which values each dialect takes as false.
   def truth(:nunjucks), do: :javascript
@@ -540,10 +1241,10 @@ defmodule Braces.Jinja do
   defp booleans(:twig), do: {"1", ""}
   defp booleans(_dialect), do: {"True", "False"}
 
-  defp literal_text(nil), do: "None"
-  defp literal_text(true), do: "True"
-  defp literal_text(false), do: "False"
-  defp literal_text(value), do: to_string(value)
+  # A literal written as the dialect writes it: `{{ none }}` is None in Jinja.
+  defp literal_text(nil, dialect) when dialect in [:jinja, :django, :hubl], do: "None"
+  defp literal_text(value, :hubl), do: literal_text(value, :jinja)
+  defp literal_text(value, dialect), do: Braces.Jinja.Runtime.text(value, dialect)
 
   defp expression(source, offset, state) do
     with {:ok, tree} <- parse(source, offset, state), do: tree(tree, offset, state)
@@ -562,6 +1263,8 @@ defmodule Braces.Jinja do
     "-" => "subtract",
     "*" => "multiply",
     "/" => "divide",
+    "//" => "floordiv",
+    "**" => "power",
     "%" => "modulo",
     "~" => "concat",
     "and" => "and",
@@ -590,6 +1293,13 @@ defmodule Braces.Jinja do
       head in state.params ->
         {:ok, {:path, {:local, head}, rest}}
 
+      head == loop and state.loop_filter ->
+        {:error, Dialect.error("#{loop} isn't defined in a loop filter", state.source, offset)}
+
+      head == loop and state.loops > 0 and rest == [] and
+          state.dialect in [:jinja, :hubl, :nunjucks] ->
+        {:ok, {:loop, :object, 0}}
+
       head == loop and state.loops > 0 ->
         loop_variable(rest, offset, state)
 
@@ -599,6 +1309,85 @@ defmodule Braces.Jinja do
       true ->
         {:ok, {:path, :root, parts}}
     end
+  end
+
+  # loop(children) in a recursive loop: the loop's macro, a level deeper.
+  defp tree({:call, "loop", [items], []}, offset, %{recursive: {name, level}} = state)
+       when state.loops == level do
+    with {:ok, items} <- tree(items, offset, state) do
+      depth = Dialect.sub("add", [{:path, {:local, "__depth"}, []}, Dialect.number(1)])
+      {:ok, {:macro_call, name, [items, depth], [], nil}}
+    end
+  end
+
+  # Jinja's loop.changed(x): whether x differs from what it was the turn before.
+  defp tree({:call, "loop.changed", args, []}, offset, state)
+       when state.loops > 0 and state.dialect in [:jinja, :hubl] do
+    with {:ok, args} <- convert_all(args, offset, state), do: {:ok, {:changed, args}}
+  end
+
+  defp tree({:get, value, key}, offset, state) do
+    with {:ok, [value, key]} <- convert_all([value, key], offset, state) do
+      segment =
+        case key do
+          {:literal, key} when is_binary(key) -> key
+          {:literal, key} when is_integer(key) -> Integer.to_string(key)
+          key -> key
+        end
+
+      case value do
+        {:path, base, segments} -> {:ok, {:path, base, segments ++ [segment]}}
+        {:get, value, segments} -> {:ok, {:get, value, segments ++ [segment]}}
+        value -> {:ok, {:get, value, [segment]}}
+      end
+    end
+  end
+
+  # Python's slice, value[start:stop:step].
+  defp tree({:slice, value, parts}, offset, state) do
+    parts = parts ++ List.duplicate(nil, 3 - length(parts))
+
+    with {:ok, [value | parts]} <-
+           convert_all([value | Enum.map(parts, &(&1 || {:literal, nil}))], offset, state),
+         do: {:ok, Dialect.sub("python_slice", [value | parts])}
+  end
+
+  defp tree({:cond, test, a, b}, offset, state) do
+    with {:ok, [test, a, b]} <- convert_all([test, a, b], offset, state),
+         do: {:ok, {:cond, test, a, b}}
+  end
+
+  # Python's tuple: a call, which Braces.Jinja.Runtime makes a tuple, and other languages a list.
+  defp tree({:tuple, items}, offset, state) do
+    with {:ok, items} <- convert_all(items, offset, state), do: {:ok, {:call, "tuple", items, []}}
+  end
+
+  defp tree({:list, items}, offset, state) do
+    with {:ok, items} <- convert_all(items, offset, state), do: {:ok, {:list, items}}
+  end
+
+  defp tree({:map, pairs}, offset, state) do
+    Enum.reduce_while(pairs, {:ok, []}, fn {key, value}, {:ok, acc} ->
+      case convert_all([key, value], offset, state) do
+        {:ok, [key, value]} -> {:cont, {:ok, acc ++ [{key, value}]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, pairs} -> {:ok, {:map, pairs}}
+      error -> error
+    end
+  end
+
+  defp tree({:range, from, to}, offset, state) do
+    with {:ok, [from, to]} <- convert_all([from, to], offset, state),
+         do: {:ok, Dialect.sub("liquid_range", [from, to])}
+  end
+
+  # `+x` is x as a number.
+  defp tree({:positive, value}, offset, state) do
+    with {:ok, value} <- tree(value, offset, state),
+         do: {:ok, Dialect.sub("add", [Dialect.number(0), value])}
   end
 
   defp tree({:not, value}, offset, state) do
@@ -627,6 +1416,18 @@ defmodule Braces.Jinja do
          do: {:ok, Dialect.sub(@operators[operator], [a, b])}
   end
 
+  # Jinja's comparison tests, `x is eq 1` and `x is in list`, are its comparisons.
+  defp tree({:test, negate, value, test, [arg]}, offset, state)
+       when is_map_key(@comparison_tests, test) and state.dialect in [:jinja, :hubl, :nunjucks] do
+    tree = {:binary, @comparison_tests[test], value, arg}
+    tree(if(negate, do: {:not, tree}, else: tree), offset, state)
+  end
+
+  # A literal is always defined, None too.
+  defp tree({:test, negate, {:literal, _value}, test, []}, _offset, _state)
+       when test in ["defined", "undefined"],
+       do: {:ok, {:literal, test == "defined" != negate}}
+
   defp tree({:test, negate, value, test, args}, offset, state) do
     tests = Map.merge(@tests, Map.get(@dialect_tests, state.dialect, %{}))
 
@@ -636,6 +1437,9 @@ defmodule Braces.Jinja do
           test = Dialect.sub("is", [value, Dialect.string(name) | args])
           {:ok, if(negate, do: Dialect.sub("not", [test]), else: test)}
         end
+
+      :error when state.conditional and state.dialect in [:jinja, :hubl] ->
+        {:ok, {:call, "undefined_test", [Dialect.string(test)], []}}
 
       :error ->
         {:error, Dialect.error("The test \"#{test}\" isn't supported", state.source, offset)}
@@ -657,10 +1461,34 @@ defmodule Braces.Jinja do
     end
   end
 
+  defp tree({:call, "caller", args, []}, offset, %{in_macro: true} = state) do
+    with {:ok, args} <- convert_all(args, offset, state), do: {:ok, {:caller, args}}
+  end
+
   defp tree({:call, name, args, kwargs}, offset, state) do
+    macro =
+      case String.split(name, ".") do
+        [name] -> name
+        [alias, name] -> if alias in state.macro_aliases, do: name
+        _parts -> nil
+      end
+
     with {:ok, args} <- convert_all(args, offset, state),
-         {:ok, kwargs} <- convert_hash(kwargs, offset, state),
-         do: {:ok, Dialect.sub(name, args, kwargs)}
+         {:ok, kwargs} <- convert_hash(kwargs, offset, state) do
+      cond do
+        macro in state.macros ->
+          {:ok, {:macro_call, macro, args, kwargs, nil}}
+
+        String.contains?(name, ".") ->
+          {:error, Dialect.error("#{name}() isn't supported", state.source, offset)}
+
+        name == "range" ->
+          range(args, kwargs, offset, state)
+
+        true ->
+          {:ok, Dialect.sub(name, args, kwargs)}
+      end
+    end
   end
 
   defp tree({:filter, "safe", input, [], []}, offset, state), do: tree(input, offset, state)
@@ -697,6 +1525,31 @@ defmodule Braces.Jinja do
     end
   end
 
+  # Python's range, which stops before its end; Twig's, which ends with it, as Liquid's does.
+  defp range(args, [], _offset, %{dialect: :twig}) when length(args) == 2,
+    do: {:ok, Dialect.sub("liquid_range", args)}
+
+  defp range(_args, _kwargs, offset, %{dialect: :twig} = state),
+    do: {:error, Dialect.error("Twig's range with a step isn't supported", state.source, offset)}
+
+  defp range([], kwargs, _offset, %{dialect: :tera}) do
+    args =
+      Enum.map(["start", "end", "step_by"], fn key ->
+        case List.keyfind(kwargs, key, 0) do
+          {^key, value} -> value
+          nil -> if key == "step_by", do: Dialect.number(1), else: Dialect.number(0)
+        end
+      end)
+
+    {:ok, Dialect.sub("range", args)}
+  end
+
+  defp range(args, [], _offset, _state) when length(args) in 1..3,
+    do: {:ok, Dialect.sub("range", args)}
+
+  defp range(_args, _kwargs, offset, state),
+    do: {:error, Dialect.error("range takes 1 to 3 numbers", state.source, offset)}
+
   # Jinja's default replaces only a missing value, unless its second argument is true.
   defp filter(dialect, name, [fallback], kwargs)
        when dialect in [:jinja, :hubl, :nunjucks] and name in ["default", "d"],
@@ -730,6 +1583,23 @@ defmodule Braces.Jinja do
   defp filter(:django, "default_if_none", [fallback], kwargs),
     do: {"default", [fallback], [{"undefined", {:literal, true}} | kwargs]}
 
+  # Braces.IR's sort takes Jinja's arguments by name: Jinja's and Nunjucks' sort ignores case,
+  # and Twig's, Tera's and Django's dictsort don't.
+  defp filter(dialect, name, args, kwargs)
+       when dialect in [:jinja, :hubl, :nunjucks] and is_map_key(@keyword_arguments, name) do
+    {positional, named} = Enum.split(args, @keyword_arguments[name].positional)
+    {name, positional, Enum.zip(@keyword_arguments[name].named, named) ++ kwargs}
+  end
+
+  defp filter(dialect, "sort", [], kwargs) when dialect in [:twig, :tera],
+    do: {"sort", [], [{"case_sensitive", {:literal, true}} | kwargs]}
+
+  defp filter(:django, name, [attribute], []) when name in ["dictsort", "dictsortreversed"] do
+    reverse = if name == "dictsortreversed", do: [{"reverse", {:literal, true}}], else: []
+
+    {"sort", [], [{"case_sensitive", {:literal, true}}, {"attribute", attribute}] ++ reverse}
+  end
+
   defp filter(_dialect, name, args, kwargs), do: {name, args, kwargs}
 
   # Filters whose names differ from Braces.Filters'.
@@ -748,6 +1618,8 @@ defmodule Braces.Jinja do
     "first" => :first,
     "last" => :last
   }
+  # Jinja's own: the items before and after this one.
+  @jinja_loop_fields %{"previtem" => :previtem, "nextitem" => :nextitem}
   @forloop_fields %{
     "counter" => :index,
     "counter0" => :index0,
@@ -769,11 +1641,31 @@ defmodule Braces.Jinja do
   defp loop_variable(["parent", "loop" | rest], up, offset, %{dialect: :twig} = state),
     do: loop_variable(rest, up + 1, offset, state)
 
+  # loop.depth, from 1, and loop.depth0, of a recursive loop, and of any other, at 1.
+  defp loop_variable([field], 0, _offset, state)
+       when field in ["depth", "depth0"] and state.dialect in [:jinja, :hubl] do
+    depth =
+      case state.recursive do
+        {_name, level} when level == state.loops -> {:path, {:local, "__depth"}, []}
+        _other -> Dialect.number(1)
+      end
+
+    if field == "depth",
+      do: {:ok, depth},
+      else: {:ok, Dialect.sub("subtract", [depth, Dialect.number(1)])}
+  end
+
+  # A key of the item before or after, loop.previtem.a.
+  defp loop_variable([field | keys], 0, _offset, state)
+       when field in ["previtem", "nextitem"] and keys != [] and state.dialect in [:jinja, :hubl],
+       do: {:ok, {:get, {:loop, String.to_existing_atom(field), 0}, keys}}
+
   defp loop_variable([field], up, offset, state) when up < state.loops do
     fields =
       case state.dialect do
         :django -> @forloop_fields
         :tera -> Map.drop(@loop_fields, ~w(length revindex revindex0))
+        dialect when dialect in [:jinja, :hubl] -> Map.merge(@loop_fields, @jinja_loop_fields)
         _dialect -> @loop_fields
       end
 
@@ -816,7 +1708,7 @@ defmodule Braces.Jinja do
 
   defp parse(source, offset, state) do
     with {:ok, tokens} <- lex(source, []),
-         {:ok, tree, []} <- parse_or(tokens, state.dialect) do
+         {:ok, tree, []} <- parse_cond(tokens, state.dialect) do
       {:ok, tree}
     else
       {:ok, _tree, [token | _rest]} ->
@@ -835,7 +1727,36 @@ defmodule Braces.Jinja do
   defp show({:literal, value}), do: inspect(value)
   defp show({:interpolated, value}), do: inspect(value)
 
-  @symbols ~w(?? === !== == != <= >= // < > | : . , \( \) [ ] { } + - * / % ~ =)
+  @symbols ~w(?? === !== == != <= >= // ** .. < > | : . , \( \) [ ] { } + - * / % ~ = ?)
+
+  # Python's numbers: 1_000, 1.5, 1e20, 2.5e-3, 0x1F, 0o17 and 0b101.
+  @number ~r/\A(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/
+
+  defp number("0" <> <<base, digits::binary>>) when base in ~c"xXoObB" do
+    radix =
+      case base do
+        base when base in ~c"xX" -> 16
+        base when base in ~c"oO" -> 8
+        _binary -> 2
+      end
+
+    String.to_integer(digits, radix)
+  end
+
+  defp number(text) do
+    cond do
+      text =~ ~r/[eE]/ ->
+        [mantissa, exponent] = String.split(text, ~r/[eE]/)
+        mantissa = if String.contains?(mantissa, "."), do: mantissa, else: mantissa <> ".0"
+        String.to_float(mantissa <> "e" <> exponent)
+
+      String.contains?(text, ".") ->
+        String.to_float(text)
+
+      true ->
+        String.to_integer(text)
+    end
+  end
 
   defp lex("", acc), do: {:ok, Enum.reverse(acc)}
 
@@ -849,13 +1770,19 @@ defmodule Braces.Jinja do
     end
   end
 
+  # An index after a dot, as in `a.0.1`, which isn't the number 0.1.
+  defp lex(source, [{:op, "."} | _] = acc)
+       when binary_part(source, 0, 1) in ~w(0 1 2 3 4 5 6 7 8 9) do
+    [index] = Regex.run(~r/\A\d+/, source)
+    rest = binary_part(source, byte_size(index), byte_size(source) - byte_size(index))
+    lex(rest, [{:literal, String.to_integer(index)} | acc])
+  end
+
   defp lex(source, acc) do
     cond do
-      match = Regex.run(~r/\A\d+(\.\d+)?/, source) ->
+      match = Regex.run(@number, source) ->
         [text | _] = match
-
-        value =
-          if String.contains?(text, "."), do: String.to_float(text), else: String.to_integer(text)
+        value = number(String.replace(text, "_", ""))
 
         lex(binary_part(source, byte_size(text), byte_size(source) - byte_size(text)), [
           {:literal, value} | acc
@@ -886,10 +1813,78 @@ defmodule Braces.Jinja do
   defp word(name) when name in ["and", "or", "not", "in", "is", "if", "else"], do: {:op, name}
   defp word(name), do: {:name, name}
 
-  defp string(<<"\\", char, rest::binary>>, quote, acc), do: string(rest, quote, acc <> <<char>>)
+  @string_escapes %{
+    ?n => "\n",
+    ?t => "\t",
+    ?r => "\r",
+    ?a => "\a",
+    ?b => "\b",
+    ?f => "\f",
+    ?v => "\v",
+    ?0 => <<0>>
+  }
+
+  # Python's \xhh, \uhhhh and \Uhhhhhhhh.
+  defp string(<<"\\x", hex::binary-size(2), rest::binary>>, quote, acc),
+    do: hex_escape(hex, rest, quote, acc, "\\x")
+
+  defp string(<<"\\u", hex::binary-size(4), rest::binary>>, quote, acc),
+    do: hex_escape(hex, rest, quote, acc, "\\u")
+
+  defp string(<<"\\U", hex::binary-size(8), rest::binary>>, quote, acc),
+    do: hex_escape(hex, rest, quote, acc, "\\U")
+
+  defp string(<<"\\", char, rest::binary>>, quote, acc),
+    do: string(rest, quote, acc <> Map.get(@string_escapes, char, <<char>>))
+
   defp string(<<quote, rest::binary>>, quote, acc), do: {:ok, acc, rest}
   defp string(<<char, rest::binary>>, quote, acc), do: string(rest, quote, acc <> <<char>>)
   defp string("", _quote, _acc), do: :error
+
+  defp hex_escape(hex, rest, quote, acc, escape) do
+    case Integer.parse(hex, 16) do
+      {code, ""} -> string(rest, quote, acc <> <<code::utf8>>)
+      _not_hex -> string(hex <> rest, quote, acc <> String.slice(escape, 1..-1//1))
+    end
+  end
+
+  # `a if test else b`, and Twig's `test ? a : b` and `a ?: b`.
+  defp parse_cond(tokens, dialect) do
+    with {:ok, value, rest} <- parse_or(tokens, dialect) do
+      case rest do
+        [{:op, "if"} | rest] when dialect in [:jinja, :hubl, :nunjucks] ->
+          with {:ok, test, rest} <- parse_or(rest, dialect) do
+            case rest do
+              [{:op, "else"} | rest] ->
+                with {:ok, other, rest} <- parse_cond(rest, dialect),
+                     do: {:ok, {:cond, test, value, other}, rest}
+
+              rest ->
+                {:ok, {:cond, test, value, {:literal, nil}}, rest}
+            end
+          end
+
+        [{:op, "?"}, {:op, ":"} | rest] when dialect == :twig ->
+          with {:ok, other, rest} <- parse_cond(rest, dialect),
+               do: {:ok, {:cond, value, value, other}, rest}
+
+        [{:op, "?"} | rest] when dialect == :twig ->
+          with {:ok, a, rest} <- parse_cond(rest, dialect) do
+            case rest do
+              [{:op, ":"} | rest] ->
+                with {:ok, b, rest} <- parse_cond(rest, dialect),
+                     do: {:ok, {:cond, value, a, b}, rest}
+
+              rest ->
+                {:ok, {:cond, value, a, {:literal, nil}}, rest}
+            end
+          end
+
+        rest ->
+          {:ok, value, rest}
+      end
+    end
+  end
 
   defp parse_or(tokens, dialect) do
     with {:ok, left, rest} <- parse_and(tokens, dialect),
@@ -910,14 +1905,14 @@ defmodule Braces.Jinja do
   @comparisons ~w(== != < > <= >=)
 
   defp parse_compare(tokens, dialect) do
-    with {:ok, left, rest} <- parse_sum(tokens, dialect) do
+    with {:ok, left, rest} <- parse_range(tokens, dialect) do
       case rest do
         [{:op, op} | rest] when op in @comparisons ->
-          with {:ok, right, rest} <- parse_sum(rest, dialect),
-               do: {:ok, {:binary, op, left, right}, rest}
+          with {:ok, right, rest} <- parse_range(rest, dialect),
+               do: chain({:binary, op, left, right}, right, rest, dialect)
 
         [{:op, "in"} | rest] ->
-          with {:ok, right, rest} <- parse_sum(rest, dialect),
+          with {:ok, right, rest} <- parse_range(rest, dialect),
                do: {:ok, {:binary, "in", left, right}, rest}
 
         [{:op, "not"}, {:op, "in"} | rest] ->
@@ -938,6 +1933,14 @@ defmodule Braces.Jinja do
     end
   end
 
+  # Python's chained comparisons: `a < b < c` is `a < b and b < c`.
+  defp chain(comparison, left, [{:op, op} | rest], dialect) when op in @comparisons do
+    with {:ok, right, rest} <- parse_range(rest, dialect),
+         do: chain({:binary, "and", comparison, {:binary, op, left, right}}, right, rest, dialect)
+  end
+
+  defp chain(comparison, _left, rest, _dialect), do: {:ok, comparison, rest}
+
   defp parse_test(value, tokens, dialect) do
     {negate, tokens} =
       case tokens do
@@ -957,11 +1960,11 @@ defmodule Braces.Jinja do
         with {:ok, args, [], rest} <- arguments(rest, dialect),
              do: {:ok, {:test, negate, value, test, args}, rest}
 
+      [{:op, "in"} | rest] ->
+        parse_test_argument(negate, value, "in", rest, dialect)
+
       [{:name, test} | rest] ->
-        case rest do
-          [{:literal, _arg} = arg | rest] -> {:ok, {:test, negate, value, test, [arg]}, rest}
-          rest -> {:ok, {:test, negate, value, test, []}, rest}
-        end
+        parse_test_argument(negate, value, test, rest, dialect)
 
       [{:literal, nil} | rest] ->
         {:ok, {:test, negate, value, "none", []}, rest}
@@ -975,6 +1978,33 @@ defmodule Braces.Jinja do
     end
   end
 
+  # A test's argument without parentheses, as Jinja takes it: `x is divisibleby 3`,
+  # `x is in [1, 2]`, `x is eq y`.
+  defp parse_test_argument(negate, value, test, [token | _] = rest, dialect)
+       when elem(token, 0) in [:name, :literal] or token in [{:op, "("}, {:op, "["}, {:op, "{"}] do
+    with {:ok, arg, rest} <- parse_operand(rest, dialect),
+         do: {:ok, {:test, negate, value, test, [arg]}, rest}
+  end
+
+  defp parse_test_argument(negate, value, test, rest, _dialect),
+    do: {:ok, {:test, negate, value, test, []}, rest}
+
+  # Twig's 1..5.
+  defp parse_range(tokens, :twig) do
+    with {:ok, left, rest} <- parse_sum(tokens, :twig) do
+      case rest do
+        [{:op, ".."} | rest] ->
+          with {:ok, right, rest} <- parse_sum(rest, :twig),
+               do: {:ok, {:range, left, right}, rest}
+
+        rest ->
+          {:ok, left, rest}
+      end
+    end
+  end
+
+  defp parse_range(tokens, dialect), do: parse_sum(tokens, dialect)
+
   defp parse_sum(tokens, dialect) do
     with {:ok, left, rest} <- parse_concat(tokens, dialect),
          do: binary_loop(left, rest, dialect, ["+", "-"], &parse_concat/2)
@@ -986,8 +2016,14 @@ defmodule Braces.Jinja do
   end
 
   defp parse_product(tokens, dialect) do
+    with {:ok, left, rest} <- parse_power(tokens, dialect),
+         do: binary_loop(left, rest, dialect, ["*", "/", "//", "%"], &parse_power/2)
+  end
+
+  # `**` binds tighter than `*` and looser than `-`, as in Jinja: `-2 ** 2` is 4.
+  defp parse_power(tokens, dialect) do
     with {:ok, left, rest} <- parse_unary(tokens, dialect),
-         do: binary_loop(left, rest, dialect, ["*", "/", "%"], &parse_unary/2)
+         do: binary_loop(left, rest, dialect, ["**"], &parse_unary/2)
   end
 
   defp binary_loop(left, [{:op, op} | rest] = tokens, dialect, operators, next) do
@@ -1001,8 +2037,15 @@ defmodule Braces.Jinja do
 
   defp binary_loop(left, tokens, _dialect, _operators, _next), do: {:ok, left, tokens}
 
+  # `-x|abs` is `(-x)|abs`, as in Jinja: a filter takes the negated value.
   defp parse_unary([{:op, "-"} | rest], dialect) do
-    with {:ok, value, rest} <- parse_unary(rest, dialect), do: {:ok, {:negate, value}, rest}
+    with {:ok, value, rest} <- parse_operand(rest, dialect),
+         do: postfix({:negate, value}, rest, dialect)
+  end
+
+  defp parse_unary([{:op, "+"} | rest], dialect) do
+    with {:ok, value, rest} <- parse_operand(rest, dialect),
+         do: postfix({:positive, value}, rest, dialect)
   end
 
   defp parse_unary(tokens, dialect) do
@@ -1019,6 +2062,21 @@ defmodule Braces.Jinja do
     end
   end
 
+  # What `-` negates: a value with its keys and calls, without filters.
+  defp parse_operand([{:op, "-"} | rest], dialect) do
+    with {:ok, value, rest} <- parse_operand(rest, dialect), do: {:ok, {:negate, value}, rest}
+  end
+
+  defp parse_operand(tokens, dialect) do
+    with {:ok, value, rest} <- primary(tokens, dialect),
+         do: postfix(value, rest, dialect, false)
+  end
+
+  # Python's strings next to each other, "a" "b", are one string.
+  defp primary([{:literal, a}, {:literal, b} | rest], dialect)
+       when is_binary(a) and is_binary(b) and dialect in [:jinja, :hubl],
+       do: primary([{:literal, a <> b} | rest], dialect)
+
   defp primary([{:literal, value} | rest], _dialect), do: {:ok, {:literal, value}, rest}
 
   defp primary([{:interpolated, value} | rest], :twig), do: {:ok, {:interpolated, value}, rest}
@@ -1028,35 +2086,124 @@ defmodule Braces.Jinja do
   defp primary([{:op, "["}, {:op, "]"} | rest], _dialect), do: {:ok, {:literal, []}, rest}
   defp primary([{:op, "{"}, {:op, "}"} | rest], _dialect), do: {:ok, {:literal, %{}}, rest}
 
+  defp primary([{:op, "["} | rest], dialect) when dialect != :django do
+    with {:ok, items, rest} <- items(rest, "]", dialect), do: {:ok, {:list, items}, rest}
+  end
+
+  defp primary([{:op, "{"} | rest], dialect) when dialect not in [:django, :tera] do
+    with {:ok, pairs, rest} <- pairs(rest, dialect, []), do: {:ok, {:map, pairs}, rest}
+  end
+
+  # (a), or a tuple, (a, b), (a,) or (), which is Python's tuple, and a list in Nunjucks.
+  defp primary([{:op, "("}, {:op, ")"} | rest], dialect) when dialect in [:jinja, :hubl],
+    do: {:ok, {:tuple, []}, rest}
+
   defp primary([{:op, "("} | rest], dialect) do
-    case parse_or(rest, dialect) do
-      {:ok, value, [{:op, ")"} | rest]} -> {:ok, value, rest}
-      {:ok, _value, _rest} -> {:error, "a ( has no )"}
-      error -> error
+    case parse_cond(rest, dialect) do
+      {:ok, value, [{:op, ")"} | rest]} ->
+        {:ok, value, rest}
+
+      {:ok, value, [{:op, ","} | rest]} when dialect in [:jinja, :hubl] ->
+        with {:ok, items, rest} <- items(rest, ")", dialect),
+             do: {:ok, {:tuple, [value | items]}, rest}
+
+      {:ok, value, [{:op, ","} | rest]} when dialect == :nunjucks ->
+        with {:ok, items, rest} <- items(rest, ")", dialect),
+             do: {:ok, {:list, [value | items]}, rest}
+
+      {:ok, _value, _rest} ->
+        {:error, "a ( has no )"}
+
+      error ->
+        error
     end
   end
 
   defp primary([token | _rest], _dialect), do: {:error, "unexpected #{show(token)}"}
+
   defp primary([], _dialect), do: {:error, "an expression is missing"}
 
-  # .name, .0, [key], (arguments) and |filter.
-  defp postfix({:var, parts}, [{:op, "."}, {:name, name} | rest], dialect),
-    do: postfix({:var, parts ++ [name]}, rest, dialect)
+  # The items of a list, up to `close`, with a comma after the last allowed.
+  defp items([{:op, close} | rest], close, _dialect), do: {:ok, [], rest}
 
-  defp postfix({:var, parts}, [{:op, "."}, {:literal, index} | rest], dialect)
-       when is_integer(index),
-       do: postfix({:var, parts ++ [Integer.to_string(index)]}, rest, dialect)
+  defp items(tokens, close, dialect) do
+    with {:ok, item, rest} <- parse_cond(tokens, dialect) do
+      case rest do
+        [{:op, ","} | rest] ->
+          with {:ok, items, rest} <- items(rest, close, dialect), do: {:ok, [item | items], rest}
 
-  defp postfix({:var, parts}, [{:op, "["}, {:literal, key}, {:op, "]"} | rest], dialect)
-       when is_binary(key) or is_integer(key),
-       do: postfix({:var, parts ++ [to_string(key)]}, rest, dialect)
+        [{:op, ^close} | rest] ->
+          {:ok, [item], rest}
 
-  defp postfix({:var, [name]}, [{:op, "("} | rest], dialect) do
-    with {:ok, args, kwargs, rest} <- arguments(rest, dialect),
-         do: postfix({:call, name, args, kwargs}, rest, dialect)
+        _rest ->
+          {:error, "a #{if close == "]", do: "[", else: "("} has no #{close}"}
+      end
+    end
   end
 
-  defp postfix(value, [{:op, "|"}, {:name, name} | rest], dialect) do
+  # A map's keys and values, up to }: Twig's keys may be names, `{a: 1}`.
+  defp pairs([{:op, "}"} | rest], _dialect, acc), do: {:ok, Enum.reverse(acc), rest}
+
+  defp pairs(tokens, dialect, acc) do
+    key =
+      case tokens do
+        [{:name, name}, {:op, ":"} | rest] when dialect == :twig ->
+          {:ok, {:literal, name}, [{:op, ":"} | rest]}
+
+        tokens ->
+          parse_cond(tokens, dialect)
+      end
+
+    with {:ok, key, [{:op, ":"} | rest]} <- key,
+         {:ok, value, rest} <- parse_cond(rest, dialect) do
+      case rest do
+        [{:op, ","} | rest] -> pairs(rest, dialect, [{key, value} | acc])
+        [{:op, "}"} | rest] -> {:ok, Enum.reverse([{key, value} | acc]), rest}
+        _rest -> {:error, "a { has no }"}
+      end
+    else
+      {:ok, _key, _rest} -> {:error, "a map's key has no :"}
+      error -> error
+    end
+  end
+
+  # .name, .0, [key], (arguments) and |filter: a path for a variable's keys, and a get for
+  # keys of anything else, `{'a': 1}.a`, or keys the template computes, `a[b]`. `filters?` is
+  # false for what `-` negates.
+  defp postfix(value, tokens, dialect, filters? \\ true)
+
+  defp postfix({:var, parts}, [{:op, "."}, {:name, name} | rest], dialect, filters?),
+    do: postfix({:var, parts ++ [name]}, rest, dialect, filters?)
+
+  defp postfix({:var, parts}, [{:op, "."}, {:literal, index} | rest], dialect, filters?)
+       when is_integer(index),
+       do: postfix({:var, parts ++ [Integer.to_string(index)]}, rest, dialect, filters?)
+
+  defp postfix({:var, parts}, [{:op, "["}, {:literal, key}, {:op, "]"} | rest], dialect, filters?)
+       when is_binary(key) or is_integer(key),
+       do: postfix({:var, parts ++ [to_string(key)]}, rest, dialect, filters?)
+
+  defp postfix({:var, parts}, [{:op, "("} | rest], dialect, filters?) do
+    with {:ok, args, kwargs, rest} <- arguments(rest, dialect),
+         do: postfix({:call, Enum.join(parts, "."), args, kwargs}, rest, dialect, filters?)
+  end
+
+  defp postfix(value, [{:op, "."}, {:name, name} | rest], dialect, filters?),
+    do: postfix({:get, value, {:literal, name}}, rest, dialect, filters?)
+
+  defp postfix(value, [{:op, "."}, {:literal, index} | rest], dialect, filters?)
+       when is_integer(index),
+       do: postfix({:get, value, {:literal, index}}, rest, dialect, filters?)
+
+  defp postfix(value, [{:op, "["} | rest], dialect, filters?) when dialect != :django do
+    case slice_parts(rest, dialect, []) do
+      {:ok, [key], rest} -> postfix({:get, value, key}, rest, dialect, filters?)
+      {:ok, parts, rest} -> postfix({:slice, value, parts}, rest, dialect, filters?)
+      error -> error
+    end
+  end
+
+  defp postfix(value, [{:op, "|"}, {:name, name} | rest], dialect, true) do
     name = filter_name(dialect, name)
 
     case rest do
@@ -1074,7 +2221,32 @@ defmodule Braces.Jinja do
     end
   end
 
-  defp postfix(value, rest, _dialect), do: {:ok, value, rest}
+  defp postfix(value, rest, _dialect, _filters?), do: {:ok, value, rest}
+
+  # What's between [ and ]: a key, or a slice's start, stop and step, `[1:3]`, `[::-1]`, each
+  # nil when it's left out.
+  defp slice_parts([{:op, "]"} | rest], _dialect, parts) when parts != [],
+    do: {:ok, Enum.reverse(parts), rest}
+
+  defp slice_parts([{:op, ":"} | rest], dialect, []),
+    do: slice_parts([{:op, ":"} | rest], dialect, [nil])
+
+  defp slice_parts([{:op, ":"} | rest], dialect, parts) when length(parts) < 3 do
+    case rest do
+      [{:op, token} | _] when token in [":", "]"] ->
+        slice_parts(rest, dialect, [nil | parts])
+
+      rest ->
+        with {:ok, part, rest} <- parse_cond(rest, dialect),
+             do: slice_parts(rest, dialect, [part | parts])
+    end
+  end
+
+  defp slice_parts(tokens, dialect, []) do
+    with {:ok, key, rest} <- parse_cond(tokens, dialect), do: slice_parts(rest, dialect, [key])
+  end
+
+  defp slice_parts(_tokens, _dialect, _parts), do: {:error, "[ has no ]"}
 
   # A Django filter's argument: a literal or a path, without filters of its own.
   defp postfix_path({:var, _parts} = var, [{:op, "."} | _rest] = tokens, dialect) do
@@ -1090,12 +2262,12 @@ defmodule Braces.Jinja do
   defp arguments(tokens, dialect), do: arguments(tokens, dialect, [], [])
 
   defp arguments([{:name, key}, {:op, "="} | rest], dialect, args, kwargs) do
-    with {:ok, value, rest} <- parse_or(rest, dialect),
+    with {:ok, value, rest} <- parse_cond(rest, dialect),
          do: argument_end(rest, dialect, args, kwargs ++ [{key, value}])
   end
 
   defp arguments(tokens, dialect, args, kwargs) do
-    with {:ok, value, rest} <- parse_or(tokens, dialect),
+    with {:ok, value, rest} <- parse_cond(tokens, dialect),
          do: argument_end(rest, dialect, args ++ [value], kwargs)
   end
 

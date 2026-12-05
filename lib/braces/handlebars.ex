@@ -16,9 +16,7 @@ defmodule Braces.Handlebars do
       [handlebars-parser](https://github.com/handlebars-lang/handlebars-parser), as
       `Braces.Handlebars.AST` structs, and `to_string/1` prints it back. See
       [Parser and AST](parser.md).
-    * **Liquid**: `to_liquid/1` converts to Liquid, and, when
-      [Solid](https://hex.pm/packages/solid) is installed, `from_liquid/2` converts from it.
-      See [Liquid to Handlebars](liquid-to-handlebars.md).
+    * **Liquid**: `to_liquid/1` converts to Liquid, as `Braces.convert/2` does.
 
   For Phoenix and Swoosh, see the [Phoenix](phoenix.md) and [Swoosh](swoosh.md) guides.
   """
@@ -685,12 +683,12 @@ defmodule Braces.Handlebars do
 
   @doc group: "Liquid"
   @doc """
-  Converts a Handlebars AST, as `parse/2` gives it, to a Liquid template that Solid renders as
+  Converts a Handlebars AST, as `parse/2` gives it, to a Liquid template that renders as
   Handlebars.js renders the Handlebars, by way of `Braces.IR`: variables, paths, `#if`,
   `#unless`, `#each` and `#with` with `{{else}}`, `@index`, `@first`, `@last` and `@key` in
-  `#each`, and the `Braces.Filters` helpers that Liquid has filters for, such as `upper`, `add`
-  and `eq`. Anything else, such as other helpers, partials or `{{^…}}`, is a
-  `Braces.ConversionError` with its line and column. `Braces.convert/2` converts to Liquid
+  `#each`, partials and layouts, and the `Braces.Filters` helpers that Liquid has filters
+  for, such as `upper`, `add` and `eq`. Anything else, such as other helpers or `{{^…}}`, is
+  a `Braces.ConversionError` with its line and column. `Braces.convert/2` converts to Liquid
   from the other languages.
 
   Values are written as JavaScript writes them, and HTML-escaped as Handlebars escapes them.
@@ -698,37 +696,20 @@ defmodule Braces.Handlebars do
   [Handlebars to Liquid](handlebars-to-liquid.md) guide for the few values that render
   differently.
 
-  When Solid is installed, the Liquid is checked with `Solid.parse/2` before it's returned.
-
       iex> {:ok, liquid} = Braces.Handlebars.to_liquid(Braces.Handlebars.parse!("{{#each items}}{{@index}}: {{{name}}} {{/each}}"))
       iex> liquid
-      ~s({% for item in items %}{{ forloop.index0 | join: "," | escape | replace: "&#39;", "&#x27;" | replace: "`", "&#x60;" | replace: "=", "&#x3D;" }}: {{ item.name | join: "," }} {% endfor %})
+      ~s({% for item in items %}{{ forloop.index0 | join: "," | escape | replace: "&#34;", "&quot;" | replace: "&#39;", "&#x27;" | replace: "`", "&#x60;" | replace: "=", "&#x3D;" }}: {{ item.name | join: "," }} {% endfor %})
 
-      iex> {:error, error} = Braces.Handlebars.to_liquid(Braces.Handlebars.parse!("Hi\\n{{> footer}}"))
+      iex> Braces.Handlebars.to_liquid(Braces.Handlebars.parse!("Hi {{> footer}}"))
+      {:ok, ~s(Hi {% include "footer" %})}
+
+      iex> {:error, error} = Braces.Handlebars.to_liquid(Braces.Handlebars.parse!("Hi\\n{{> footer this}}"))
       iex> error.message
-      "Partials aren't supported on line 2, column 0"
+      "A partial with a context or arguments, or a dynamic name, isn't supported on line 2, column 0"
   """
   def to_liquid(%Braces.Handlebars.AST.Program{} = program) do
     with {:ok, ir} <- Braces.Handlebars.ToIR.convert(program),
-         {:ok, liquid} <- Braces.Liquid.FromIR.print(ir),
-         :ok <- check_liquid(liquid) do
-      {:ok, liquid}
-    end
-  end
-
-  if Code.ensure_loaded?(Solid) do
-    defp check_liquid(liquid) do
-      case Solid.parse(liquid) do
-        {:ok, _template} ->
-          :ok
-
-        {:error, error} ->
-          description = "Solid can't parse the Liquid: " <> Exception.message(error)
-          {:error, Braces.ConversionError.exception(description: description, loc: nil)}
-      end
-    end
-  else
-    defp check_liquid(_liquid), do: :ok
+         do: Braces.Liquid.FromIR.print(ir)
   end
 
   @doc group: "Liquid"
@@ -739,55 +720,6 @@ defmodule Braces.Handlebars do
     case to_liquid(program) do
       {:ok, liquid} -> liquid
       {:error, error} -> raise error
-    end
-  end
-
-  if Code.ensure_loaded?(Solid) do
-    @doc group: "Liquid"
-    @doc """
-    Converts a Liquid template to Handlebars: a `Braces.Liquid.Conversion` with the
-    Handlebars AST, its source, and the values template that computes its variables. Solid
-    parses the Liquid, so this is only defined when Solid is installed. See `Braces.Liquid`
-    for how it converts.
-
-    Returns a `Braces.Liquid.Error` with the line and column of the first thing that can't be
-    converted: a syntax error or unknown tag, as Solid reports it, a filter Solid doesn't have,
-    or `render`.
-
-    ## Options
-
-      * `:filters` - names of custom filters your Solid renderer knows, on top of Solid's
-        standard filters.
-      * `:escape` - `false` writes every output unescaped, `{{{x}}}`, as Liquid writes it, so
-        the Handlebars renders exactly what Solid renders. Defaults to `true`: outputs are
-        HTML-escaped, `{{x}}`, except those the Liquid already escapes (see
-        `Braces.Liquid`).
-
-    ## Examples
-
-        iex> {:ok, conversion} = Braces.Handlebars.from_liquid("{% if vip %}Welcome back{% else %}Hello{% endif %}")
-        iex> conversion.handlebars
-        "{{#if if_vip}}Welcome back{{else}}Hello{{/if}}"
-        iex> [%Braces.Handlebars.AST.BlockStatement{path: %{original: "if"}}] = conversion.ast.body
-
-        iex> {:error, error} = Braces.Handlebars.from_liquid("Hi\\n{{ name | shout }}")
-        iex> {error.description, error.line, error.column}
-        {"Unknown filter 'shout'", 2, 11}
-        iex> error.message
-        "Unknown filter 'shout' on line 2, column 11\\n\\n    {{ name | shout }}\\n              ^"
-    """
-    def from_liquid(liquid, opts \\ []) when is_binary(liquid),
-      do: Braces.Liquid.convert(liquid, opts)
-
-    @doc group: "Liquid"
-    @doc """
-    Like `from_liquid/2`, raising `Braces.Liquid.Error` when the template can't be converted.
-    """
-    def from_liquid!(liquid, opts \\ []) do
-      case from_liquid(liquid, opts) do
-        {:ok, conversion} -> conversion
-        {:error, error} -> raise error
-      end
     end
   end
 end

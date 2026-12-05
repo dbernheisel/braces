@@ -39,7 +39,6 @@ defmodule Braces.MixProject do
       {:phoenix_html, "~> 4.0", optional: true},
       {:phoenix_live_view, "~> 1.0", optional: true},
       {:phoenix_template, "~> 1.0", optional: true},
-      {:solid, "~> 1.4", optional: true},
       {:stream_data, "~> 1.1", only: :test},
       {:ex_doc, "~> 0.40", runtime: false, warn_if_outdated: true, only: :dev}
     ]
@@ -60,6 +59,7 @@ defmodule Braces.MixProject do
         "guides/phoenix.md",
         "guides/swoosh.md",
         "guides/rendering.md",
+        "guides/layouts.md",
         "guides/helpers-and-partials.md",
         "guides/compiled-templates.md",
         "guides/parser.md",
@@ -76,6 +76,7 @@ defmodule Braces.MixProject do
         Integrations: ["guides/phoenix.md", "guides/swoosh.md"],
         Handlebars: [
           "guides/rendering.md",
+          "guides/layouts.md",
           "guides/helpers-and-partials.md",
           "guides/compiled-templates.md",
           "guides/parser.md",

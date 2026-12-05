@@ -189,7 +189,7 @@ defmodule Braces.HandlebarsJSCorpusTest do
           {:ok, _liquid} <- [Braces.Handlebars.to_liquid(ast)],
           do: {template, index}
 
-    @objects ["{{#each goodbyes}}", "{{#each data}}", "{{value}}"]
+    @objects ["{{#each goodbyes}}", "{{#each data}}"]
 
     for {template, index} <- converted do
       @index index
@@ -197,7 +197,7 @@ defmodule Braces.HandlebarsJSCorpusTest do
       test "render #{index}: #{inspect(String.slice(template, 0, 60))}", %{renders: renders} do
         %{"template" => template, "input" => input, "output" => output} = elem(renders, @index)
         liquid = template |> Braces.Handlebars.parse!() |> Braces.Handlebars.to_liquid!()
-        rendered = liquid |> Solid.parse!() |> Solid.render!(input) |> IO.iodata_to_binary()
+        {:ok, rendered} = Braces.LiquidCase.render_liquid(liquid, input)
 
         if String.starts_with?(template, @objects) and object?(input) do
           assert rendered != output, "#{inspect(template)} renders an object as Handlebars does"

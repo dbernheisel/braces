@@ -26,10 +26,15 @@ defmodule Braces.Nunjucks do
     * Values are true and false as in JavaScript: `[]` and `{}` are true.
     * `default` replaces only a missing value, unless its second argument is true.
     * `{% set %}` in a loop is set after it, as in Nunjucks.
+    * Macros and `{% call %}`, inline ifs, lists, objects, `range`, keys of any value, and
+      `sort(reverse, caseSensitive, attribute)`, as in `Braces.Jinja`, and
+      `{% filter upper %}…{% endfilter %}`.
 
   Values are HTML-escaped, as Nunjucks escapes them with `autoescape`, except with `|safe`.
-  Macros, `{% include %}`, `{% extends %}` and blocks, and the other tags are a
-  `Braces.ConversionError` with the tag's line and column.
+  `{% extends %}`, `{% block %}` with `{{ super() }}`, and `{% include %}` render with the
+  templates given as `templates:` (see [Layouts and includes](layouts.md)). `{% import %}`,
+  `{% break %}` and the other tags are a `Braces.ConversionError` with the tag's line and
+  column.
   """
 
   use Braces.Jinja.Language, dialect: :nunjucks, sigil: "NUNJUCKS", name: "Nunjucks"
