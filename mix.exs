@@ -93,7 +93,7 @@ defmodule Braces.MixProject do
           Braces.Handlebars.SafeString
         ],
         Helpers: [Braces.Handlebars.Helpers, Braces.Handlebars.Helpers.Options],
-        Phoenix: [Braces.Handlebars.Phoenix.Engine, Braces.Handlebars.HTML],
+        Phoenix: [Braces.HTML, Braces.Handlebars.Phoenix.Engine, Braces.Handlebars.HTML],
         Mustache: [Braces.Mustache, Braces.Mustache.Template, Braces.Mustache.Phoenix.Engine],
         "Jinja family": [
           Braces.Jinja,

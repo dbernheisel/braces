@@ -71,7 +71,9 @@ end
 #=>  "The block helper \"lookup\" returns a value that is written without escaping, on line 1"]
 ```
 
-Pass the helpers you render with, so a block call to one of them is listed too. See
+Pass the helpers you render with, so a block call to one of them is listed too. For a template
+in another language, `Braces.unescaped_outputs/2` lists the values it writes as they are,
+such as Jinja's `|safe` and Liquid's `| raw`. See
 [Validating on save](phoenix.md#validating-on-save) for a changeset that does this.
 
 Rendering doesn't generate code or create atoms, so a template can't run Elixir or exhaust the

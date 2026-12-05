@@ -2,42 +2,24 @@
 
 <img src="assets/docs/logo.png" alt="A smile wearing braces" width="160">
 
-Templates written in braces, `{{ }}`, in Elixir: render them, compile them into your app, and
-convert them from one language to another.
+Render, compile and convert `{{ }}` templates in Elixir.
 
-| Language | Module | Sigil | Phoenix engine | Converts from | Converts to |
-| --- | --- | --- | --- | --- | --- |
-| Handlebars | `Braces.Handlebars` | `~HBS` | `Braces.Handlebars.Phoenix.Engine` | ✓ | ✓ |
-| Mustache | `Braces.Mustache` | `~MUSTACHE` | `Braces.Mustache.Phoenix.Engine` | | |
-| Liquid | `Braces.Liquid` | `~LIQUID` | `Braces.Liquid.Phoenix.Engine` | ✓ | ✓ |
-| Jinja | `Braces.Jinja` | `~JINJA` | `Braces.Jinja.Phoenix.Engine` | ✓ | ✓ |
-| Django | `Braces.Django` | `~DJANGO` | `Braces.Django.Phoenix.Engine` | ✓ | ✓ |
-| Nunjucks | `Braces.Nunjucks` | `~NUNJUCKS` | `Braces.Nunjucks.Phoenix.Engine` | ✓ | ✓ |
-| Twig | `Braces.Twig` | `~TWIG` | `Braces.Twig.Phoenix.Engine` | ✓ | ✓ |
-| Tera | `Braces.Tera` | `~TERA` | `Braces.Tera.Phoenix.Engine` | ✓ | ✓ |
-| HubL (HubSpot) | `Braces.HubL` | `~HUBL` | `Braces.HubL.Phoenix.Engine` | ✓ | ✓ |
-| Mailchimp merge tags | `Braces.Mailchimp` | `~MAILCHIMP` | `Braces.Mailchimp.Phoenix.Engine` | ✓ | |
-| Mustachio (Postmark) | `Braces.Mustachio` | `~MUSTACHIO` | `Braces.Mustachio.Phoenix.Engine` | ✓ | |
+| Language | Module | Sigil | Converts from | Converts to |
+| --- | --- | --- | --- | --- |
+| Handlebars | `Braces.Handlebars` | `~HBS` | ✓ | ✓ |
+| Mustache | `Braces.Mustache` | `~MUSTACHE` | | |
+| Liquid | `Braces.Liquid` | `~LIQUID` | ✓ | ✓ |
+| Jinja | `Braces.Jinja` | `~JINJA` | ✓ | ✓ |
+| Django | `Braces.Django` | `~DJANGO` | ✓ | ✓ |
+| Nunjucks | `Braces.Nunjucks` | `~NUNJUCKS` | ✓ | ✓ |
+| Twig | `Braces.Twig` | `~TWIG` | ✓ | ✓ |
+| Tera | `Braces.Tera` | `~TERA` | ✓ | ✓ |
+| HubL (HubSpot) | `Braces.HubL` | `~HUBL` | ✓ | ✓ |
+| Mailchimp merge tags | `Braces.Mailchimp` | `~MAILCHIMP` | ✓ | |
+| Mustachio (Postmark) | `Braces.Mustachio` | `~MUSTACHIO` | ✓ | |
 
-Every language renders as its own engine does, with the same data. `Braces.SendGrid` adds
-SendGrid's Handlebars helpers.
-
-- **Convert between languages** with `Braces.convert/2`:
-  `Braces.convert(source, from: :twig, to: :liquid)`. No language sits in the middle: each one
-  reads templates into a neutral form, `Braces.IR`, and writes it in its own syntax. The
-  converted template renders what the source renders, with the same data. Where the target
-  has no syntax for something, it's written another way, and where it can't be said at all,
-  the conversion is an error with the line and column.
-- **Render templates you have at runtime**, such as ones your users write, without
-  generating code or creating atoms: each language's `render/3`, or `compile/2` and
-  `Braces.render/3`.
-- **Compile templates into your app** with each language's sigil, such as `~JINJA`, or as
-  Phoenix templates with its engine. A mistake fails the build at its line.
-- **Move email templates into your app** from Mailchimp, Postmark, SendGrid, HubSpot and
-  Klaviyo, whose templates are Django's, and render or convert them.
-- **Handlebars tooling**: list the data a template reads (`Braces.Handlebars.variables/2`),
-  find where it writes values without escaping (`Braces.Handlebars.unescaped_outputs/2`),
-  render it as safe HTML in HEEx and LiveView, and format `.hbs` files with `mix format`.
+Each language renders as its own engine does. Every language has a Phoenix engine, such as
+`Braces.Jinja.Phoenix.Engine`.
 
 ## Installation
 
@@ -49,41 +31,77 @@ def deps do
 end
 ```
 
-The integrations are defined when their optional dependencies are installed:
+Optional dependencies add integrations:
 
-| Dependency | Gives |
+| Dependency | Adds |
 | --- | --- |
-| `phoenix_template` | Phoenix engines for each language |
-| `phoenix_live_view` | `Braces.Handlebars.HTML`, to render Handlebars in HEEx |
+| `phoenix_template` | A Phoenix engine for each language |
+| `phoenix_live_view` | `Braces.HTML`, to render templates in HEEx |
 | `phoenix_html` | `Braces.Handlebars.safe/1` values as safe HTML |
 
-## Quick start
-
-Convert a template:
-
-```elixir
-Braces.convert("{% for p in people %}{{ p.name | upcase }}{% endfor %}", from: :liquid, to: :jinja)
-#=> {:ok, "{% for p in people %}{{ p.name|upper }}{% endfor %}"}
-
-Braces.convert("Hi *|FNAME|*! *|IF:ORDERS > 1|*Welcome back.*|END:IF|*", from: :mailchimp, to: :liquid)
-#=> {:ok, ~s(Hi {{ FNAME | escape }}! {% if ORDERS > "1" %}Welcome back.{% endif %})}
-
-Braces.convert("{% set greeting = 'Hi' %}{{ greeting }} {{ name }}", from: :jinja, to: :handlebars)
-#=> {:ok, "Hi {{name}}"}
-```
-
-Render one, in any language:
+## Render
 
 ```elixir
 Braces.Jinja.render_to_string("Hi {{ name|upper }}", %{"name" => "<ada>"})
 #=> {:ok, "Hi &lt;ADA&gt;"}
 
-template = Braces.Liquid.compile!("Hi {{ name | upcase }}")
-Braces.render_to_string(template, %{"name" => "<ada>"})
-#=> {:ok, "Hi &lt;ADA&gt;"}
+Braces.Liquid.render_to_string("{{ items | map: 'price' | sum }}", %{"items" => [%{"price" => 2}, %{"price" => 3}]})
+#=> {:ok, "5"}
 ```
 
-Compile one with your code, with its language's sigil:
+Values are HTML-escaped by default. Pass `escape: false` for text:
+
+```elixir
+Braces.Liquid.render_to_string("{{ name }}", %{"name" => "<b>"}, escape: false)
+#=> {:ok, "<b>"}
+```
+
+Compile once, render many times:
+
+```elixir
+template = Braces.Twig.compile!("{% for u in users %}{{ u.name }}{% if not loop.last %}, {% endif %}{% endfor %}")
+
+Braces.render_to_string(template, %{"users" => [%{"name" => "Ada"}, %{"name" => "Grace"}]})
+#=> {:ok, "Ada, Grace"}
+```
+
+Layouts and includes come from `templates:`:
+
+```elixir
+Braces.Jinja.render_to_string(
+  ~s({% extends "base" %}{% block body %}Hi {{ name }}{% endblock %}),
+  %{"name" => "Ada"},
+  templates: %{"base" => "<main>{% block body %}{% endblock %}</main>"}
+)
+#=> {:ok, "<main>Hi Ada</main>"}
+```
+
+## Convert
+
+```elixir
+Braces.convert("{% for p in people %}{{ p.name | upcase }}{% endfor %}", from: :liquid, to: :jinja)
+#=> {:ok, "{% for p in people %}{{ p.name|upper }}{% endfor %}"}
+
+Braces.convert("{% for item in items %}{{ loop.index }}. {{ item.name|title }}{% endfor %}", from: :jinja, to: :handlebars)
+#=> {:ok, "{{#each this.items as |item|}}{{add @index 1}}. {{title item.name}}{{/each}}"}
+
+Braces.convert("Hi *|FNAME|*! *|IF:ORDERS > 1|*Welcome back.*|END:IF|*", from: :mailchimp, to: :liquid)
+#=> {:ok, ~s(Hi {{ FNAME | escape }}! {% if ORDERS > "1" %}Welcome back.{% endif %})}
+```
+
+What the target can't express is an error, with the line and column:
+
+```elixir
+Braces.convert("{% for x in xs %}{% cycle 'a', 'b' %}{% endfor %}", from: :liquid, to: :jinja)
+#=> {:error, %Braces.ConversionError{message: "Jinja has no cycle outside a loop's loop.cycle on line 1, column 17"}}
+```
+
+Handlebars output calls the `Braces.Filters` helpers, so render it with
+`helpers: Braces.Filters`.
+
+## Compile into your app
+
+With a sigil, a broken template fails the build at its line:
 
 ```elixir
 defmodule MyApp.Greetings do
@@ -93,7 +111,7 @@ defmodule MyApp.Greetings do
 end
 ```
 
-Render templates as Phoenix templates by registering their engines:
+As Phoenix templates:
 
 ```elixir
 config :phoenix_template, :template_engines,
@@ -101,7 +119,7 @@ config :phoenix_template, :template_engines,
   liquid: Braces.Liquid.Phoenix.Engine
 ```
 
-Compile Handlebars templates into your module, with helpers and partials:
+Handlebars templates as functions, with helpers and partials:
 
 ```elixir
 defmodule MyApp.Emails do
@@ -113,73 +131,74 @@ defmodule MyApp.Emails do
   # lib/my_app/emails/welcome.hbs is welcome(data) and welcome(data, opts)
   embed_templates "emails/*.hbs"
 end
-
-MyApp.Emails.welcome(%{first_name: "Ana"})
-#=> iodata
 ```
+
+## Inspect templates
+
+List the data a template reads, in any language:
+
+```elixir
+template = Braces.Liquid.compile!("Hi {{ user.first_name }}! {% for o in orders %}{{ o.id }}{% endfor %}")
+
+Braces.variables(template)
+#=> ["orders[].id", "user.first_name"]
+```
+
+Find where a template writes values without escaping, for templates your users write:
+
+```elixir
+Braces.unescaped_outputs(Braces.Jinja.compile!("{{ name }} {{ bio|safe }}"))
+#=> [%{kind: :unescaped, name: "bio", description: "\"bio\" is written without escaping", line: 1, column: 11}]
+```
+
+## Render in HEEx
+
+`Braces.HTML` renders a template in any language in HEEx, such as a stored email in a
+LiveView:
+
+```heex
+<Braces.HTML.render template={@email.body} language={:liquid} data={@recipient} />
+```
+
+`mix format` formats `.hbs` files, and `Braces.SendGrid` adds SendGrid's helpers.
 
 ## Guides
 
-Converting:
-
-- [Conversions](guides/conversions.md): `Braces.convert/2` between any two languages, what's
-  written another way, what can't be converted, and the known differences.
-- [Email providers](guides/email-providers.md): templates from Mailchimp, Postmark, SendGrid,
-  HubSpot and Klaviyo.
+- [Conversions](guides/conversions.md): what converts, what's written another way, and what
+  can't be.
+- [Layouts and includes](guides/layouts.md)
+- [Email providers](guides/email-providers.md): Mailchimp, Postmark, SendGrid, HubSpot and
+  Klaviyo templates.
 - [Liquid to Handlebars](guides/liquid-to-handlebars.md) and
-  [Handlebars to Liquid](guides/handlebars-to-liquid.md): Liquid written as Handlebars, and
-  Handlebars written as Liquid.
-
-Integrations:
-
-- [Phoenix](guides/phoenix.md): templates in each language, LiveView previews and
-  user-written templates.
-- [Swoosh](guides/swoosh.md): HTML and text email bodies, layouts, and templates from your
-  database.
-
-Handlebars:
-
-- [Rendering templates](guides/rendering.md): data, escaping, options and errors.
-- [Helpers and partials](guides/helpers-and-partials.md): your own helpers and partials at
-  runtime.
-- [Compiled templates](guides/compiled-templates.md): `~HBS`, `embed_templates` and
-  compile-time errors.
-- [Parser and AST](guides/parser.md): `parse/2`, `to_string/1` and parse errors.
-- [Compatibility with Handlebars.js](guides/compatibility.md): where it differs, and how it's
-  tested.
-
-Security:
-
-- [Security](guides/security.md): what escaping protects, and templates written by people you
-  don't trust.
+  [Handlebars to Liquid](guides/handlebars-to-liquid.md)
+- [Phoenix](guides/phoenix.md) and [Swoosh](guides/swoosh.md)
+- Handlebars: [rendering](guides/rendering.md),
+  [helpers and partials](guides/helpers-and-partials.md),
+  [compiled templates](guides/compiled-templates.md), [parser and AST](guides/parser.md) and
+  [compatibility with Handlebars.js](guides/compatibility.md)
+- [Security](guides/security.md): escaping, and templates from people you don't trust.
 
 ## Development
 
-The Handlebars parser is written with [NimbleParsec](https://hex.pm/packages/nimble_parsec), in
-`lib/braces/handlebars/combinators.ex.exs`. The `.ex` file beside it is generated, so the library
-doesn't need NimbleParsec at runtime. After changing the grammar, regenerate it:
-
-```sh
-mix compile.nimble
-```
-
-The tests compare Braces with Handlebars.js, LiquidJS and Python's Jinja2, so they need
-Node.js and the packages pinned in `test/js/package.json`, and Python with
-`test/python/requirements.txt`:
+The tests compare Braces with Handlebars.js, LiquidJS and Jinja, so they need Node.js and
+Python:
 
 ```sh
 npm ci --prefix test/js
 uv venv test/python/.venv
 uv pip install --python test/python/.venv -r test/python/requirements.txt
+mix precommit
 ```
 
-`mix precommit` compiles with warnings as errors, checks for unused dependencies and
-formatting, and runs the tests.
+After changing the Handlebars grammar in `lib/braces/handlebars/combinators.ex.exs`, run
+`mix compile.nimble` to regenerate the parser.
 
-The upstream fixtures are rebuilt from checkouts of the upstream projects:
+Rebuild the upstream fixtures from checkouts of each project, then refresh the cases that
+still differ:
 
 ```sh
 node test/js/extract_handlebars_corpus.js <handlebars.js checkout> test/fixtures/handlebars_js_corpus.json
 scripts/extract_liquidjs_corpus.sh <liquidjs checkout>
 scripts/extract_jinja_corpus.sh <jinja checkout>
+MIX_ENV=test mix run scripts/update_pending.exs
 ```

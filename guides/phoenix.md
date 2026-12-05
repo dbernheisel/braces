@@ -12,7 +12,7 @@ Phoenix apps use Braces in two ways:
 
 The integration is defined only when its optional dependencies are installed. A Phoenix app
 already has them: `phoenix_template` for `.hbs` templates (`Braces.Handlebars.Phoenix.Engine`),
-`phoenix_live_view` for `Braces.Handlebars.HTML`, and `phoenix_html` for `Braces.Handlebars.safe/1` as safe
+`phoenix_live_view` for `Braces.HTML` and `Braces.Handlebars.HTML`, and `phoenix_html` for `Braces.Handlebars.safe/1` as safe
 HTML.
 
 ```elixir
@@ -251,13 +251,24 @@ end
   `message` has the line and a caret under the error. Without the slot, the error is raised.
 - `strict` makes a missing value an error, to catch a misspelled variable in the preview.
 
+`Braces.HTML.render/1` does the same for a template in any language. Give the `language` of
+source, and the options of its `render/3` as `opts`:
+
+```heex
+<Braces.HTML.render template={@body} language={:liquid} data={@sample} opts={[templates: @partials]}>
+  <:error :let={error}><pre class="error">{Exception.message(error)}</pre></:error>
+</Braces.HTML.render>
+```
+
 ### Rendering in HEEx
 
 `Braces.Handlebars.render!/3` returns iodata, which HEEx would escape again. In HEEx, render with
-`Braces.Handlebars.HTML.render!/3`, which returns safe HTML, `{:safe, iodata}`:
+`Braces.Handlebars.HTML.render!/3`, which returns safe HTML, `{:safe, iodata}`, or, for a
+template in any language, `Braces.HTML.render!/3`:
 
 ```heex
 <div>{Braces.Handlebars.HTML.render!(@template, @data, helpers: MyAppWeb.ReceiptHelpers)}</div>
+<div>{Braces.HTML.render!(@liquid_template, @data)}</div>
 ```
 
 `Braces.Handlebars.safe/1` values are safe HTML to Phoenix too, so a helper that returns one can be

@@ -171,6 +171,57 @@ defmodule Braces.PhoenixTest do
     end
   end
 
+  describe "Braces.HTML" do
+    test "renders a template in any language, escaped once" do
+      data = %{"name" => "<Ada>"}
+
+      for {template, language} <- [
+            {Braces.Liquid.compile!("<p>{{ name }}</p>"), nil},
+            {Braces.Mustache.compile!("<p>{{name}}</p>"), nil},
+            {~HBS"<p>{{name}}</p>", nil},
+            {"<p>{{ name|title }}</p>", :jinja},
+            {"<p>{{name}}</p>", :mustache},
+            {"<p>{{name}}</p>", :handlebars}
+          ] do
+        assigns = %{template: template, language: language, data: data}
+
+        assert rendered_to_string(
+                 ~H"<Braces.HTML.render template={@template} language={@language} data={@data} />"
+               ) == "<p>&lt;Ada&gt;</p>"
+      end
+
+      assigns = %{template: Braces.Twig.compile!("<b>{{ n }}</b>")}
+
+      assert rendered_to_string(~H"<p>{Braces.HTML.render!(@template, %{n: 1})}</p>") ==
+               "<p><b>1</b></p>"
+    end
+
+    test "passes opts, and gives the error slot what failed" do
+      assigns = %{}
+
+      assert rendered_to_string(~H"""
+             <Braces.HTML.render
+               template={~s({% include "card" %})}
+               language={:liquid}
+               opts={[templates: %{"card" => "<i>card</i>"}]}
+             />
+             """) =~ "<i>card</i>"
+
+      html =
+        rendered_to_string(~H"""
+        <Braces.HTML.render template="{% if a %}" language={:jinja}>
+          <:error :let={error}>{error.__struct__}</:error>
+        </Braces.HTML.render>
+        """)
+
+      assert html =~ "Braces.ConversionError"
+
+      assert_raise ArgumentError, ~r/needs a language/, fn ->
+        rendered_to_string(~H|<Braces.HTML.render template="x" />|)
+      end
+    end
+  end
+
   test "Braces.Handlebars.safe/1 is safe HTML for Phoenix" do
     assigns = %{}
 

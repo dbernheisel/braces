@@ -146,6 +146,99 @@ defmodule Braces do
   end
 
   @doc """
+  Lists the data a compiled template reads, in any language, as paths from the data's root,
+  sorted: what a form or a sample needs to fill in, or a check that data has before it's sent.
+
+      iex> import Braces.Liquid, only: :sigils
+      iex> Braces.variables(~LIQUID\"""
+      ...> Hi {{ user.first_name }}!
+      ...> {% for item in order.items %}{{ item.name }}: {{ item.price | money }}{% endfor %}
+      ...> {% assign shipping = order.shipping %}{{ shipping.city }}
+      ...> \""")
+      ["order.items[].name", "order.items[].price", "order.shipping.city", "user.first_name"]
+
+  A path's segments are joined with dots, and `[]` stands for each element of a list. Only
+  the deepest paths are listed, since `user.name` implies `user`. Paths are followed through
+  the variables that loops, `with` and `assign` set from the data. A variable set to anything
+  else, such as a filter's result or a macro's parameter, isn't data, and neither is a loop
+  variable such as `loop.index`.
+
+  A Handlebars template is read by `Braces.Handlebars.variables/2`, whose options this takes.
+  """
+  @spec variables(struct, keyword) :: [String.t()]
+  def variables(template, opts \\ [])
+
+  def variables(%Braces.Handlebars.Template{} = template, opts),
+    do: Braces.Handlebars.variables(template, opts)
+
+  def variables(template, _opts) do
+    template
+    |> ir()
+    |> Braces.IR.Variables.paths()
+    |> Enum.reject(&(&1 == []))
+    |> Enum.uniq()
+    |> then(fn paths ->
+      Enum.reject(paths, fn path ->
+        Enum.any?(paths, &(&1 != path and List.starts_with?(&1, path)))
+      end)
+    end)
+    |> Enum.sort()
+    |> Enum.map(&Braces.IR.Variables.format/1)
+  end
+
+  @doc """
+  Finds where a compiled template, in any language, writes a value without HTML escaping:
+  for templates that people you don't fully trust write, such as email templates your users
+  edit. Gives a list in the template's order, of maps with the `kind`, `:unescaped`, the
+  `name` written, a `description`, and the `line` (from 1) and `column` (from 0), which are
+  `nil` for Mailchimp and Mustachio, whose templates don't keep them. An empty list means every value the
+  template writes is escaped.
+
+      iex> template = Braces.Jinja.compile!("Hi {{ name }}\\n{{ bio|safe }}")
+      iex> for found <- Braces.unescaped_outputs(template),
+      ...>     do: {found.name, found.line, found.column}
+      [{"bio", 2, 0}]
+
+  A value is listed when it's written as it is: Jinja's and Django's `safe`, `{% autoescape
+  false %}`, Liquid's `raw`, Mustache's `{{{value}}}`, and Mailchimp's `*|HTML:NAME|*`.
+  Text the template writes itself isn't listed, nor is what Liquid's `capture` holds, or a
+  macro writes, as their values were escaped where they were written. The template's own text
+  is HTML too, so render templates you don't trust where their HTML can't do harm, such as an
+  `<iframe sandbox>`.
+
+  A Handlebars template is read by `Braces.Handlebars.unescaped_outputs/2`, whose options this
+  takes, and which also lists block helpers.
+  """
+  @spec unescaped_outputs(struct, keyword) :: [map]
+  def unescaped_outputs(template, opts \\ [])
+
+  def unescaped_outputs(%Braces.Handlebars.Template{} = template, opts),
+    do: Braces.Handlebars.unescaped_outputs(template, opts)
+
+  def unescaped_outputs(template, _opts) do
+    for {name, loc} <- template |> ir() |> Braces.IR.Variables.unescaped() do
+      %{
+        kind: :unescaped,
+        name: name,
+        description: "#{inspect(name)} is written without escaping",
+        line: loc && loc.line,
+        column: loc && loc.column
+      }
+    end
+  end
+
+  # What a template reads and writes, as a Braces.IR: the IR it renders from, or, for a
+  # language rendered as Handlebars, its source read again.
+  defp ir(%Braces.Template{template: %Braces.IR{} = ir}), do: ir
+
+  defp ir(%Braces.Template{language: language, source: source}) do
+    {:ok, ir} = language!(language).to_ir(source, [])
+    ir
+  end
+
+  defp ir(%Braces.Mustache.Template{} = template), do: Braces.Mustache.__ir__(template)
+
+  @doc """
   The languages `convert/2` reads, and those it writes.
   """
   @spec languages() :: %{read: [language], write: [language]}

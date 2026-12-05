@@ -240,6 +240,33 @@ defmodule Braces.Mustache do
     end)
   end
 
+  @doc false
+  # The template as a Braces.IR, for Braces.variables/2 and Braces.unescaped_outputs/2: its
+  # values and sections, with where each value is. It isn't rendered.
+  def __ir__(%Template{source: source, tree: tree}),
+    do: %Braces.IR{body: ir(tree, source), truth: :mustache, language: :mustache}
+
+  defp ir(tree, source) do
+    Enum.flat_map(tree, fn
+      {:var, name, escaped, offset} ->
+        [{:at, location(source, offset), {:output, ir_path(name), escaped}}]
+
+      {kind, name, children} when kind in [:section, :inverted] ->
+        [{:section, ir_path(name), kind == :inverted, ir(children, source)}]
+
+      _other ->
+        []
+    end)
+  end
+
+  defp ir_path("."), do: {:path, :this, []}
+  defp ir_path(name), do: {:path, :search, String.split(name, ".")}
+
+  defp location(source, offset) do
+    lines = source |> binary_part(0, offset) |> String.split("\n")
+    %{line: length(lines), column: String.length(List.last(lines))}
+  end
+
   ## Tree
 
   defp tree(tokens, source) do
@@ -262,7 +289,7 @@ defmodule Braces.Mustache do
   defp nest([{:tag, kind, name, offset, extra} | rest], source, opening, acc) do
     case kind do
       :var ->
-        nest(rest, source, opening, [{:var, name, extra} | acc])
+        nest(rest, source, opening, [{:var, name, extra, offset} | acc])
 
       :partial ->
         nest(rest, source, opening, [{:partial, name, extra || ""} | acc])
@@ -295,7 +322,7 @@ defmodule Braces.Mustache do
 
   defp node({:text, text}, _stack, _state, _depth), do: text
 
-  defp node({:var, name, escaped}, stack, state, _depth) do
+  defp node({:var, name, escaped, _offset}, stack, state, _depth) do
     text = name |> lookup(stack) |> text()
     if escaped and state.escape, do: Braces.Handlebars.escape(text), else: text
   end

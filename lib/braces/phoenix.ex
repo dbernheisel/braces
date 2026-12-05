@@ -37,7 +37,7 @@ if Code.ensure_loaded?(Phoenix.Template) do
     Rendered output as Phoenix takes it: safe HTML, which Phoenix doesn't escape again, or text.
     """
     if Code.ensure_loaded?(Phoenix.Component) do
-      def result(iodata, :html), do: Braces.Handlebars.HTML.__html__(%{html: {:safe, iodata}})
+      def result(iodata, :html), do: Braces.HTML.__html__(%{html: {:safe, iodata}})
     else
       def result(iodata, :html), do: {:safe, iodata}
     end
