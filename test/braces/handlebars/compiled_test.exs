@@ -13,11 +13,11 @@ defmodule Braces.CompiledTest do
   describe "~HBS" do
     test "renders with the function compiled from it, as the AST renders" do
       template = ~HBS"Hi {{user.name}}{{#if vip}}, welcome back{{/if}}!"
-      assert is_function(template.render, 2)
+      assert is_function(template.template.render, 2)
 
       for data <- [%{user: %{name: "Ana"}, vip: true}, %{"user" => %{"name" => "<Bo>"}}] do
         assert Braces.Handlebars.render_to_string(template, data) ==
-                 Braces.Handlebars.render_to_string(%{template | render: nil}, data)
+                 Braces.Handlebars.render_to_string(put_in(template.template.render, nil), data)
       end
 
       assert Braces.Handlebars.render_to_string(template, %{user: %{name: "Ana"}, vip: true}) ==
@@ -33,10 +33,10 @@ defmodule Braces.CompiledTest do
 
     test "outside a module, the render function is anonymous" do
       {template, _binding} =
-        Code.eval_string(~S'import Braces.Handlebars.Sigil; ~HBS"{{a}}"', [], __ENV__)
+        Code.eval_string(~S'import Braces.Handlebars, only: :sigils; ~HBS"{{a}}"', [], __ENV__)
 
-      assert {:arity, 2} = Function.info(template.render, :arity)
-      assert {:type, :local} = Function.info(template.render, :type)
+      assert {:arity, 2} = Function.info(template.template.render, :arity)
+      assert {:type, :local} = Function.info(template.template.render, :type)
       assert Braces.Handlebars.render_to_string(template, %{a: 1}) == {:ok, "1"}
     end
 
@@ -54,7 +54,7 @@ defmodule Braces.CompiledTest do
           ] do
         code = """
         defmodule #{inspect(module)} do
-          import Braces.Handlebars.Sigil
+          import Braces.Handlebars, only: :sigils
           #{extra}
           @template ~HBS"#{text} {{a}}"
           @preview Braces.Handlebars.render_to_string(@template, %{a: 1})
@@ -124,7 +124,7 @@ defmodule Braces.CompiledTest do
           ] do
         code = """
         defmodule Braces.CompiledTest.Broken#{System.unique_integer([:positive])} do
-          import Braces.Handlebars.Sigil
+          import Braces.Handlebars, only: :sigils
 
           def template do
             ~HBS\"\"\"
@@ -143,7 +143,7 @@ defmodule Braces.CompiledTest do
     test "a compile error shows the template's line with a caret" do
       code = ~S'''
       defmodule Braces.CompiledTest.BrokenCaret do
-        import Braces.Handlebars.Sigil
+        import Braces.Handlebars, only: :sigils
 
         def template do
           ~HBS"""
@@ -170,7 +170,7 @@ defmodule Braces.CompiledTest do
             {"{{a b=1}}", ~s(Missing helper: "a" - 1:0)},
             {"{{#if a}}\n{{> footer}}{{/if}}", "The partial footer could not be found - 2:0"}
           ] do
-        code = "import Braces.Handlebars.Sigil\n~HBS\"\"\"\n#{template}\n\"\"\"\n"
+        code = "import Braces.Handlebars, only: :sigils\n~HBS\"\"\"\n#{template}\n\"\"\"\n"
         error = assert_raise CompileError, fn -> Code.compile_string(code, "t.ex") end
         assert Exception.message(error) =~ message
       end
@@ -191,7 +191,7 @@ defmodule Braces.CompiledTest do
     end
 
     test "renders in strict mode unless told otherwise, raising what can't be rendered" do
-      error = assert_raise Braces.Handlebars.RenderError, fn -> welcome(%{"items" => []}) end
+      error = assert_raise Braces.RenderError, fn -> welcome(%{"items" => []}) end
       assert {error.line, error.column} == {1, 5}
 
       assert error.message =~

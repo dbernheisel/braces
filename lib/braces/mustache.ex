@@ -16,8 +16,18 @@ defmodule Braces.Mustache do
       7
 
   Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
-  Call `compile!/1` once to reuse a template with different data.
+  Call `compile!/1` to get a `Braces.Template` that you can render with different data.
   Import `Braces.Mustache` with `only: :sigils` to compile templates with your code using `~MUSTACHE`.
+
+  ## Interpolation and delimiters
+
+  Double braces escape HTML values. Triple braces write the value as supplied.
+  A delimiter-change tag changes the opening and closing delimiters for the rest
+  of the template, until the next change.
+
+      iex> source = "{{name}} / {{{name}}} {{=<% %>=}}<% name %>"
+      iex> Braces.Mustache.render_to_string(source, %{"name" => "<Ada>"})
+      {:ok, "&lt;Ada&gt; / <Ada> &lt;Ada&gt;"}
 
   ## Sections and inverted sections
 
@@ -39,52 +49,119 @@ defmodule Braces.Mustache do
       ...> )
       {:ok, "Tea at Ada&#x27;s"}
 
-  `Braces.Mustache.Phoenix.Engine` renders `.mustache` files in Phoenix.
+  ## Reusing template logic
 
-  ## What renders
+  Use sections for conditional or repeated output and `partials:` for reusable markup.
+  Pass values or application-provided lambdas in the data map.
 
-    - **A name is looked up in every enclosing context.** In `{{#user}}{{site}}{{/user}}`, `site`
-      is read from `user`, and then from the data around it. Once the first part of a dotted
-      name is found, `{{a.b}}`, the rest is read from there.
-    - **Sections repeat for a list,** render once with their value as the context for any other
-      value that's true, and not at all for `nil`, `false`, `[]` or a missing value. Inverted
-      sections, `{{^name}}`, render when it's one of those.
-    - **Delimiters can change:** `{{=<% %>=}}` makes the tags `<% name %>`, until they change again.
-    - **Partials,** `{{> name}}`, from `partials:`.
+  ## More rendering examples
 
-  A tag alone on its line, a section, inverted section, closing tag, comment, partial or
-  delimiter change, takes its line with it, and a partial alone on its line is indented as the
-  tag is.
+  ### Resolve values through the enclosing context
 
-  Values are HTML-escaped in `{{name}}`, and written as they are in `{{{name}}}` and
-  `{{&name}}`. Maps are read by string keys, then by atom keys, so data from JSON, structs and
-  maps with atom keys all work.
+  A section can read the current object and then look up missing names in the enclosing context.
 
-  Lambdas, dynamic partial names and template inheritance, the spec's optional parts, aren't
-  supported: a function in the data is a value like any other.
+      iex> source = "{{#user}}{{name}} at {{site}}{{/user}}"
+      iex> Braces.Mustache.render_to_string(source, %{"user" => %{"name" => "Ada"}, "site" => "Acme"})
+      {:ok, "Ada at Acme"}
+
+  ### Indent a standalone partial
+
+  The whitespace before a standalone partial indents every line that it renders.
+
+      iex> source = "Employees:\\n  {{> row}}\\n"
+      iex> Braces.Mustache.render_to_string(source, %{"name" => "Ada"}, partials: %{"row" => "Name: {{name}}\\nActive\\n"})
+      {:ok, "Employees:\\n  Name: Ada\\n  Active\\n"}
+
+  ## Dynamic partials and inheritance
+
+  `{{>*card}}` reads the partial name from `card`. It uses the same
+  `partials:` map as a static partial. A parent uses `{{<layout}}…{{/layout}}`,
+  and `{{$body}}…{{/body}}` defines a named block. Give a block inside the
+  parent call to override the layout's default content.
+
+      iex> Braces.Mustache.render_to_string("{{<layout}}{{$body}}Hi {{name}}{{/body}}{{/layout}}",
+      ...>   %{"name" => "Ada"}, partials: %{"layout" => "<main>{{$body}}Default{{/body}}</main>"})
+      {:ok, "<main>Hi Ada</main>"}
+
+  ## Lambdas
+
+  Supply a zero-arity function for interpolation or a one-arity function for a
+  section. The section function receives its original template text. Both
+  functions return source that is rendered in the current context.
+
+      iex> data = %{"name" => "Ada", "greeting" => fn -> "Hi {{name}}" end}
+      iex> Braces.Mustache.render_to_string("{{greeting}}!", data)
+      {:ok, "Hi Ada!"}
+
+  Pass `lambdas: false` to keep functions in data from being invoked.
+
+  ## Filters
+
+  Mustache has no pipe filters. Supply a prepared value in the data map or use
+  a [lambda](#module-lambdas) for application-provided rendering logic.
+
+  ## Compatibility notes
+
+  Braces runs the Mustache specification fixtures, including the optional
+  lambda, dynamic partial name, and inheritance suites. Lambdas are Elixir
+  functions. Pass `lambdas: false` to disable invocation.
+
+  Braces uses Handlebars-style HTML escaping for interpolated values. In
+  mustache.js, `/` is also escaped as `&#x2F;`. In Braces it stays `/`.
+
+  ## Phoenix template files
+
+  For templates stored as files in a Phoenix app, register the Mustache engine in
+  `config/config.exs`:
+
+      config :phoenix_template, :template_engines, mustache: Braces.Mustache.Phoenix.Engine
+
+  With Phoenix's `embed_templates "pages/*"`, `pages/welcome.html.mustache` becomes
+  `welcome/1`. Pass the template data as assigns. See the [Phoenix guide](phoenix.md).
   """
 
-  alias Braces.Mustache.{ParseError, Template}
+  alias Braces.{IR, ParseError, Template}
+  alias Braces.Mustache.Runtime
 
-  @standalone [:section, :inverted, :close, :comment, :partial, :delimiters]
-  @max_partial_depth 256
+  @standalone [:section, :inverted, :close, :comment, :partial, :parent, :block, :delimiters]
 
   @doc """
-  Parses a Mustache template, giving a `Braces.Mustache.Template` or a
-  `Braces.Mustache.ParseError`.
+  Parses a Mustache template, giving a `Braces.Template` or a
+  `Braces.ParseError`.
   """
-  def compile(source) when is_binary(source) do
-    with {:ok, tokens} <- tokenize(source, "{{", "}}", 0, []),
-         {:ok, tree} <- tree(tokens |> lines() |> standalone(), source) do
-      {:ok, %Template{source: source, tree: tree}}
+  def compile(source, opts \\ []) when is_binary(source) do
+    with {:ok, ir} <- to_ir(source, opts) do
+      {:ok, %Template{language: :mustache, source: source, template: ir}}
     end
   end
 
   @doc """
-  Like `compile/1`, raising `Braces.Mustache.ParseError` when the template doesn't parse.
+  Reads Mustache source into the `Braces.IR` used for rendering and conversion.
   """
-  def compile!(source) do
-    case compile(source) do
+  def to_ir(source, opts \\ []) when is_binary(source) do
+    opts = Keyword.validate!(opts, escape: true)
+    parse_ir(source, "{{", "}}", opts[:escape])
+  end
+
+  @doc false
+  def parse_ir(source, open, close, escape) do
+    with {:ok, tokens} <- tokenize(source, open, close, 0, []),
+         {:ok, body, [], nil} <-
+           nest(
+             tokens |> mark_inheritance_closes() |> lines() |> standalone(),
+             source,
+             nil,
+             escape
+           ) do
+      {:ok, %IR{body: body, truth: :mustache, language: :mustache}}
+    end
+  end
+
+  @doc """
+  Like `compile/2`, raising `Braces.ParseError` when the template doesn't parse.
+  """
+  def compile!(source, opts \\ []) do
+    case compile(source, opts) do
       {:ok, template} -> template
       {:error, error} -> raise error
     end
@@ -96,11 +173,14 @@ defmodule Braces.Mustache do
   `import Braces.Mustache, only: :sigils`.
 
       iex> import Braces.Mustache, only: :sigils
-      iex> Braces.Mustache.render_to_string(~MUSTACHE"Hi {{name}}!", %{"name" => "Ada"})
+      iex> template = ~MUSTACHE"Hi {{name}}!"
+      iex> template.language
+      :mustache
+      iex> Braces.render_to_string(template, %{"name" => "Ada"})
       {:ok, "Hi Ada!"}
   """
   defmacro sigil_MUSTACHE({:<<>>, meta, [source]}, _modifiers) when is_binary(source) do
-    line = Braces.Handlebars.Sigil.__line__(meta, __CALLER__)
+    line = Braces.Handlebars.__line__(meta, __CALLER__)
 
     case compile(source) do
       {:ok, template} ->
@@ -117,6 +197,7 @@ defmodule Braces.Mustache do
     * `partials:` a map of names to Mustache source or templates, for `{{> name}}`. A partial
       that isn't there renders nothing, as the spec says.
     * `escape: false` writes values without HTML escaping, for text that isn't HTML.
+    * `lambdas: false` disables invocation of function values.
   """
   def render(template, data, opts \\ [])
 
@@ -124,17 +205,41 @@ defmodule Braces.Mustache do
     with {:ok, template} <- compile(source), do: render(template, data, opts)
   end
 
-  def render(%Template{tree: tree}, data, opts) do
-    opts = Keyword.validate!(opts, partials: %{}, escape: true)
+  def render(%Template{language: :mustache, template: %IR{} = ir}, data, opts) do
+    opts = Keyword.validate!(opts, partials: %{}, escape: true, lambdas: true)
+    partials = Map.new(opts[:partials], fn {key, value} -> {to_string(key), value} end)
 
-    state = %{
-      partials: Map.new(opts[:partials], fn {k, v} -> {to_string(k), v} end),
-      escape: opts[:escape]
-    }
+    IR.Renderer.render(ir, data, Runtime,
+      escape: opts[:escape],
+      mustache_lambdas: opts[:lambdas],
+      load_partial: &load_partial(partials, &1, &2)
+    )
+  end
 
-    {:ok, nodes(tree, [data], state, 0)}
-  catch
-    {:mustache_error, error} -> {:error, error}
+  defp load_partial(partials, name, indent) do
+    case Map.fetch(partials, name) do
+      {:ok, %Template{language: :mustache, template: ir}} when indent == "" ->
+        {:ok, ir}
+
+      {:ok, partial} ->
+        source = if is_binary(partial), do: partial, else: partial.source
+
+        source =
+          if indent == "",
+            do: source,
+            else: indent <> Regex.replace(~r/\n(?!\z)/, source, "\n" <> indent)
+
+        case to_ir(source) do
+          {:ok, ir} ->
+            {:ok, ir}
+
+          {:error, error} ->
+            {:error, %{error | message: "The partial #{name}: " <> error.message}}
+        end
+
+      :error ->
+        :missing
+    end
   end
 
   @doc """
@@ -153,6 +258,36 @@ defmodule Braces.Mustache do
   end
 
   ## Tokens
+
+  @doc false
+  def format_spans(source), do: format_spans(source, "{{", "}}", 0, [])
+
+  defp format_spans(source, open, close, position, acc) do
+    case :binary.match(source, open, scope: {position, byte_size(source) - position}) do
+      :nomatch ->
+        Enum.reverse(acc)
+
+      {start, _length} ->
+        case tag(source, open, close, start) do
+          {:ok, {:tag, kind, _, _, _}, next, next_open, next_close} ->
+            acc =
+              if kind in [:delimiters, :comment] do
+                acc
+              else
+                extra = if triple?(source, start + byte_size(open)), do: 1, else: 0
+                [{start, next - start, byte_size(open) + extra, byte_size(close) + extra} | acc]
+              end
+
+            format_spans(source, next_open, next_close, next, acc)
+
+          {:error, _} ->
+            []
+        end
+    end
+  end
+
+  defp triple?(source, offset),
+    do: byte_size(source) > offset and :binary.at(source, offset) == ?{
 
   defp tokenize(source, open, close, position, acc) do
     case :binary.match(source, open, scope: {position, byte_size(source) - position}) do
@@ -181,7 +316,7 @@ defmodule Braces.Mustache do
 
   defp tag(source, open, close, start) do
     inner_start = start + byte_size(open)
-    triple? = binary_part(source, inner_start, min(1, byte_size(source) - inner_start)) == "{"
+    triple? = triple?(source, inner_start)
     closing = if triple?, do: "}" <> close, else: close
     from = if triple?, do: inner_start + 1, else: inner_start
 
@@ -199,7 +334,10 @@ defmodule Braces.Mustache do
             {:ok, {:tag, :delimiters, nil, start, nil}, next, open, close}
 
           {:ok, {kind, escaped, name}} ->
-            {:ok, {:tag, kind, name, start, escaped}, next, open, close}
+            extra =
+              if kind in [:section, :block, :parent], do: {next, open, close, ""}, else: escaped
+
+            {:ok, {:tag, kind, name, start, extra}, next, open, close}
 
           {:error, description} ->
             {:error, ParseError.new(description, source, start)}
@@ -214,6 +352,8 @@ defmodule Braces.Mustache do
       "^" <> name -> named(:inverted, name)
       "/" <> name -> named(:close, name)
       ">" <> name -> named(:partial, name)
+      "<" <> name -> named(:parent, name)
+      "$" <> name -> named(:block, name)
       "&" <> name -> named(:var, name, false)
       "=" <> rest -> delimiters(rest)
       name -> named(:var, name, true)
@@ -254,48 +394,83 @@ defmodule Braces.Mustache do
     Enum.reverse([Enum.reverse(last) | lines])
   end
 
-  # A line holding one standalone tag and whitespace is the tag alone; a standalone partial
-  # keeps the whitespace before it as its indentation.
+  defp mark_inheritance_closes(tokens) do
+    {tokens, _stack} =
+      Enum.map_reduce(tokens, [], fn
+        {:tag, kind, _, _, _} = tag, stack when kind in [:parent, :block, :section, :inverted] ->
+          {tag, [kind | stack]}
+
+        {:tag, :close, name, offset, _}, [kind | stack] when kind in [:parent, :block] ->
+          {{:tag, :inheritance_close, name, offset, nil}, stack}
+
+        {:tag, :close, _, _, _} = tag, [_ | stack] ->
+          {tag, stack}
+
+        token, stack ->
+          {token, stack}
+      end)
+
+    tokens
+  end
+
+  # A line holding a standalone tag and whitespace is reduced to that tag.
+  # Parent and block tags can share a standalone line with their closing tags.
   defp standalone(lines) do
     Enum.flat_map(lines, fn line ->
       {tags, texts} = Enum.split_with(line, &match?({:tag, _, _, _, _}, &1))
 
-      case tags do
-        [{:tag, kind, name, offset, _escaped}] when kind in @standalone ->
-          if Enum.all?(texts, fn {:text, text} -> String.trim(text) == "" end) do
-            indent =
-              line
-              |> Enum.take_while(&match?({:text, _}, &1))
-              |> Enum.map_join(fn {:text, text} -> text end)
-
-            [{:tag, kind, name, offset, if(kind == :partial, do: indent)}]
-          else
-            line
-          end
-
-        _other ->
-          line
+      if standalone_tags?(tags) and
+           Enum.all?(texts, fn {:text, text} -> String.trim(text) == "" end) do
+        standalone_line(
+          line,
+          Enum.any?(texts, fn {:text, text} -> String.ends_with?(text, "\n") end)
+        )
+      else
+        line
       end
     end)
   end
 
-  @doc false
-  # The template as a Braces.IR, for Braces.variables/2 and Braces.unescaped_outputs/2: its
-  # values and sections, with where each value is. It isn't rendered.
-  def __ir__(%Template{source: source, tree: tree}),
-    do: %Braces.IR{body: ir(tree, source), truth: :mustache, language: :mustache}
+  defp standalone_tags?([{:tag, kind, _, _, _}]),
+    do: kind in @standalone or kind == :inheritance_close
 
-  defp ir(tree, source) do
-    Enum.flat_map(tree, fn
-      {:var, name, escaped, offset} ->
-        [{:at, location(source, offset), {:output, ir_path(name), escaped}}]
+  defp standalone_tags?([]), do: false
 
-      {kind, name, children} when kind in [:section, :inverted] ->
-        [{:section, ir_path(name), kind == :inverted, ir(children, source)}]
+  defp standalone_tags?(tags),
+    do:
+      Enum.all?(tags, fn {:tag, kind, _, _, _} ->
+        kind in [:parent, :block, :inheritance_close]
+      end)
 
-      _other ->
-        []
-    end)
+  defp standalone_line(line, newline?) do
+    {tags, _indent} =
+      Enum.reduce(line, {[], ""}, fn
+        {:text, text}, {tags, indent} ->
+          {tags, indent <> text}
+
+        {:tag, kind, name, offset, extra}, {tags, indent} ->
+          extra =
+            case {kind, extra} do
+              {:inheritance_close, _} ->
+                true
+
+              {:partial, _} ->
+                indent
+
+              {:block, {next, open, close, _}} ->
+                {next, open, close, {indent, newline?}}
+
+              {:parent, {next, open, close, _}} ->
+                {next, open, close, indent}
+
+              _ ->
+                extra
+            end
+
+          {[{:tag, kind, name, offset, extra} | tags], ""}
+      end)
+
+    Enum.reverse(tags)
   end
 
   defp ir_path("."), do: {:path, :this, []}
@@ -306,45 +481,45 @@ defmodule Braces.Mustache do
     %{line: length(lines), column: String.length(List.last(lines))}
   end
 
-  ## Tree
+  ## IR
 
-  defp tree(tokens, source) do
-    case nest(tokens, source, nil) do
-      {:ok, tree, []} -> {:ok, tree}
-      {:error, error} -> {:error, error}
-    end
-  end
+  defp nest(tokens, source, opening, escape), do: nest(tokens, source, opening, escape, [])
 
-  defp nest(tokens, source, opening), do: nest(tokens, source, opening, [])
+  defp nest([], _source, nil, _escape, acc), do: {:ok, Enum.reverse(acc), [], nil}
 
-  defp nest([], _source, nil, acc), do: {:ok, Enum.reverse(acc), []}
-
-  defp nest([], source, {name, offset}, _acc),
+  defp nest([], source, {name, offset}, _escape, _acc),
     do: {:error, ParseError.new("Section #{name} isn't closed", source, offset)}
 
-  defp nest([{:text, text} | rest], source, opening, acc),
-    do: nest(rest, source, opening, [{:text, text} | acc])
+  defp nest([{:text, text} | rest], source, opening, escape, acc),
+    do: nest(rest, source, opening, escape, [{:text, text} | acc])
 
-  defp nest([{:tag, kind, name, offset, extra} | rest], source, opening, acc) do
+  defp nest([{:tag, kind, name, offset, extra} | rest], source, opening, escape, acc) do
     case kind do
       :var ->
-        nest(rest, source, opening, [{:var, name, extra, offset} | acc])
+        output = {:output, ir_path(name), escape and extra}
+        nest(rest, source, opening, escape, [{:at, location(source, offset), output} | acc])
 
       :partial ->
-        nest(rest, source, opening, [{:partial, name, extra || ""} | acc])
+        partial = {:partial, partial_name(name), extra || ""}
+        nest(rest, source, opening, escape, [{:at, location(source, offset), partial} | acc])
 
       kind when kind in [:comment, :delimiters] ->
-        nest(rest, source, opening, acc)
+        nest(rest, source, opening, escape, acc)
 
-      kind when kind in [:section, :inverted] ->
-        with {:ok, children, rest} <- nest(rest, source, {name, offset}) do
-          nest(rest, source, opening, [{kind, name, children} | acc])
+      kind when kind in [:section, :inverted, :parent, :block] ->
+        with {:ok, children, rest, close_offset} <- nest(rest, source, {name, offset}, escape) do
+          loc = location(source, offset)
+
+          {instruction, loc} =
+            nested(kind, name, children, loc, source, extra, close_offset, escape)
+
+          nest(rest, source, opening, escape, [{:at, loc, instruction} | acc])
         end
 
-      :close ->
+      kind when kind in [:close, :inheritance_close] ->
         case opening do
           {^name, _offset} ->
-            {:ok, Enum.reverse(acc), rest}
+            {:ok, Enum.reverse(acc), rest, {offset, extra == true}}
 
           {open, _offset} ->
             {:error, ParseError.new("Section #{open} is closed by #{name}", source, offset)}
@@ -355,105 +530,61 @@ defmodule Braces.Mustache do
     end
   end
 
-  ## Rendering
+  defp partial_name("*" <> name), do: ir_path(String.trim(name))
+  defp partial_name(name), do: name
 
-  defp nodes(tree, stack, state, depth), do: Enum.map(tree, &node(&1, stack, state, depth))
+  defp nested(
+         :section,
+         name,
+         body,
+         loc,
+         source,
+         {next, open, close, _indent},
+         {stop, _standalone?},
+         escape
+       ) do
+    raw = binary_part(source, next, stop - next)
 
-  defp node({:text, text}, _stack, _state, _depth), do: text
-
-  defp node({:var, name, escaped, _offset}, stack, state, _depth) do
-    text = name |> lookup(stack) |> text()
-    if escaped and state.escape, do: Braces.Handlebars.escape(text), else: text
+    {{:section, ir_path(name), false, body},
+     Map.put(loc, :mustache_section, {raw, open, close, escape})}
   end
 
-  defp node({:section, name, children}, stack, state, depth) do
-    case lookup(name, stack) do
-      falsy when falsy in [nil, false, []] -> []
-      list when is_list(list) -> Enum.map(list, &nodes(children, [&1 | stack], state, depth))
-      value -> nodes(children, [value | stack], state, depth)
-    end
+  defp nested(:inverted, name, body, loc, _source, _extra, _stop, _escape),
+    do: {{:section, ir_path(name), true, body}, loc}
+
+  defp nested(
+         :block,
+         name,
+         body,
+         loc,
+         source,
+         {next, open, close, padding},
+         {stop, standalone_close?},
+         escape
+       ) do
+    {indent, newline?} = if padding == "", do: {"", false}, else: padding
+    raw = binary_part(source, next, stop - next)
+    raw = if padding == "", do: raw, else: Regex.replace(~r/\A[ \t]*\r?\n/, raw, "")
+    raw = if standalone_close?, do: Regex.replace(~r/(?<=\n)[ \t]+\z/, raw, ""), else: raw
+
+    metadata = %{
+      source: raw,
+      open: open,
+      close: close,
+      indent: indent,
+      newline?: newline?,
+      escape: escape
+    }
+
+    {{:mustache_block, name, body, metadata}, loc}
   end
 
-  defp node({:inverted, name, children}, stack, state, depth) do
-    if lookup(name, stack) in [nil, false, []], do: nodes(children, stack, state, depth), else: []
-  end
+  defp nested(:parent, name, body, loc, _source, {_next, _open, _close, indent}, _stop, _escape) do
+    overrides =
+      for {:at, _, {:mustache_block, key, content, metadata}} <- body,
+          into: %{},
+          do: {key, {content, metadata}}
 
-  defp node({:partial, name, indent}, stack, state, depth) do
-    if depth >= @max_partial_depth,
-      do:
-        throw(
-          {:mustache_error,
-           %ArgumentError{message: "Partials nest more than #{@max_partial_depth} deep"}}
-        )
-
-    case Map.fetch(state.partials, name) do
-      {:ok, partial} -> nodes(partial_tree(partial, indent, name), stack, state, depth + 1)
-      :error -> []
-    end
-  end
-
-  defp partial_tree(partial, indent, name) do
-    source = if is_binary(partial), do: partial, else: partial.source
-
-    source =
-      if indent == "",
-        do: source,
-        else: indent <> Regex.replace(~r/\n(?!\z)/, source, "\n" <> indent)
-
-    case compile(source) do
-      {:ok, template} ->
-        template.tree
-
-      {:error, error} ->
-        throw({:mustache_error, %{error | message: "The partial #{name}: " <> error.message}})
-    end
-  end
-
-  # The first part of a name is looked up in each context, innermost first; the rest is read
-  # from what it found.
-  defp lookup(".", [context | _stack]), do: context
-
-  defp lookup(name, stack) do
-    [first | rest] = String.split(name, ".")
-
-    case Enum.find_value(stack, &fetch(&1, first)) do
-      nil -> nil
-      {:ok, value} -> Enum.reduce_while(rest, value, &step/2)
-    end
-  end
-
-  defp step(key, value) do
-    case fetch(value, key) do
-      {:ok, found} -> {:cont, found}
-      nil -> {:halt, nil}
-    end
-  end
-
-  defp fetch(%_{} = struct, key), do: struct |> Map.from_struct() |> fetch(key)
-
-  defp fetch(map, key) when is_map(map) do
-    case Map.fetch(map, key) do
-      {:ok, value} -> {:ok, value}
-      :error -> fetch_atom(map, key)
-    end
-  end
-
-  defp fetch(_value, _key), do: nil
-
-  defp fetch_atom(map, key) do
-    atom = String.to_existing_atom(key)
-    if is_map_key(map, atom), do: {:ok, Map.fetch!(map, atom)}
-  rescue
-    ArgumentError -> nil
-  end
-
-  defp text(nil), do: ""
-  defp text(text) when is_binary(text), do: text
-  defp text(number) when is_number(number), do: Braces.Handlebars.Printer.js_number(number)
-  defp text(%Braces.Handlebars.SafeString{} = safe), do: to_string(safe)
-  defp text(list) when is_list(list), do: Enum.map_join(list, ",", &text/1)
-
-  defp text(value) do
-    if String.Chars.impl_for(value), do: to_string(value), else: inspect(value)
+    {{:mustache_parent, partial_name(name), overrides, indent}, loc}
   end
 end

@@ -1,6 +1,6 @@
 defmodule Braces.ConversionError do
   @moduledoc """
-  A template that can't be converted or rendered: `description` says what, and `line` (from
+  A template the target language can't express: `description` says what, and `line` (from
   1) and `column` (from 0) say where, when they're known.
   """
   defexception [:message, :description, :line, :column]

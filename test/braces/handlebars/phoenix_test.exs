@@ -1,7 +1,7 @@
 defmodule Braces.PhoenixTest do
   use ExUnit.Case, async: true
 
-  import Braces.Handlebars.Sigil
+  import Braces.Handlebars, only: :sigils
   import Phoenix.Component
   import Phoenix.LiveViewTest
 
@@ -29,7 +29,7 @@ defmodule Braces.PhoenixTest do
     end
 
     test "renders in strict mode, so a missing value raises a RenderError" do
-      assert_raise Braces.Handlebars.RenderError, ~r/"first_name" not defined/, fn ->
+      assert_raise Braces.RenderError, ~r/"first_name" not defined/, fn ->
         Emails.welcome(%{items: []})
       end
     end
@@ -48,7 +48,7 @@ defmodule Braces.PhoenixTest do
     end
 
     @tag :tmp_dir
-    test "a partial, or a helper that isn't built in, fails compilation, as the engine has neither",
+    test "an unresolved partial or helper fails compilation",
          %{tmp_dir: dir} do
       for {source, message} <- [
             {"Hi {{> footer}}",
@@ -99,7 +99,7 @@ defmodule Braces.PhoenixTest do
     end
   end
 
-  describe "Braces.Handlebars.HTML.render/1" do
+  describe "Braces.HTML.render/1 with Handlebars" do
     test "renders a template with data, escaped once" do
       data = %{"name" => "<Ada>", "link" => Braces.Handlebars.safe(~s(<a href="/">Home</a>))}
 
@@ -112,7 +112,7 @@ defmodule Braces.PhoenixTest do
         assigns = %{template: template, data: data}
 
         assert rendered_to_string(
-                 ~H"<Braces.Handlebars.HTML.render template={@template} data={@data} />"
+                 ~H"<Braces.HTML.render template={@template} language={:handlebars} data={@data} />"
                ) ==
                  ~s(<p>&lt;Ada&gt; <a href="/">Home</a></p>)
       end
@@ -123,50 +123,56 @@ defmodule Braces.PhoenixTest do
 
       html =
         rendered_to_string(~H"""
-        <Braces.Handlebars.HTML.render template="Hi {{name}}" data={%{}} strict>
+        <Braces.HTML.render template="Hi {{name}}" language={:handlebars} opts={[strict: true]}>
           <:error :let={error}>Failed: {error.description}</:error>
-        </Braces.Handlebars.HTML.render>
+        </Braces.HTML.render>
         """)
 
       assert html =~ ~s(Failed: &quot;name&quot; not defined in data)
 
       html =
         rendered_to_string(~H"""
-        <Braces.Handlebars.HTML.render template="{{#if a}}">
+        <Braces.HTML.render template="{{#if a}}" language={:handlebars}>
           <:error :let={error}>{error.__struct__}</:error>
-        </Braces.Handlebars.HTML.render>
+        </Braces.HTML.render>
         """)
 
-      assert html =~ "Braces.Handlebars.ParseError"
+      assert html =~ "Braces.ParseError"
     end
 
     test "without an error slot, the error is raised" do
       assigns = %{template: Braces.Handlebars.compile!("{{> footer}}")}
 
-      assert_raise Braces.Handlebars.RenderError, fn ->
-        rendered_to_string(~H"<Braces.Handlebars.HTML.render template={@template} />")
+      assert_raise Braces.RenderError, fn ->
+        rendered_to_string(~H"<Braces.HTML.render template={@template} />")
       end
     end
   end
 
-  describe "Braces.Handlebars.HTML.render!/3" do
+  describe "Braces.HTML.render!/3" do
     test "is safe HTML, so HEEx escapes the values once" do
       assigns = %{template: ~HBS"<b>{{n}}</b>", data: %{"n" => "<A>"}}
 
       assert rendered_to_string(~H"""
-             <p>{Braces.Handlebars.HTML.render!(@template, @data)}</p>
-             <p><%= Braces.Handlebars.HTML.render!(@template, @data) %></p>
+             <p>{Braces.HTML.render!(@template, @data)}</p>
+             <p><%= Braces.HTML.render!(@template, @data) %></p>
              """) == "<p><b>&lt;A&gt;</b></p>\n<p><b>&lt;A&gt;</b></p>"
 
       assert {:safe, iodata} =
-               Braces.Handlebars.HTML.render!(~HBS"{{n}}", %{"n" => "<A>"}, no_escape: true)
+               Braces.HTML.render!(~HBS"{{n}}", %{"n" => "<A>"}, no_escape: true)
 
       assert IO.iodata_to_binary(iodata) == "<A>"
     end
 
+    test "renders a parsed Handlebars IR as safe HTML" do
+      ir = Braces.Handlebars.parse!("<b>{{n}}</b>")
+      assert {:safe, iodata} = Braces.HTML.render!(ir, %{"n" => "<A>"})
+      assert IO.iodata_to_binary(iodata) == "<b>&lt;A&gt;</b>"
+    end
+
     test "raises what Braces.Handlebars.render!/3 raises" do
-      assert_raise Braces.Handlebars.RenderError, fn ->
-        Braces.Handlebars.HTML.render!(~HBS"{{name}}", %{}, strict: true)
+      assert_raise Braces.RenderError, fn ->
+        Braces.HTML.render!(~HBS"{{name}}", %{}, strict: true)
       end
     end
   end
@@ -214,7 +220,7 @@ defmodule Braces.PhoenixTest do
         </Braces.HTML.render>
         """)
 
-      assert html =~ "Braces.ConversionError"
+      assert html =~ "Braces.ParseError"
 
       assert_raise ArgumentError, ~r/needs a language/, fn ->
         rendered_to_string(~H|<Braces.HTML.render template="x" />|)

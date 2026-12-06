@@ -1,9 +1,8 @@
 # Sending email with Swoosh
 
-[Swoosh](https://hex.pm/packages/swoosh) builds and delivers emails; Braces writes their
-bodies. This guide's examples are Handlebars, and the same works with the other languages'
-modules, such as `Braces.Liquid.render/3` and `Braces.Jinja.render/3`. It covers both kinds of
-email template:
+[Swoosh](https://hex.pm/packages/swoosh) builds and delivers emails. Braces
+renders their bodies in any supported language. The template can come from
+your code or from application data.
 
 - **Templates in your code**, compiled with your app: transactional emails such as a welcome
   or a password reset.
@@ -13,8 +12,8 @@ email template:
 Neither needs Phoenix.
 
 HTML email is written in [MJML](https://mjml.io), which compiles to HTML that email clients
-render alike, with the [`mjml`](https://hex.pm/packages/mjml) package. Handlebars fills in the
-MJML, then MJML turns it into HTML.
+render alike, with the [`mjml`](https://hex.pm/packages/mjml) package. Render
+the template with Braces first, then pass the resulting MJML to the compiler.
 
 ```elixir
 # mix.exs
@@ -27,9 +26,24 @@ def deps do
 end
 ```
 
+## Render a body
+
+Use `Braces.render_to_string/3` because Swoosh takes a binary body. This
+example renders Liquid directly into an HTML email.
+
+```elixir
+{:ok, body} =
+  Braces.render_to_string("<p>Hi {{ name | capitalize }}!</p>", %{"name" => "ada"},
+    language: :liquid
+  )
+
+email = Swoosh.Email.html_body(Swoosh.Email.new(), body)
+```
+
 ## Templates in your code
 
-Keep each email's MJML and text bodies in `.hbs` files beside the module that sends it:
+This Handlebars example embeds separate MJML and text bodies beside the
+module that sends the email.
 
 ```
 lib/my_app/
@@ -92,7 +106,7 @@ user |> MyApp.UserEmail.welcome(url) |> MyApp.Mailer.deliver()
 - Render the text body with `no_escape: true`: it isn't markup, so `Ada & Co` must stay
   `Ada & Co`.
 - They render in strict mode: a value the template uses that isn't in `assigns` raises a
-  `Braces.Handlebars.RenderError`, so a typo can't send an email that says "Hi !". Pass
+  `Braces.RenderError`, so a typo can't send an email that says "Hi !". Pass
   `strict: false` to render it as empty instead.
 - Data can be maps with atom or string keys, or structs: `{{user.name}}` reads the `name` field
   of a `%User{}`.
@@ -139,7 +153,7 @@ renders the layout is only known as it renders, so an email that doesn't define 
 compiles, and raises when it's rendered:
 
 ```
-** (Braces.Handlebars.RenderError) The partial preview could not be found - 3:16 in partial layout
+** (Braces.RenderError) The partial preview could not be found - 3:16 in partial layout
 
         <mj-preview>{{> preview}}</mj-preview>
                     ^
@@ -158,7 +172,7 @@ defmodule MyApp.EmailHelpers do
 
   # {{#button confirm_url}}Confirm your account{{/button}}
   def button(url, options) do
-    Braces.Handlebars.safe(
+    Braces.HTML.safe(
       ~s(<mj-button href="#{Braces.Handlebars.escape(url)}">#{options.fn.(options.this)}</mj-button>)
     )
   end
@@ -169,7 +183,7 @@ end
 ```
 
 A helper that builds markup escapes what it puts in it with `Braces.Handlebars.escape/1`, and returns
-`Braces.Handlebars.safe/1` so the markup isn't escaped again. `options.fn` gives the block's text,
+`Braces.HTML.safe/1` so the markup isn't escaped again. `options.fn` gives the block's text,
 already escaped.
 
 Since the helpers and partials are compiled with the templates, a template that calls one that
@@ -184,14 +198,14 @@ no custom helpers or partials. Use the modules above for email.
 
 ## Templates in your data
 
-Templates that people edit at runtime are parsed with `Braces.Handlebars.compile/2` and rendered with
-`Braces.Handlebars.render_to_string/3`. Parsing reads the template without generating code or
+Pass stored source and its language to `Braces.compile/2`, then render the
+compiled template with `Braces.render_to_string/3`. Parsing reads the template without generating code or
 creating atoms, so it is safe for templates you don't control.
 
 ```elixir
 defmodule MyApp.Campaigns do
   import Swoosh.Email
-  import Braces.Handlebars.Sigil
+  import Braces.Handlebars, only: :sigils
 
   @partials %{
     "footer" =>
@@ -222,8 +236,8 @@ defmodule MyApp.Campaigns do
   end
 
   defp render(source, data, opts) do
-    with {:ok, template} <- Braces.Handlebars.compile(source) do
-      Braces.Handlebars.render_to_string(template, data,
+    with {:ok, template} <- Braces.compile(source, language: :handlebars) do
+      Braces.render_to_string(template, data,
         [helpers: MyApp.EmailHelpers, partials: @partials] ++ opts
       )
     end
@@ -232,15 +246,15 @@ end
 ```
 
 - The subject is a template too, rendered with `no_escape: true` like the text body.
-- `build/2` returns `{:error, %Braces.Handlebars.ParseError{}}` or
-  `{:error, %Braces.Handlebars.RenderError{}}`, with the line and a caret in `error.message`, or
+- `build/2` returns `{:error, %Braces.ParseError{}}` or
+  `{:error, %Braces.RenderError{}}`, with the line and a caret in `error.message`, or
   MJML's `{:error, message}`, rather than raising in the middle of a send.
 - The footer partial is a `~HBS` template, parsed and checked when the module compiles
-  (see [Partials](helpers-and-partials.md#partials)).
+  (see [Partials](helpers-and-partials.md#handlebars-partials)).
 - Runtime templates get the same helpers module as compiled ones, so your users can call
   `{{#button url}}` and `{{money total}}`.
-- Sending one template to many recipients? Compile it once with `Braces.Handlebars.compile/2` and
-  render that `Braces.Handlebars.Template` for each recipient.
+- Sending one template to many recipients? Compile it once with `Braces.compile/2` and
+  render that `Braces.Template` for each recipient.
 
 Reject a template that doesn't parse, or whose MJML body writes a value without escaping, when
 it's saved, and let its author preview it as they type: see
@@ -251,12 +265,12 @@ it's saved, and let its author preview it as they type: see
 ### Data from JSON
 
 When recipient data arrives as JSON, such as from a webhook or a provider export, decode it
-with `Braces.Handlebars.decode_json/1`. It keeps each object's keys in their order, so `{{#each}}`
+with `Braces.decode_json/1`. It keeps each object's keys in their order, so `{{#each}}`
 over an object walks them as Handlebars.js does:
 
 ```elixir
-{:ok, data} = Braces.Handlebars.decode_json(payload)
-Braces.Handlebars.render_to_string(template, data)
+{:ok, data} = Braces.decode_json(payload)
+Braces.render_to_string(template, data)
 ```
 
 ### Templates in other languages

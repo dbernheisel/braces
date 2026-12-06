@@ -14,7 +14,7 @@ It goes by way of `Braces.IR`, as `Braces.convert/2` does with `from: :handlebar
 (see the [Conversions](conversions.md) guide). It converts text, `{{value}}` and `{{{value}}}` with paths
 (`a.b`, `a.[0]`, `this`, `../`), `{{#if}}`, `{{#unless}}`, `{{#each}}` and `{{#with}}` with
 `{{else}}` and `{{else if …}}`, block parameters, and `@index`, `@first`, `@last`, `@key` and
-`@root`, and the `Braces.Filters` helpers that Liquid has filters for, such as `upper`, `add`,
+`@root`, and the `Braces.Handlebars.ConversionHelpers` helpers that Liquid has filters for, such as `upper`, `add`,
 `join` and `eq`. Comments are left out. `{{> name}}` and `{{> name null key=value}}` become
 `{% include %}` and `{% render %}`, and a partial block with inline partials a `{% layout %}`
 (see [Layouts and includes](layouts.md)).

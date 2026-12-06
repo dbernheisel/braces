@@ -1,46 +1,53 @@
 defmodule Braces.Handlebars.Unescaped do
   @moduledoc false
 
-  alias Braces.Handlebars.{AST, Renderer}
+  alias Braces.Handlebars.Renderer
+  alias Braces.IR
 
   # Built-in block helpers that only render their blocks, which escape their own outputs.
   @renders_blocks ~w(if unless each with log)
 
-  def find(%Braces.Handlebars.Template{ast: ast}, opts), do: find(ast, opts)
+  def find(%Braces.Template{language: :handlebars, template: ir}, opts), do: find(ir, opts)
 
-  def find(%AST.Program{} = program, opts) do
-    opts = Keyword.validate!(opts, helpers: nil)
-    helpers = Renderer.helpers(opts[:helpers])
+  def find(%IR{language: :handlebars} = program, opts) do
+    opts = Keyword.validate!(opts, helpers: nil, no_escape: false)
+    settings = %{helpers: Renderer.helpers(opts[:helpers]), no_escape: opts[:no_escape]}
 
     program
-    |> walk(helpers, [])
+    |> walk(settings, [])
     |> Enum.sort_by(&{&1.line, &1.column})
   end
 
-  defp walk(%AST.Program{body: body}, helpers, acc),
+  defp walk(%{body: body}, helpers, acc),
     do: Enum.reduce(body, acc, &walk(&1, helpers, &2))
 
-  defp walk(%AST.MustacheStatement{escaped: false} = mustache, helpers, acc) do
-    case mustache do
-      # Text written in the template, such as {{{"<br>"}}}.
-      %{path: %struct{}, params: [], hash: nil} when struct != AST.PathExpression ->
-        acc
+  defp walk(
+         {:output, %{original: {:handlebars_path, _}, path: path} = call, escape},
+         settings,
+         acc
+       )
+       when not escape or settings.no_escape,
+       do: [unescaped(call, path, settings.helpers) | acc]
 
-      mustache ->
-        [unescaped(mustache, Renderer.literal_path(mustache).path, helpers) | acc]
-    end
+  defp walk({:output, %{path: %{} = path} = call, escape}, settings, acc)
+       when (not escape or settings.no_escape) and (call.params != [] or call.hash != nil),
+       do: [unescaped(call, path, settings.helpers) | acc]
+
+  defp walk({:block_call, %{path: %{}} = call, program, inverse}, settings, acc) do
+    acc = block_helper(call, settings.helpers, acc)
+    acc = walk(program, settings, acc)
+    walk(inverse, settings, acc)
   end
 
-  defp walk(%AST.BlockStatement{} = block, helpers, acc) do
-    block = Renderer.literal_path(block)
-    acc = block_helper(block, helpers, acc)
-    acc = if block.program, do: walk(block.program, helpers, acc), else: acc
-    if block.inverse, do: walk(block.inverse, helpers, acc), else: acc
-  end
+  defp walk({:block_call, _call, program, inverse}, helpers, acc),
+    do: walk(inverse, helpers, walk(program, helpers, acc))
 
-  defp walk(%struct{program: %AST.Program{} = program}, helpers, acc)
-       when struct in [AST.DecoratorBlock, AST.PartialBlockStatement],
-       do: walk(program, helpers, acc)
+  defp walk({:partial_block_call, _call, program, _inlines}, helpers, acc),
+    do: walk(program, helpers, acc)
+
+  defp walk({:inline_partials, inlines}, helpers, acc),
+    do:
+      Enum.reduce(inlines, acc, fn {_name, program, _loc}, acc -> walk(program, helpers, acc) end)
 
   defp walk(_node, _helpers, acc), do: acc
 

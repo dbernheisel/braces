@@ -1,19 +1,19 @@
 defmodule Braces.Handlebars.Parser do
   @moduledoc false
 
-  alias Braces.Handlebars.AST
-  alias Braces.Handlebars.{Combinators, ParseError}
-  alias Braces.Snippet
+  alias Braces.Handlebars.{Combinators, WhitespaceControl}
+  alias Braces.{IR, ParseError, Snippet}
 
   @no_strip %{open: false, close: false}
 
-  def parse(source) when is_binary(source) do
+  def source_ir(source) when is_binary(source) do
     ctx = %{source: source, lines: line_starts(source)}
 
     try do
       case Combinators.parse(source) do
         {:ok, program} ->
-          {:ok, program(unpack(program), ctx)}
+          %{body: body} = program(unpack(program), ctx)
+          {:ok, %IR{language: :handlebars, body: body, source: source}}
 
         {:error, offset, parsed} ->
           Enum.each(parsed, &check!(unpack(&1), ctx))
@@ -21,6 +21,12 @@ defmodule Braces.Handlebars.Parser do
       end
     catch
       {:parse_error, message, loc} -> {:error, error(message, loc, source)}
+    end
+  end
+
+  def parse(source, opts \\ []) do
+    with {:ok, ir} <- source_ir(source) do
+      {:ok, ir |> WhitespaceControl.process(opts) |> Braces.Handlebars.Executable.prepare()}
     end
   end
 
@@ -64,19 +70,19 @@ defmodule Braces.Handlebars.Parser do
 
   defp statement({:content, parts, span}, ctx) do
     case Enum.join(parts) do
-      "" -> []
-      text -> [%AST.ContentStatement{value: text, original: text, loc: loc(ctx, span)}]
+      "" ->
+        []
+
+      text ->
+        [
+          {:text, text,
+           %{original: text, loc: loc(ctx, span), left_stripped: false, right_stripped: false}}
+        ]
     end
   end
 
   defp statement({:comment, [text], span}, ctx) do
-    [
-      %AST.CommentStatement{
-        value: strip_comment(text),
-        strip: strip_flags(text, text),
-        loc: loc(ctx, span)
-      }
-    ]
+    [{:comment, strip_comment(text), strip_flags(text, text), text, loc(ctx, span)}]
   end
 
   defp statement({:mustache, [open | rest], span}, ctx) do
@@ -86,22 +92,15 @@ defmodule Braces.Handlebars.Parser do
 
   defp statement({:hash_mustache, [open, {:hash_literal, [hash], _}, close], span}, ctx) do
     loc = loc(ctx, span)
-    literal = %AST.HashLiteral{pairs: hash(hash, ctx).pairs, loc: loc}
+    literal = {:at, loc, {:hash_literal, hash(hash, ctx)}}
     [prepare_mustache(literal, [], nil, open, strip_flags(open, close), loc)]
   end
 
   defp statement({:partial, [open | rest], span}, ctx) do
     {name, params, hash, [close]} = call(rest, ctx)
 
-    [
-      %AST.PartialStatement{
-        name: name,
-        params: params,
-        hash: hash,
-        strip: strip_flags(open, close),
-        loc: loc(ctx, span)
-      }
-    ]
+    partial = %{arguments(name, params, hash, loc(ctx, span)) | strip: strip_flags(open, close)}
+    [{:partial_call, partial, ""}]
   end
 
   defp statement({:partial_block, [open | rest], span}, ctx) do
@@ -109,17 +108,14 @@ defmodule Braces.Handlebars.Parser do
     close = close_block(close, ctx)
     validate_close!(name, close)
 
-    [
-      %AST.PartialBlockStatement{
-        name: name,
-        params: params,
-        hash: hash,
-        program: program(program, ctx),
+    partial =
+      Map.merge(arguments(name, params, hash, loc(ctx, span)), %{
         open_strip: strip_flags(open, open_close),
         close_strip: close.strip,
-        loc: loc(ctx, span)
-      }
-    ]
+        inverse_strip: nil
+      })
+
+    [{:partial_block_call, partial, program(program, ctx), []}]
   end
 
   defp statement({:block, [open, program | rest], span}, ctx) do
@@ -151,18 +147,16 @@ defmodule Braces.Handlebars.Parser do
     validate_close!(path, close)
     loc = loc(ctx, span)
 
-    [
-      %AST.BlockStatement{
-        path: path,
-        params: params,
-        hash: hash,
-        program: %AST.Program{body: Enum.flat_map(contents, &statement(&1, ctx)), loc: loc},
+    call =
+      Map.merge(arguments(path, params, hash, loc), %{
         open_strip: @no_strip,
         inverse_strip: @no_strip,
         close_strip: @no_strip,
-        loc: loc
-      }
-    ]
+        raw?: true
+      })
+
+    program = contents |> Enum.flat_map(&statement(&1, ctx)) |> prepare_program(loc)
+    [{:block_call, call, program, :noop}]
   end
 
   defp open_block({:open, [open | rest], _span}, ctx) do
@@ -216,7 +210,7 @@ defmodule Braces.Handlebars.Parser do
 
     %{
       strip: open.strip,
-      program: %{prepare_program([inverse], program.loc) | chained: true},
+      program: %{prepare_program([inverse], program.loc) | chained?: true},
       chain: true
     }
   end
@@ -234,11 +228,14 @@ defmodule Braces.Handlebars.Parser do
   defp hash({:hash, pairs, span}, ctx) do
     pairs =
       Enum.map(pairs, fn {:pair, [{:id, key}, value], pair_span} ->
-        %AST.HashPair{key: id(key), value: expr(value, ctx), loc: loc(ctx, pair_span)}
+        {id(key), expr(value, ctx), loc(ctx, pair_span)}
       end)
 
-    %AST.Hash{pairs: pairs, loc: loc(ctx, span)}
+    %{pairs: pairs, loc: loc(ctx, span)}
   end
+
+  defp arguments(original, params, hash, loc),
+    do: %{original: original, params: params, hash: hash, loc: loc, strip: nil}
 
   defp expr({:path, segments, span}, ctx),
     do: prepare_path(false, nil, path_segments(segments), loc(ctx, span))
@@ -253,31 +250,31 @@ defmodule Braces.Handlebars.Parser do
   end
 
   defp expr({:sexpr, [{:hash_literal, [hash], _}], span}, ctx),
-    do: %AST.HashLiteral{pairs: hash(hash, ctx).pairs, loc: loc(ctx, span)}
+    do: {:at, loc(ctx, span), {:hash_literal, hash(hash, ctx)}}
 
   defp expr({:sexpr, [{:call, call}], span}, ctx) do
     {path, params, hash, []} = call(call, ctx)
-    %AST.SubExpression{path: path, params: params, hash: hash, loc: loc(ctx, span)}
+    {:handlebars_call, arguments(path, params, hash, loc(ctx, span))}
   end
 
   defp expr({:string, [value], span}, ctx),
-    do: %AST.StringLiteral{value: value, original: value, loc: loc(ctx, span)}
+    do: {:at, loc(ctx, span), {:literal, value}}
 
   defp expr({:string, [], span}, ctx),
-    do: %AST.StringLiteral{value: "", original: "", loc: loc(ctx, span)}
+    do: {:at, loc(ctx, span), {:literal, ""}}
 
   defp expr({:number, [text], span}, ctx) do
     value = number(text)
-    %AST.NumberLiteral{value: value, original: value, loc: loc(ctx, span)}
+    {:at, loc(ctx, span), {:literal, value}}
   end
 
   defp expr({:boolean, [text], span}, ctx) do
     value = text == "true"
-    %AST.BooleanLiteral{value: value, original: value, loc: loc(ctx, span)}
+    {:at, loc(ctx, span), {:literal, value}}
   end
 
-  defp expr({:undefined, _, span}, ctx), do: %AST.UndefinedLiteral{loc: loc(ctx, span)}
-  defp expr({:null, _, span}, ctx), do: %AST.NullLiteral{loc: loc(ctx, span)}
+  defp expr({:undefined, _, span}, ctx), do: {:at, loc(ctx, span), :undefined}
+  defp expr({:null, _, span}, ctx), do: {:at, loc(ctx, span), {:literal, nil}}
 
   defp path_segments(segments) do
     {segments, _separator} =
@@ -307,11 +304,17 @@ defmodule Braces.Handlebars.Parser do
   defp prepare_program(statements, loc) do
     loc =
       case {loc, statements} do
-        {nil, [first | _]} -> %{start: first.loc.start, end: List.last(statements).loc.end}
-        {loc, _} -> loc
+        {nil, [first | _]} ->
+          %{
+            start: instruction_location(first).start,
+            end: instruction_location(List.last(statements)).end
+          }
+
+        {loc, _} ->
+          loc
       end
 
-    %AST.Program{body: statements, loc: loc}
+    %{body: statements, loc: loc, params: nil, chained?: false}
   end
 
   defp prepare_mustache(path, params, hash, open, strip, loc) do
@@ -322,23 +325,20 @@ defmodule Braces.Handlebars.Parser do
         _ -> ""
       end
 
-    module = if String.contains?(open, "*"), do: AST.Decorator, else: AST.MustacheStatement
+    call = %{arguments(path, params, hash, loc) | strip: strip}
 
-    struct(module,
-      path: path,
-      params: params,
-      hash: hash,
-      escaped: escape_flag not in ["{", "&"],
-      strip: strip,
-      loc: loc
-    )
+    if String.contains?(open, "*") do
+      {:decorator, call}
+    else
+      {:output, call, escape_flag not in ["{", "&"]}
+    end
   end
 
   defp prepare_block(open, program, inverse_and_program, close, inverted?, loc) do
     if close[:path], do: validate_close!(open.path, close)
     decorator? = String.contains?(Map.get(open, :open, ""), "*")
     close_chain? = match?(%{chain: true}, close)
-    program = %{program | block_params: open.block_params}
+    program = %{program | params: open.block_params}
 
     {inverse, inverse_strip} =
       case inverse_and_program do
@@ -357,28 +357,32 @@ defmodule Braces.Handlebars.Parser do
 
     {program, inverse} = if inverted?, do: {inverse, program}, else: {program, inverse}
 
-    struct(if(decorator?, do: AST.DecoratorBlock, else: AST.BlockStatement),
-      path: open.path,
-      params: open.params,
-      hash: open.hash,
-      program: program,
-      inverse: inverse,
-      open_strip: open.strip,
-      inverse_strip: inverse_strip,
-      close_strip: close && close.strip,
-      loc: loc
-    )
+    tag = if decorator?, do: :decorator_block, else: :block_call
+
+    call =
+      Map.merge(arguments(open.path, open.params, open.hash, loc), %{
+        open_strip: open.strip,
+        inverse_strip: inverse_strip,
+        close_strip: close && close.strip,
+        raw?: false
+      })
+
+    {tag, call, program || :noop, inverse || :noop}
   end
 
-  defp propagate_close_strip(%AST.Program{body: [block | rest]} = program, strip) do
+  defp propagate_close_strip(%{body: [{tag, call, body, inverse} | rest]} = program, strip) do
     inverse =
-      case block.inverse do
-        %AST.Program{chained: true} = chained -> propagate_close_strip(chained, strip)
+      case inverse do
+        %{chained?: true} = chained -> propagate_close_strip(chained, strip)
         other -> other
       end
 
-    %{program | body: [%{block | close_strip: strip, inverse: inverse} | rest]}
+    %{program | body: [{tag, %{call | close_strip: strip}, body, inverse} | rest]}
   end
+
+  defp instruction_location({:text, _text, source}), do: source.loc
+  defp instruction_location({:comment, _value, _strip, _original, loc}), do: loc
+  defp instruction_location(instruction), do: elem(instruction, 1).loc
 
   defp prepare_path(data?, sexpr, segments, loc) do
     prefix =
@@ -416,16 +420,18 @@ defmodule Braces.Handlebars.Parser do
         {sexpr, tail} -> {sexpr, tail}
       end
 
-    %AST.PathExpression{
-      this: String.starts_with?(original, "this."),
-      data: data?,
-      depth: depth,
-      head: head,
-      tail: tail,
-      parts: if(head, do: [head | tail], else: tail),
-      original: original,
-      loc: loc
-    }
+    {:handlebars_path,
+     %{
+       this: String.starts_with?(original, "this."),
+       data: data?,
+       depth: depth,
+       head: head,
+       tail: tail,
+       parts: if(head, do: [head | tail], else: tail),
+       original: original,
+       loc: loc,
+       dynamic?: sexpr != nil
+     }}
   end
 
   defp validate_close!(open_path, close) do
@@ -437,11 +443,20 @@ defmodule Braces.Handlebars.Parser do
 
     if original(open_path) != close do
       message = "#{original(open_path)} doesn't match #{close}"
-      throw({:parse_error, "#{message} - #{position_text(open_path.loc)}", open_path.loc})
+
+      throw(
+        {:parse_error, "#{message} - #{position_text(expression_location(open_path))}",
+         expression_location(open_path)}
+      )
     end
   end
 
-  defp original(%{original: original}), do: original
+  defp expression_location({:handlebars_path, %{loc: loc}}), do: loc
+  defp expression_location({:handlebars_call, %{loc: loc}}), do: loc
+  defp expression_location({:at, loc, _}), do: loc
+
+  defp original({:handlebars_path, %{original: original}}), do: original
+  defp original({:at, _loc, {:literal, original}}), do: original
   defp original(_node), do: nil
 
   defp position_text(loc), do: "#{loc.start.line}:#{loc.start.column}"

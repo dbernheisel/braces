@@ -7,9 +7,18 @@ Braces.convert(~s(Hi {{ first_name | default: "there" }}!), from: :liquid, to: :
 #=> {:ok, ~s(Hi {{default first_name "there" empty=true}}!)}
 ```
 
-The Handlebars calls the helpers of `Braces.Filters` for Liquid's filters and comparisons, so
-render it with `helpers: Braces.Filters`. It goes by way of `Braces.IR` (see the
-[Conversions](conversions.md) guide).
+Pass `as: :template` to compile the output with the conversion helpers attached:
+
+```elixir
+template =
+  Braces.convert!("Hi {{ first_name | upcase }}!", from: :liquid, to: :handlebars, as: :template)
+
+Braces.render_to_string(template, %{"first_name" => "Ada"})
+#=> {:ok, "Hi ADA!"}
+```
+
+When rendering exported Handlebars source, pass
+`helpers: Braces.Handlebars.ConversionHelpers`. See the [Conversions guide](conversions.md).
 
 Braces renders Liquid itself, as [LiquidJS](https://liquidjs.com) does, without converting it:
 `Braces.Liquid.render/3`, the `~LIQUID` sigil and `Braces.Liquid.Phoenix.Engine`. The tests

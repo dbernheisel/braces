@@ -2,18 +2,17 @@
 
 Phoenix apps use Braces in two ways:
 
-- **Templates in your code.** `.hbs`, `.mustache`, `.liquid`, `.jinja`, `.django`, `.njk`,
+- **Templates in your code.** `.hbs`, `.mustache`, `.liquid`, `.jinja`, `.django`, `.djhtml`, `.njk`,
   `.twig`, `.tera`, `.hubl`, `.mailchimp` and `.mustachio` files that render like `.heex` files, from controllers, components and
   `Phoenix.Template`. They are compiled with your app, so a mistake fails the build.
 - **Templates in your data.** Templates your users write, such as email templates kept in the
-  database, rendered at runtime and previewed in a LiveView. This guide's examples are
-  Handlebars; a template in another language converts to Handlebars with `Braces.convert/2`,
-  or renders with its own module's `render/3`.
+  database, rendered at runtime with `Braces.render/3` and a `language:` option.
+  LiveViews can preview these with `Braces.HTML`.
 
 The integration is defined only when its optional dependencies are installed. A Phoenix app
-already has them: `phoenix_template` for `.hbs` templates (`Braces.Handlebars.Phoenix.Engine`),
-`phoenix_live_view` for `Braces.HTML` and `Braces.Handlebars.HTML`, and `phoenix_html` for `Braces.Handlebars.safe/1` as safe
-HTML.
+already has them. Use `phoenix_template` for the engine for each language,
+`phoenix_live_view` for `Braces.HTML`, and `phoenix_html` for using
+`Braces.HTML.safe/1` values as safe HTML.
 
 ```elixir
 # mix.exs
@@ -25,16 +24,54 @@ def deps do
 end
 ```
 
-## `.hbs` templates
+## Register the template engines
 
-Register the engine in `config/config.exs`:
+Register an engine for each extension you use in `config/config.exs`.
 
 ```elixir
-config :phoenix_template, :template_engines, hbs: Braces.Handlebars.Phoenix.Engine
+config :phoenix_template, :template_engines,
+  hbs: Braces.Handlebars.Phoenix.Engine,
+  mustache: Braces.Mustache.Phoenix.Engine,
+  jinja: Braces.Jinja.Phoenix.Engine,
+  django: Braces.Django.Phoenix.Engine,
+  djhtml: Braces.Django.Phoenix.Engine,
+  njk: Braces.Nunjucks.Phoenix.Engine,
+  twig: Braces.Twig.Phoenix.Engine,
+  tera: Braces.Tera.Phoenix.Engine,
+  liquid: Braces.Liquid.Phoenix.Engine,
+  hubl: Braces.HubL.Phoenix.Engine,
+  mailchimp: Braces.Mailchimp.Phoenix.Engine,
+  mustachio: Braces.Mustachio.Phoenix.Engine
 ```
 
-Then `.hbs` files work wherever `.heex` files do. A Phoenix 1.7+ controller renders the
-templates its view module embeds:
+Use Phoenix's `embed_templates` to compile files with the registered engines.
+This module can embed `pages/welcome.html.jinja` and
+`pages/receipt.html.liquid` together.
+
+```elixir
+defmodule MyAppWeb.PageHTML do
+  use Phoenix.Component
+
+  embed_templates "pages/*"
+end
+```
+
+In `welcome.html.jinja`, `<h1>Hi {{ name }}!</h1>` reads `:name` from the
+assigns passed to `welcome/1`. The engine validates the source when the
+module compiles and configures escaping for the template's format. Missing
+values follow the language's rules.
+
+For Django, `welcome.djhtml` and `welcome.html.django` both embed as `welcome/1`.
+The `.djhtml` extension implies HTML. Use `welcome.text.django` for a text template.
+
+To compile a template inside a module instead of from a file, use its language's sigil,
+such as `~JINJA` (`import Braces.Jinja, only: :sigils`), and render it with
+`Braces.render/3`.
+
+### Handlebars example
+
+With the `hbs:` engine registered, a controller can render the Handlebars
+templates its view module embeds.
 
 ```elixir
 # lib/my_app_web/controllers/page_html.ex
@@ -68,41 +105,13 @@ The template is rendered inside your app's layouts as a `.heex` template would b
   `<MyAppWeb.PageHTML.home first_name="Ada" items={[]} />`.
 - **Escaping.** Values are escaped once, as Handlebars.js escapes them; Phoenix doesn't escape
   the result again. Phoenix's safe values, such as `Phoenix.HTML.raw/1`'s, and
-  `Braces.Handlebars.safe/1` values aren't escaped.
+  `Braces.HTML.safe/1` values aren't escaped.
 - **Formats.** A file needs its format, as in Phoenix: `home.hbs` fails compilation, since
   Phoenix can't tell whether to escape it. Name it `home.html.hbs`. In formats that aren't
   HTML, such as `home.text.hbs`, values are written as they are, as Phoenix writes them in
   `.text.eex`.
-- **Strict.** A missing value raises a `Braces.Handlebars.RenderError`, as a missing assign does in
+- **Strict.** A missing value raises a `Braces.RenderError`, as a missing assign does in
   HEEx.
-
-### Templates in other languages
-
-Each language has its own engine. Register the ones you use:
-
-```elixir
-config :phoenix_template, :template_engines,
-  hbs: Braces.Handlebars.Phoenix.Engine,
-  mustache: Braces.Mustache.Phoenix.Engine,
-  jinja: Braces.Jinja.Phoenix.Engine,
-  django: Braces.Django.Phoenix.Engine,
-  njk: Braces.Nunjucks.Phoenix.Engine,
-  twig: Braces.Twig.Phoenix.Engine,
-  tera: Braces.Tera.Phoenix.Engine,
-  liquid: Braces.Liquid.Phoenix.Engine,
-  hubl: Braces.HubL.Phoenix.Engine,
-  mailchimp: Braces.Mailchimp.Phoenix.Engine,
-  mustachio: Braces.Mustachio.Phoenix.Engine
-```
-
-`welcome.html.jinja`, `welcome.html.liquid` and the others then work as `welcome.html.hbs`
-does: compiled with your module, so a template that doesn't parse fails the build at its
-line, escaped in HTML formats, and written as it is in others. Each renders as its module's
-`render/3` does, with its own language's rules: a missing value renders nothing.
-
-To compile a template inside a module instead of from a file, use its language's sigil,
-such as `~JINJA` (`import Braces.Jinja, only: :sigils`), and render it with
-`Braces.render/3`.
 
 ### One template in several formats
 
@@ -137,9 +146,29 @@ parse, or that can't render whatever its data, fails the build at its line:
 
 ### Helpers and partials
 
-The engine has no custom helpers or partials, so `{{> footer}}`, or a helper that isn't built
-in, fails compilation. For templates that need them, use a module that uses `Braces.Handlebars`,
-which compiles its helpers and partials with its templates:
+A Phoenix-embedded Handlebars file can call a function defined with `def` or
+`defp` in the embedding module, even below `embed_templates`. It can also call
+a function brought into scope with an Elixir import:
+
+```elixir
+defmodule MyAppWeb.EmailHelpers do
+  def shout(name, _options), do: String.upcase(name)
+end
+
+defmodule MyAppWeb.Emails do
+  use MyAppWeb, :html
+  import MyAppWeb.EmailHelpers, only: [shout: 2]
+
+  embed_templates "emails/*"
+end
+```
+
+`emails/welcome.html.hbs` can then use `{{shout first_name}}`. Liquid and the
+Jinja-family engines make those functions available through their native filter syntax,
+such as `{{ first_name | shout }}`.
+
+For Handlebars files that need named partials, use Braces' standalone embedding API and
+pass the helper modules and partial pattern explicitly:
 
 ```elixir
 defmodule MyAppWeb.Receipts do
@@ -210,11 +239,11 @@ end
 `{{#if a}}` gives `body: "Parse error on line 1, column 9: unexpected \"\""`, and `{{{bio}}}`
 gives `body: "\"bio\" is written without escaping, on line 1"`. A template that
 parses can still fail to render with some data, for example in strict mode, so handle
-`{:error, %Braces.Handlebars.RenderError{}}` where you render it.
+`{:error, %Braces.RenderError{}}` where you render it.
 
 ### Previewing in a LiveView
 
-`Braces.Handlebars.HTML.render/1` is a function component that renders a template in HEEx, as safe
+`Braces.HTML.render/1` is a function component that renders a template in HEEx, as safe
 HTML. Give it the source as the user types, and it shows the error instead of crashing the
 LiveView:
 
@@ -233,9 +262,9 @@ defmodule MyAppWeb.TemplateEditorLive do
       <textarea name="body" phx-debounce="300">{@body}</textarea>
     </form>
 
-    <Braces.Handlebars.HTML.render template={@body} data={@sample}>
+    <Braces.HTML.render template={@body} language={:handlebars} data={@sample}>
       <:error :let={error}><pre class="error">{error.message}</pre></:error>
-    </Braces.Handlebars.HTML.render>
+    </Braces.HTML.render>
     """
   end
 
@@ -245,14 +274,14 @@ defmodule MyAppWeb.TemplateEditorLive do
 end
 ```
 
-- `template` is Handlebars source, parsed on each render, or a template from
-  `Braces.Handlebars.compile/2` or `~HBS`, parsed once.
-- The `:error` slot gets the `Braces.Handlebars.ParseError` or `Braces.Handlebars.RenderError`. Its
+- `template` accepts source and its `language`, a compiled template, or parsed Handlebars IR.
+  Source is parsed on each render.
+- The `:error` slot gets the `Braces.ParseError` or `Braces.RenderError`. Its
   `message` has the line and a caret under the error. Without the slot, the error is raised.
-- `strict` makes a missing value an error, to catch a misspelled variable in the preview.
+- For Handlebars, `opts={[strict: true]}` makes a missing value an error and can catch
+  a misspelled variable in the preview.
 
-`Braces.HTML.render/1` does the same for a template in any language. Give the `language` of
-source, and the options of its `render/3` as `opts`:
+Pass each language's render options through `opts`:
 
 ```heex
 <Braces.HTML.render template={@body} language={:liquid} data={@sample} opts={[templates: @partials]}>
@@ -262,17 +291,19 @@ source, and the options of its `render/3` as `opts`:
 
 ### Rendering in HEEx
 
-`Braces.Handlebars.render!/3` returns iodata, which HEEx would escape again. In HEEx, render with
-`Braces.Handlebars.HTML.render!/3`, which returns safe HTML, `{:safe, iodata}`, or, for a
-template in any language, `Braces.HTML.render!/3`:
+Use `Braces.HTML.render!/3` in HEEx to render a compiled template or parsed Handlebars IR as
+`{:safe, iodata}`. HEEx inserts that result directly:
 
 ```heex
-<div>{Braces.Handlebars.HTML.render!(@template, @data, helpers: MyAppWeb.ReceiptHelpers)}</div>
+<div>{Braces.HTML.render!(@template, @data, helpers: MyAppWeb.ReceiptHelpers)}</div>
 <div>{Braces.HTML.render!(@liquid_template, @data)}</div>
 ```
 
-`Braces.Handlebars.safe/1` values are safe HTML to Phoenix too, so a helper that returns one can be
-rendered in HEEx as it is.
+`Braces.HTML.safe/1` works directly in HEEx. Every Braces language also
+accepts Phoenix's `{:safe, iodata}` values, including results from
+`Phoenix.HTML.raw/1` and `Phoenix.HTML.html_escape/1`.
+For a custom struct that implements `Phoenix.HTML.Safe`, use
+`Phoenix.HTML.html_escape/1` to get a safe tuple before passing it to Braces.
 
 ### Escaping user-written templates
 

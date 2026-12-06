@@ -2,12 +2,12 @@
 
 <img src="assets/docs/logo.png" alt="A smile wearing braces" width="160">
 
-Render, compile and convert `{{ }}` templates in Elixir.
+Render, compile, format, and convert templates in Elixir.
 
 | Language | Module | Sigil | Converts from | Converts to |
 | --- | --- | --- | --- | --- |
 | Handlebars | `Braces.Handlebars` | `~HBS` | ✓ | ✓ |
-| Mustache | `Braces.Mustache` | `~MUSTACHE` | | |
+| Mustache | `Braces.Mustache` | `~MUSTACHE` | ✓ | |
 | Liquid | `Braces.Liquid` | `~LIQUID` | ✓ | ✓ |
 | Jinja | `Braces.Jinja` | `~JINJA` | ✓ | ✓ |
 | Django | `Braces.Django` | `~DJANGO` | ✓ | ✓ |
@@ -37,40 +37,51 @@ Optional dependencies add integrations:
 | --- | --- |
 | `phoenix_template` | A Phoenix engine for each language |
 | `phoenix_live_view` | `Braces.HTML`, to render templates in HEEx |
-| `phoenix_html` | `Braces.Handlebars.safe/1` values as safe HTML |
+| `phoenix_html` | `Braces.HTML.safe/1` values as safe HTML |
 
 ## Render
 
+Pass `language:` when rendering source. Use `Braces.to_iodata/3` for output you
+can pass directly to a file or socket, or `Braces.render_to_string/3` for a string.
+
 ```elixir
-Braces.Jinja.render_to_string("Hi {{ name|upper }}", %{"name" => "<ada>"})
+Braces.render_to_string("Hi {{ name|upper }}", %{"name" => "<ada>"}, language: :jinja)
 #=> {:ok, "Hi &lt;ADA&gt;"}
 
-Braces.Liquid.render_to_string("{{ items | map: 'price' | sum }}", %{"items" => [%{"price" => 2}, %{"price" => 3}]})
+Braces.render_to_string("{{ items | map: 'price' | sum }}", %{"items" => [%{"price" => 2}, %{"price" => 3}]},
+  language: :liquid
+)
 #=> {:ok, "5"}
 ```
 
-Values are HTML-escaped by default. Pass `escape: false` for text:
+Values are HTML-escaped by default. For plain-text Liquid output, pass `escape: false`:
 
 ```elixir
-Braces.Liquid.render_to_string("{{ name }}", %{"name" => "<b>"}, escape: false)
+Braces.render_to_string("{{ name }}", %{"name" => "<b>"}, language: :liquid, escape: false)
 #=> {:ok, "<b>"}
 ```
 
-Compile once, render many times:
+Compile once to render with different data. A compiled template carries its language.
 
 ```elixir
-template = Braces.Twig.compile!("{% for u in users %}{{ u.name }}{% if not loop.last %}, {% endif %}{% endfor %}")
+template =
+  Braces.compile!("{% for u in users %}{{ u.name }}{% if not loop.last %}, {% endif %}{% endfor %}",
+    language: :twig
+  )
 
 Braces.render_to_string(template, %{"users" => [%{"name" => "Ada"}, %{"name" => "Grace"}]})
 #=> {:ok, "Ada, Grace"}
 ```
 
+Use `Braces.parse/2` with `language:` to inspect the template's `Braces.IR`.
+
 Layouts and includes come from `templates:`:
 
 ```elixir
-Braces.Jinja.render_to_string(
+Braces.render_to_string(
   ~s({% extends "base" %}{% block body %}Hi {{ name }}{% endblock %}),
   %{"name" => "Ada"},
+  language: :jinja,
   templates: %{"base" => "<main>{% block body %}{% endblock %}</main>"}
 )
 #=> {:ok, "<main>Hi Ada</main>"}
@@ -164,6 +175,8 @@ Braces.Mailchimp.render_to_string(~S"Hi *|NAME|*! *|IF:COUNT > 1|*You have *|COU
 
 ## Convert
 
+`Braces.convert/2` returns target-language source by default.
+
 ```elixir
 Braces.convert("{% for p in people %}{{ p.name | upcase }}{% endfor %}", from: :liquid, to: :jinja)
 #=> {:ok, "{% for p in people %}{{ p.name|upper }}{% endfor %}"}
@@ -182,8 +195,19 @@ Braces.convert("{% for x in xs %}{% cycle 'a', 'b' %}{% endfor %}", from: :liqui
 #=> {:error, %Braces.ConversionError{message: "Jinja has no cycle outside a loop's loop.cycle on line 1, column 17"}}
 ```
 
-Handlebars output calls the `Braces.Filters` helpers, so render it with
-`helpers: Braces.Filters`.
+Use `as: :template` to convert and compile in one step. Compiled Handlebars conversions
+carry their conversion helpers.
+
+```elixir
+template =
+  Braces.convert!("Hi {{ name | upcase }}!", from: :liquid, to: :handlebars, as: :template)
+
+Braces.render_to_string(template, %{"name" => "Ada"})
+#=> {:ok, "Hi ADA!"}
+```
+
+If you render exported Handlebars source later, pass
+`helpers: Braces.Handlebars.ConversionHelpers`.
 
 ## Compile into your app
 
@@ -246,45 +270,18 @@ LiveView:
 <Braces.HTML.render template={@email.body} language={:liquid} data={@recipient} />
 ```
 
-`mix format` formats `.hbs` files, and `Braces.SendGrid` adds SendGrid's helpers.
+## Format templates
+
+Add `plugins: [Braces.Formatter]` to `.formatter.exs` and include your template
+extensions in `:inputs`. The plugin handles files and sigils for all eleven
+languages. See [Formatting](guides/compiled-templates.md#formatting).
 
 ## Guides
 
-- [Conversions](guides/conversions.md): what converts, what's written another way, and what
-  can't be.
-- [Layouts and includes](guides/layouts.md)
-- [Email providers](guides/email-providers.md): Mailchimp, Postmark, SendGrid, HubSpot and
-  Klaviyo templates.
-- [Liquid to Handlebars](guides/liquid-to-handlebars.md) and
-  [Handlebars to Liquid](guides/handlebars-to-liquid.md)
+- [Livebook playground](guides/playground.livemd), [Rendering templates](guides/rendering.md), and [Parsing templates](guides/parser.md)
+- [Compiled templates and formatting](guides/compiled-templates.md)
+- [Helpers, filters, and partials](guides/helpers-and-partials.md) and [Layouts and includes](guides/layouts.md)
+- [Conversions](guides/conversions.md) and [Templates from email providers](guides/email-providers.md)
 - [Phoenix](guides/phoenix.md) and [Swoosh](guides/swoosh.md)
-- Handlebars: [rendering](guides/rendering.md),
-  [helpers and partials](guides/helpers-and-partials.md),
-  [compiled templates](guides/compiled-templates.md), [parser and AST](guides/parser.md) and
-  [compatibility with Handlebars.js](guides/compatibility.md)
-- [Security](guides/security.md): escaping, and templates from people you don't trust.
-
-## Development
-
-The tests compare Braces with Handlebars.js, LiquidJS and Jinja, so they need Node.js and
-Python:
-
-```sh
-npm ci --prefix test/js
-uv venv test/python/.venv
-uv pip install --python test/python/.venv -r test/python/requirements.txt
-mix precommit
-```
-
-After changing the Handlebars grammar in `lib/braces/handlebars/combinators.ex.exs`, run
-`mix compile.nimble` to regenerate the parser.
-
-Rebuild the upstream fixtures from checkouts of each project, then refresh the cases that
-still differ:
-
-```sh
-node test/js/extract_handlebars_corpus.js <handlebars.js checkout> test/fixtures/handlebars_js_corpus.json
-scripts/extract_liquidjs_corpus.sh <liquidjs checkout>
-scripts/extract_jinja_corpus.sh <jinja checkout>
-MIX_ENV=test mix run scripts/update_pending.exs
-```
+- [Security](guides/security.md)
+- [Liquid to Handlebars](guides/liquid-to-handlebars.md) and [Handlebars to Liquid](guides/handlebars-to-liquid.md)

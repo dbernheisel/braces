@@ -6,7 +6,8 @@ defmodule Braces.HandlebarsJSCorpusTest do
   """
   use ExUnit.Case, async: true
 
-  alias Braces.Handlebars.{Compiler, Printer, Renderer}
+  alias Braces.Handlebars.{Compiler, Renderer}
+  alias Braces.HandlebarsFixturePrinter, as: Printer
   alias Braces.{ASTCase, CorpusHelpers, RenderCase}
 
   @corpus "test/fixtures/handlebars_js_corpus.json"
@@ -37,7 +38,7 @@ defmodule Braces.HandlebarsJSCorpusTest do
   end
 
   describe "Braces.Handlebars.render/3" do
-    {:ok, ordered} = @corpus |> File.read!() |> Braces.Handlebars.decode_json()
+    {:ok, ordered} = @corpus |> File.read!() |> Braces.decode_json()
     {"renders", ordered_renders} = List.keyfind(ordered, "renders", 0)
 
     for {render, index} <- Enum.with_index(ordered_renders),
@@ -77,12 +78,12 @@ defmodule Braces.HandlebarsJSCorpusTest do
         helpers = render["helpers"] |> CorpusHelpers.elixir_helpers() |> Renderer.helpers()
         env = Compiler.env(helpers, Map.keys(render["partials"] || %{}))
 
-        with {:ok, ast} <- Braces.Handlebars.parse(template),
-             {:ok, {args, body}} <- Compiler.compile(ast, env) do
+        with {:ok, ir} <- Braces.Handlebars.parse(template),
+             {:ok, {args, body}} <- Compiler.compile(ir, env) do
           def unquote(:"helper_compiled_#{index}")(unquote_splicing(args)), do: unquote(body)
           {index, :compiled}
         else
-          {:error, %Braces.Handlebars.ParseError{}} -> {index, :parse_error}
+          {:error, %Braces.ParseError{}} -> {index, :parse_error}
           {:error, description, _loc} -> {index, {:compile_error, description}}
         end
       end
@@ -126,11 +127,11 @@ defmodule Braces.HandlebarsJSCorpusTest do
             assert rendered == {:ok, output}
 
           %{"error" => "Parse error" <> _rest} ->
-            assert {:error, %Braces.Handlebars.RenderError{description: "The partial " <> _}} =
+            assert {:error, %Braces.RenderError{description: "The partial " <> _}} =
                      rendered
 
           %{"error" => error} ->
-            assert {:error, %Braces.Handlebars.RenderError{description: description}} = rendered
+            assert {:error, %Braces.RenderError{description: description}} = rendered
             assert String.starts_with?(error, description)
         end
       end
@@ -140,8 +141,8 @@ defmodule Braces.HandlebarsJSCorpusTest do
   compiled =
     for {%{"template" => template} = render, index} <- Enum.with_index(renders),
         Map.has_key?(render, "output"),
-        {:ok, ast} <- [Braces.Handlebars.parse(template)] do
-      case Braces.Handlebars.Compiler.compile(ast) do
+        {:ok, ir} <- [Braces.Handlebars.parse(template)] do
+      case Braces.Handlebars.Compiler.compile(ir) do
         {:ok, {args, body}} ->
           def unquote(:"compiled_#{index}")(unquote_splicing(args)), do: unquote(body)
           {index, :compiled}
@@ -165,11 +166,14 @@ defmodule Braces.HandlebarsJSCorpusTest do
           :compiled ->
             render = Function.capture(__MODULE__, :"compiled_#{@index}", 2)
 
-            assert Braces.Handlebars.render_to_string(%{template | render: render}, input) ==
+            assert Braces.Handlebars.render_to_string(
+                     put_in(template.template.render, render),
+                     input
+                   ) ==
                      runtime
 
           {:compile_error, description} ->
-            assert {:error, %Braces.Handlebars.RenderError{}} = runtime, description
+            assert {:error, %Braces.RenderError{}} = runtime, description
         end
       end
     end
@@ -185,8 +189,8 @@ defmodule Braces.HandlebarsJSCorpusTest do
     converted =
       for {%{"template" => template} = render, index} <- Enum.with_index(renders),
           Map.has_key?(render, "output"),
-          {:ok, ast} <- [Braces.Handlebars.parse(template)],
-          {:ok, _liquid} <- [Braces.Handlebars.to_liquid(ast)],
+          {:ok, ir} <- [Braces.Handlebars.parse(template)],
+          {:ok, _liquid} <- [Braces.Handlebars.to_liquid(ir)],
           do: {template, index}
 
     @objects ["{{#each goodbyes}}", "{{#each data}}"]
@@ -221,8 +225,8 @@ defmodule Braces.HandlebarsJSCorpusTest do
        }) do
     case parse do
       %{"error" => message} ->
-        assert {:error, %Braces.Handlebars.ParseError{} = error} =
-                 Braces.Handlebars.parse(template)
+        assert {:error, %Braces.ParseError{} = error} =
+                 Braces.HandlebarsParserFixture.processed(template)
 
         case Regex.run(~r/\AParse error on line (\d+):/, message) do
           [_match, line] -> assert error.line == String.to_integer(line)
@@ -230,32 +234,25 @@ defmodule Braces.HandlebarsJSCorpusTest do
         end
 
       %{"ast" => ast, "print" => print} ->
-        assert {:ok, program} = Braces.Handlebars.parse(template)
+        assert {:ok, program} = Braces.HandlebarsParserFixture.processed(template)
         assert normalize(program) == normalize(ast)
         assert Printer.print(program) == print
     end
 
     case raw do
       %{"error" => _message} ->
-        assert {:error, _error} = Braces.Handlebars.parse_without_processing(template)
+        assert {:error, _error} = Braces.HandlebarsParserFixture.parse(template)
 
       %{"print" => print} ->
-        assert {:ok, program} = Braces.Handlebars.parse_without_processing(template)
+        assert {:ok, program} = Braces.HandlebarsParserFixture.parse(template)
         assert Printer.print(program) == print
 
-        source = Braces.Handlebars.to_string(program)
-        assert {:ok, reparsed} = Braces.Handlebars.parse_without_processing(source)
+        assert {:ok, ir} = Braces.Handlebars.Parser.source_ir(template)
+        source = Braces.Handlebars.Source.print(ir)
+
+        assert {:ok, reparsed} = Braces.HandlebarsParserFixture.parse(source)
         assert ASTCase.comparable(reparsed) == ASTCase.comparable(program), source
     end
-  end
-
-  defp normalize(%{__struct__: module} = node) do
-    type = module |> Module.split() |> List.last()
-
-    node
-    |> Map.from_struct()
-    |> Map.put(:type, type)
-    |> normalize()
   end
 
   defp normalize(map) when is_map(map) do

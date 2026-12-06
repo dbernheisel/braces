@@ -10,15 +10,17 @@ defmodule Braces.ParserSpecTest do
 
   for %{"kind" => "ast", "source" => source, "expected" => expected} <- @cases do
     test "parses #{inspect(source)}" do
-      assert Braces.Handlebars.Printer.print(Braces.Handlebars.parse!(unquote(source))) ==
+      assert Braces.HandlebarsFixturePrinter.print(
+               Braces.HandlebarsParserFixture.processed!(unquote(source))
+             ) ==
                unquote(expected) <> "\n"
     end
   end
 
   for %{"kind" => "error", "source" => source, "pattern" => pattern} <- @cases do
     test "rejects #{inspect(source)}" do
-      assert {:error, %Braces.Handlebars.ParseError{message: message}} =
-               Braces.Handlebars.parse(unquote(source))
+      assert {:error, %Braces.ParseError{message: message}} =
+               Braces.HandlebarsParserFixture.processed(unquote(source))
 
       assert message =~ Regex.compile!(unquote(pattern || ""))
     end

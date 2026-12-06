@@ -1,21 +1,20 @@
 defmodule Braces.IR.Renderer do
   @moduledoc false
   # Renders a Braces.IR with data, as the language it was read from does: `runtime` is the
-  # language's module of how values behave (see Braces.Liquid.Runtime): which are true, how
+  # language's module of how values behave (see Braces.Liquid.Helpers): which are true, how
   # they're written, compared and looked up, and its filters. Variables are set as the template
   # runs, so one set in a loop has the value of its last turn after it.
   #
-  # Helpers given as `helpers:` (modules that use Braces.Handlebars.Helpers) are called for
-  # the calls the runtime doesn't know, with a Braces.Handlebars.Helpers.Options last. A
-  # runtime with `filter/3` takes a call to a filter of Braces.Filters first, to write values
-  # its own way: it gives `{:ok, value}`, or `:default` for Braces.Filters' own, or
-  # `{:default, args}` for Braces.Filters' own with those arguments.
+  # Explicit helpers and lexical imports take precedence over the language's built-in
+  # helper modules. A runtime can adjust a built-in filter's result or arguments with
+  # `filter/3`, or implement additional filters and functions through `call/3`.
 
   alias Braces.IR
   alias Braces.Handlebars.Helpers.Options
-  alias Braces.Handlebars.RenderError
+  alias Braces.RenderError
+  alias Braces.SafeString
 
-  def render(%IR{body: body, truth: truth}, data, runtime, opts \\ []) do
+  def render(%IR{body: body, truth: truth, language: language}, data, runtime, opts \\ []) do
     # Loaded, so that function_exported?/3 sees the runtime's optional functions.
     Code.ensure_loaded!(runtime)
 
@@ -23,6 +22,16 @@ defmodule Braces.IR.Renderer do
       truth: truth,
       runtime: runtime,
       helpers: Braces.Handlebars.Renderer.helpers(opts[:helpers]),
+      builtins: language |> Braces.Helpers.__modules__() |> Braces.Handlebars.Renderer.helpers(),
+      imports: Keyword.get(opts, :imports, %{}),
+      escape: Keyword.get(opts, :escape, true),
+      syntax_data: opts[:data],
+      write: function_exported?(runtime, :write, 3),
+      strict: opts[:strict],
+      load_partial: opts[:load_partial],
+      partial_depth: 0,
+      mustache_lambdas: Keyword.get(opts, :mustache_lambdas, false),
+      mustache_blocks: %{},
       root: data,
       contexts: [data],
       locals: %{},
@@ -38,7 +47,15 @@ defmodule Braces.IR.Renderer do
     {:ok, iodata}
   catch
     {:render_error, description, loc} ->
-      {:error, RenderError.exception(description: description, loc: loc && %{start: loc})}
+      {:error,
+       RenderError.exception(
+         description: description,
+         loc: loc && %{start: loc},
+         source: opts[:source]
+       )}
+
+    {:partial_error, error} ->
+      {:error, error}
 
     # A break or continue outside a loop ends the template, as in Liquid.
     {control, iodata, _state} when control in [:break, :continue] ->
@@ -46,6 +63,12 @@ defmodule Braces.IR.Renderer do
   end
 
   ## Statements: each gives iodata and the state after it.
+
+  @doc false
+  def handlebars(body, scope, state) do
+    {iodata, _} = statements(body, %{handlebars: {scope, state}})
+    iodata
+  end
 
   defp statements(body, state) do
     Enum.reduce(body, {[], state}, fn statement, {acc, state} ->
@@ -68,14 +91,52 @@ defmodule Braces.IR.Renderer do
 
   defp statement({:text, text}, state), do: {text, state}
 
-  defp statement({:output, expression, escape}, state) do
-    value = value(expression, state)
-    text = state.runtime.text(value)
-
-    if escape and not safe?(value),
-      do: {state.runtime.escape(text), state},
-      else: {text, state}
+  defp statement(instruction, %{handlebars: {scope, runtime}} = state) do
+    {iodata, scope} = Braces.Handlebars.Renderer.ir_instruction(instruction, scope, runtime)
+    {iodata, %{state | handlebars: {scope, runtime}}}
   end
+
+  defp statement({:output, expression, escape}, state) do
+    value = output_value(expression, state)
+
+    case SafeString.iodata(value) do
+      {:ok, iodata} -> {iodata, state}
+      :error -> {write_value(value, escape, state), state}
+    end
+  end
+
+  defp statement({:section, expression, inverted?, body}, state) do
+    value = value(expression, state)
+
+    raw = state.loc && state.loc[:mustache_section]
+
+    if state.mustache_lambdas and not inverted? and is_function(value, 1) and raw != nil do
+      {text, open, close, escape} = raw
+      {mustache_expand(value.(text), open, close, escape, state), state}
+    else
+      render_section(value, inverted?, body, state)
+    end
+  end
+
+  defp statement({:mustache_parent, target, overrides, indent}, state) do
+    inherited = Map.merge(overrides, state.mustache_blocks)
+    {iodata, inner} = render_partial(target, indent, %{state | mustache_blocks: inherited})
+    {iodata, %{inner | mustache_blocks: state.mustache_blocks}}
+  end
+
+  defp statement({:mustache_block, name, body, metadata}, state) do
+    case Map.fetch(state.mustache_blocks, name) do
+      {:ok, {_override, source}} ->
+        render_block_override(source, metadata, state)
+
+      :error ->
+        statements(body, state)
+    end
+  end
+
+  defp statement({:partial, name, indent}, %{load_partial: load} = state)
+       when is_function(load, 2),
+       do: render_partial(name, indent, state)
 
   defp statement({:if, branches, else_body}, state) do
     case Enum.find(branches, fn {condition, _body} -> truthy?(value(condition, state), state) end) do
@@ -161,6 +222,16 @@ defmodule Braces.IR.Renderer do
     end
   end
 
+  defp statement({:django_cycle, key, values, name, silent, escape}, state) do
+    turn = Map.get(state.cycles, key, 0)
+    next = rem(turn + 1, length(values))
+    output = value(Enum.at(values, turn), state)
+    state = %{state | cycles: Map.put(state.cycles, key, next)}
+    state = if name, do: put_local(state, name, output), else: state
+
+    if silent, do: {[], state}, else: statement({:output, {:literal, output}, escape}, state)
+  end
+
   # Liquid's increment writes its counter, then adds 1; decrement takes 1, then writes it. A
   # counter starts at the data's number of its name, or 0, and is read by its name.
   defp statement({:counter, name, kind}, state) do
@@ -216,6 +287,113 @@ defmodule Braces.IR.Renderer do
   end
 
   defp statement(statement, state), do: error("#{inspect(statement)} can't be rendered", state)
+
+  defp render_section(value, inverted?, body, state) do
+    case {truthy?(value, state), inverted?} do
+      {false, true} -> statements(body, state)
+      {true, false} -> section(List.wrap(value), body, state)
+      _ -> {[], state}
+    end
+  end
+
+  defp render_block_override(source, target, state) do
+    intrinsic = common_indent(target.source)
+    indent = if intrinsic == "", do: target.indent, else: intrinsic
+    old = common_indent(source.source)
+
+    text =
+      source.source
+      |> String.split("\n")
+      |> Enum.map_join("\n", fn
+        "" -> ""
+        line -> indent <> String.replace_prefix(line, old, "")
+      end)
+
+    text =
+      if target.newline? and text != "" and not String.ends_with?(text, "\n"),
+        do: text <> "\n",
+        else: text
+
+    check_partial_depth!(state)
+
+    case Braces.Mustache.parse_ir(text, source.open, source.close, source.escape) do
+      {:ok, %IR{body: body}} ->
+        {iodata, inner} = statements(body, %{state | partial_depth: state.partial_depth + 1})
+        {iodata, %{inner | partial_depth: state.partial_depth}}
+
+      {:error, error} ->
+        throw({:partial_error, error})
+    end
+  end
+
+  defp common_indent(text) do
+    text
+    |> String.split("\n")
+    |> Enum.reject(&(String.trim(&1) == ""))
+    |> Enum.map(fn line -> line |> String.split(~r/[^ \t]/, parts: 2) |> hd() end)
+    |> Enum.reduce(nil, fn indent, shortest ->
+      if shortest == nil do
+        indent
+      else
+        size = :binary.longest_common_prefix([indent, shortest])
+        binary_part(indent, 0, size)
+      end
+    end)
+    |> Kernel.||("")
+  end
+
+  defp render_partial(target, indent, state) do
+    name = if is_binary(target), do: target, else: value(target, state)
+
+    if is_binary(name) do
+      check_partial_depth!(state)
+
+      case state.load_partial.(name, indent) do
+        {:ok, %IR{body: body}} ->
+          {iodata, inner} = statements(body, %{state | partial_depth: state.partial_depth + 1})
+          {iodata, %{inner | partial_depth: state.partial_depth}}
+
+        :missing ->
+          {[], state}
+
+        {:error, error} ->
+          throw({:partial_error, error})
+      end
+    else
+      {[], state}
+    end
+  end
+
+  defp mustache_expand(source, open, close, escape, state) when is_binary(source) do
+    check_partial_depth!(state)
+
+    case Braces.Mustache.parse_ir(source, open, close, escape) do
+      {:ok, %IR{body: body}} ->
+        {iodata, _inner} = statements(body, %{state | partial_depth: state.partial_depth + 1})
+        iodata
+
+      {:error, error} ->
+        throw({:partial_error, error})
+    end
+  end
+
+  defp mustache_expand(_source, _open, _close, _escape, state),
+    do: error("A Mustache lambda must return template source as a string", state)
+
+  defp check_partial_depth!(state) do
+    if state.partial_depth >= 256 do
+      throw(
+        {:partial_error, RenderError.exception(description: "Partials nest more than 256 deep")}
+      )
+    end
+  end
+
+  defp section(items, body, state) do
+    Enum.map_reduce(items, state, fn item, inner ->
+      {iodata, inner} = statements(body, %{inner | contexts: [item | state.contexts]})
+      {iodata, %{inner | contexts: state.contexts}}
+    end)
+  end
 
   defp loop(items, bind, body, context?, state) do
     length = length(items)
@@ -281,6 +459,27 @@ defmodule Braces.IR.Renderer do
   end
 
   defp put_local(state, name, value), do: %{state | locals: Map.put(state.locals, name, value)}
+
+  defp output_value({:path, base, segments}, %{strict: true} = state) do
+    root = base(base, segments, state)
+    Braces.Handlebars.Renderer.__strict_path__(root, segments, state.loc)
+  end
+
+  defp output_value(expression, state), do: value(expression, state)
+
+  defp write_value(value, escape, %{write: true} = state),
+    do: state.runtime.write(value, escape, state)
+
+  defp write_value(value, escape, state) do
+    text =
+      if state.mustache_lambdas and is_function(value, 0) do
+        value.() |> mustache_expand("{{", "}}", true, state) |> IO.iodata_to_binary()
+      else
+        state.runtime.text(value)
+      end
+
+    if escape and state.escape, do: state.runtime.escape(text), else: text
+  end
 
   ## Values
 
@@ -424,12 +623,33 @@ defmodule Braces.IR.Renderer do
     if fallback?, do: value(fallback, state), else: value
   end
 
+  defp value({:django_library_call, name, target, args}, state),
+    do: helper(name, target, Enum.map(args, &value(&1, state)), %{}, state)
+
   defp value({:call, name, args, kwargs}, state) do
     args = Enum.map(args, &value(&1, state))
     kwargs = Map.new(kwargs, fn {key, value} -> {key, value(value, state)} end)
 
-    case state.helpers do
-      %{^name => {Braces.Filters, _function} = helper} ->
+    arity = length(args) + 1
+    imported = Map.get(state.imports, name, %{})
+
+    case Map.get(imported, arity) || Map.get(state.helpers, name) do
+      nil ->
+        builtin_filter(name, args, kwargs, state)
+
+      helper ->
+        helper(name, helper, args, kwargs, state)
+    end
+  end
+
+  defp value({:data, name}, %{write: true} = state),
+    do: state.runtime.lookup(state.syntax_data, name)
+
+  defp value({:data, name}, state), do: error("@#{name} can't be rendered", state)
+
+  defp builtin_filter(name, args, kwargs, state) do
+    case Map.fetch(state.builtins, name) do
+      {:ok, helper} ->
         case runtime_filter(name, args, kwargs, state) do
           {:ok, value} -> value
           {:error, description} -> error(description, state)
@@ -437,15 +657,10 @@ defmodule Braces.IR.Renderer do
           {:default, args} -> helper(name, helper, args, kwargs, state)
         end
 
-      %{^name => helper} ->
-        helper(name, helper, args, kwargs, state)
-
-      _helpers ->
+      :error ->
         runtime_call(name, args, kwargs, state)
     end
   end
-
-  defp value({:data, name}, state), do: error("@#{name} can't be rendered", state)
 
   defp get(value, segments, state) do
     Enum.reduce(segments, value, fn segment, value ->
@@ -456,7 +671,7 @@ defmodule Braces.IR.Renderer do
 
   defp rendered(body, state) do
     {iodata, _state} = statements(body, state)
-    %Braces.Handlebars.SafeString{value: IO.iodata_to_binary(iodata)}
+    Braces.HTML.safe(iodata)
   end
 
   defp runtime_filter(name, args, kwargs, %{runtime: runtime}) do
@@ -472,7 +687,7 @@ defmodule Braces.IR.Renderer do
     end
   end
 
-  defp helper(name, {module, function}, args, kwargs, state) do
+  defp helper(name, target, args, kwargs, state) do
     options = %Options{
       name: name,
       hash: kwargs,
@@ -484,14 +699,26 @@ defmodule Braces.IR.Renderer do
 
     arguments = args ++ [options]
 
-    if function_exported?(module, function, length(arguments)),
-      do: call_helper(module, function, arguments, state),
-      else: error("#{name} doesn't take #{length(args) - 1} arguments", state)
+    case target do
+      function when is_function(function, length(arguments)) ->
+        call_helper(function, arguments, state)
+
+      {module, function} = target ->
+        if Code.ensure_loaded?(module) and function_exported?(module, function, length(arguments)),
+          do: call_helper(target, arguments, state),
+          else: error("#{name} doesn't take #{length(args) - 1} arguments", state)
+
+      _function ->
+        error("#{name} doesn't take #{length(args) - 1} arguments", state)
+    end
   end
 
   # A filter's ArgumentError is the template's error.
-  defp call_helper(module, function, arguments, state) do
-    apply(module, function, arguments)
+  defp call_helper(function, arguments, state) do
+    case function do
+      {module, name} -> apply(module, name, arguments)
+      function -> apply(function, arguments)
+    end
   rescue
     error in ArgumentError -> error(Exception.message(error), state)
   end
@@ -512,7 +739,12 @@ defmodule Braces.IR.Renderer do
   end
 
   defp base(:search, [first | _segments], state) do
-    Enum.find(state.contexts, hd(state.contexts), &(state.runtime.lookup(&1, first) != nil))
+    present? =
+      if function_exported?(state.runtime, :fetch, 2),
+        do: &match?({:ok, _}, state.runtime.fetch(&1, first)),
+        else: &(state.runtime.lookup(&1, first) != nil)
+
+    Enum.find(state.contexts, hd(state.contexts), present?)
   end
 
   defp loop_field(:index0, loop), do: loop.index0
@@ -546,9 +778,6 @@ defmodule Braces.IR.Renderer do
   defp loop_field(_field, _loop), do: nil
 
   defp truthy?(value, state), do: state.runtime.truthy?(value, state.truth)
-
-  defp safe?(%Braces.Handlebars.SafeString{}), do: true
-  defp safe?(_value), do: false
 
   defp error(description, state), do: throw({:render_error, description, state.loc})
 end

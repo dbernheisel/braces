@@ -1,22 +1,19 @@
 # Security
 
-Braces HTML-escapes the values a template writes, in every language: Handlebars as
-Handlebars.js does, Mustache as its spec says, and Liquid and the Jinja family by default,
-as a Jinja engine does with autoescaping on. This page covers what that protects, what it doesn't, and what to do when the
-people who write your templates aren't the people you trust with your page. Its examples are
-Handlebars, which the Jinja family and Liquid render by way of.
+Braces HTML-escapes rendered values by default. Treat template authors and
+the data supplied to their templates as separate sources of trust. A template
+author can write literal HTML and choose language features that bypass
+escaping.
 
-## What's escaped
+## Escaped output
 
-`{{value}}` escapes `&`, `<`, `>`, `"`, `'`, `` ` `` and `=`. That holds for every way a
-template reaches a value: paths, `lookup`, `#each`, `#with`, block params, `@` variables,
-`../`, partials, and the result of a helper called as `{{helper}}`. It holds for every kind of
-data: strings, numbers, lists, maps, structs, JSON from `Braces.Handlebars.decode_json/1`, and strings
-that aren't valid UTF-8.
+For ordinary variables, Braces applies the selected language's escaping
+rules. For example, Jinja escapes angle brackets in HTML text.
 
-Data can't turn escaping off. The values written as they are, `Braces.Handlebars.safe/1` text and
-`{:safe, iodata}` tuples, are made by your code: decoded JSON, form params and database rows
-can't make them.
+```elixir
+Braces.render_to_string("<p>{{ name }}</p>", %{"name" => "<Ada>"}, language: :jinja)
+#=> {:ok, "<p>&lt;Ada&gt;</p>"}
+```
 
 ## What escaping doesn't protect
 
@@ -34,15 +31,19 @@ Serve your pages as UTF-8, which Phoenix does.
 
 ## What's written without escaping
 
-These write values as they are, by design, as in Handlebars.js:
+Jinja's `|safe` and Liquid's `| raw` write values without HTML escaping.
+Handlebars and Mustache support triple braces. A plain-text render can also
+disable escaping through the language's options.
+
+Handlebars also writes these values as they are:
 
 - `{{{value}}}` and `{{&value}}`.
 - A block helper's result: `{{#lookup . "bio"}}{{/lookup}}` writes `bio` as it is, and so does
   the raw block `{{{{lookup . "bio"}}}}{{{{/lookup}}}}`. `#if`, `#unless`, `#each` and `#with`
   only render their blocks, whose values are escaped.
-- Your helpers' `Braces.Handlebars.safe/1` results, and what your block helpers return. A helper that
+- Your helpers' `Braces.HTML.safe/1` results, and what your block helpers return. A helper that
   builds HTML escapes what it puts in it with `Braces.Handlebars.escape/1`.
-- Rendering with `no_escape: true`, for text that isn't HTML. `Braces.Handlebars.HTML.render!/3`
+- Rendering with `no_escape: true`, for text that isn't HTML. `Braces.HTML.render!/3`
   marks its result as safe HTML even then.
 - Phoenix `.hbs` templates in formats that aren't HTML, such as `.text.hbs`, `.xml.hbs` or
   `.svg.hbs`, as Phoenix writes `.eex` templates in those formats. Don't put data you don't
@@ -59,30 +60,41 @@ there are two risks:
 2. **The author writes someone else's data as it is.** A trusted author, such as your marketing
    team, writes `{{{first_name}}}` in a template sent to thousands of people, and one of them
    signs up with a name that is a `<script>`. Find these when the template is saved with
-   `Braces.Handlebars.unescaped_outputs/2`, and reject it:
+   `Braces.unescaped_outputs/2`. For example, inspect a stored Jinja template for raw output:
 
 ```elixir
-template = Braces.Handlebars.compile!(~s(Hi {{{first_name}}}! {{#lookup . "bio"}}{{/lookup}}))
+template = Braces.compile!("Hi {{ name }}! {{ bio|safe }}", language: :jinja)
 
-for found <- Braces.Handlebars.unescaped_outputs(template, helpers: MyApp.EmailHelpers) do
-  "#{found.description}, on line #{found.line}"
-end
-#=> ["\"first_name\" is written without escaping, on line 1",
-#=>  "The block helper \"lookup\" returns a value that is written without escaping, on line 1"]
+Enum.map(Braces.unescaped_outputs(template), & &1.name)
+#=> ["bio"]
 ```
 
-Pass the helpers you render with, so a block call to one of them is listed too. For a template
-in another language, `Braces.unescaped_outputs/2` lists the values it writes as they are,
-such as Jinja's `|safe` and Liquid's `| raw`. See
-[Validating on save](phoenix.md#validating-on-save) for a changeset that does this.
+For Handlebars, pass the helpers you render with so the analysis can flag
+unescaped block-helper calls. Pass `no_escape: true` to the analysis when
+rendering in that mode. An empty result describes the template syntax that
+the analysis recognized. Literal markup, runtime helper results, and values
+already marked safe can still end up in the HTML. See
+[Validating on save](phoenix.md#validating-on-save).
 
-Rendering doesn't generate code or create atoms, so a template can't run Elixir or exhaust the
-atom table. A template can be slow, though: a deeply nested `#each` over large data renders
-for each combination. Limit the size of templates and data you accept.
+## Passing trusted HTML between Braces and Phoenix
+
+All languages accept fragments created with `Braces.HTML.safe/1` or supplied
+as Phoenix `{:safe, iodata}` tuples. Use a trust marker for markup your
+application produced or has sanitized. Escape untrusted text in the
+appropriate context before composing it into a trusted fragment.
+
+`Braces.HTML.render!/3` and the `Braces.HTML.render/1` component pass the
+whole result to Phoenix as trusted HTML. That includes the template's literal
+markup, raw values, and values rendered with autoescaping disabled.
+
+Mustache can invoke application-provided functions in its data. Supply
+callbacks deliberately or pass `lambdas: false` when rendering stored
+Mustache templates. The template can still be slow when it iterates over
+large or deeply nested data.
 
 ## Errors contain data
 
-A `Braces.Handlebars.RenderError`'s message can contain the data's values, as in
+A `Braces.RenderError`'s message can contain the data's values, as in
 `Cannot use 'in' operator to search for 'x' in <img src=x>`. HEEx escapes it in
 `{error.message}`. Don't write it into HTML with `raw/1`.
 
@@ -93,5 +105,6 @@ converted template, and one written as it is, such as `{{{value}}}`, `|safe` or 
 written as it is. Liquid and Jinja engines that don't autoescape get explicit filters:
 `| escape` in Liquid. `Braces.Liquid` and the Jinja family's modules escape by default, where
 their own engines may not; pass `escape: false` to read a template as an engine without
-autoescaping does (see [Conversions](conversions.md) and
+autoescaping does. Explicit forced escaping remains a distinct operation.
+Conversion returns an error when the target cannot preserve it (see [Conversions](conversions.md) and
 [Liquid to Handlebars](liquid-to-handlebars.md#escaping)).

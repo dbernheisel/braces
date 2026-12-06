@@ -1,14 +1,15 @@
 defmodule Braces.Handlebars.Variables do
   @moduledoc false
 
-  alias Braces.Handlebars.{AST, Renderer}
+  alias Braces.Handlebars.Renderer
+  alias Braces.IR
 
   # How deep partials are followed, so a partial that calls itself ends.
   @max_partial_depth 16
 
-  def find(%Braces.Handlebars.Template{ast: ast}, opts), do: find(ast, opts)
+  def find(%Braces.Template{language: :handlebars, template: ir}, opts), do: find(ir, opts)
 
-  def find(%AST.Program{} = program, opts) do
+  def find(%IR{language: :handlebars} = program, opts) do
     opts = Keyword.validate!(opts, helpers: nil, partials: nil)
 
     scope = %{
@@ -16,7 +17,7 @@ defmodule Braces.Handlebars.Variables do
       depths: [],
       params: %{},
       helpers: opts[:helpers] |> Renderer.helpers() |> Map.keys() |> MapSet.new(),
-      partials: Map.new(opts[:partials] || %{}, fn {name, partial} -> {name, ast(partial)} end),
+      partials: Map.new(opts[:partials] || %{}, fn {name, partial} -> {name, to_ir(partial)} end),
       partial_depth: 0
     }
 
@@ -26,25 +27,27 @@ defmodule Braces.Handlebars.Variables do
     |> Enum.map(&format/1)
   end
 
-  defp ast(%Braces.Handlebars.Template{ast: ast}), do: ast
-  defp ast(%AST.Program{} = ast), do: ast
-  defp ast(source) when is_binary(source), do: Braces.Handlebars.parse!(source)
+  defp to_ir(%Braces.Template{language: :handlebars, template: ir}), do: ir
+  defp to_ir(%IR{language: :handlebars} = ir), do: ir
+  defp to_ir(source) when is_binary(source), do: Braces.Handlebars.parse!(source)
 
-  defp program(%AST.Program{body: body}, scope, acc) do
+  defp program(%{body: body}, scope, acc) do
     scope = %{scope | partials: Map.merge(scope.partials, inline_partials(body))}
     Enum.reduce(body, acc, &statement(&1, scope, &2))
   end
 
-  defp inline_partials(body) do
-    for %AST.DecoratorBlock{path: %{original: "inline"}, params: [name | _]} = block <- body,
+  defp inline_partials([{:inline_partials, inlines} | _rest]) do
+    for {name, program, _loc} <- inlines,
+        name = literal(name),
         into: %{},
-        do: {literal(name), block.program}
+        do: {name, program}
   end
 
-  defp statement(%AST.MustacheStatement{} = node, scope, acc), do: call(node, scope, acc)
+  defp inline_partials(_body), do: %{}
 
-  defp statement(%AST.BlockStatement{} = block, scope, acc) do
-    block = Renderer.literal_path(block)
+  defp statement({:output, node, _escaped}, scope, acc), do: call(node, scope, acc)
+
+  defp statement({:block_call, block, program, inverse}, scope, acc) do
     name = helper_name(block, scope)
     acc = arguments(block, scope, acc)
 
@@ -52,56 +55,56 @@ defmodule Braces.Handlebars.Variables do
       {"each", [list | _]} ->
         list_path = path(list, scope)
         item = list_path && list_path ++ ["[]"]
-        inner = enter(scope, item, block.program, [item, :index])
+        inner = enter(scope, item, program, [item, :index])
         acc = if list_path, do: [list_path | acc], else: acc
-        acc = body(block.program, inner, acc)
-        body(block.inverse, scope, acc)
+        acc = body(program, inner, acc)
+        body(inverse, scope, acc)
 
       {"with", [value | _]} ->
         value_path = path(value, scope)
-        acc = body(block.program, enter(scope, value_path, block.program, [value_path]), acc)
-        body(block.inverse, scope, acc)
+        acc = body(program, enter(scope, value_path, program, [value_path]), acc)
+        body(inverse, scope, acc)
 
       {nil, []} ->
         # A section: {{#items}}…{{/items}} renders its block in the value's context.
         section = path(block.path, scope)
         acc = if section, do: [section | acc], else: acc
-        acc = body(block.program, enter(scope, section, block.program, [section]), acc)
-        body(block.inverse, scope, acc)
+        acc = body(program, enter(scope, section, program, [section]), acc)
+        body(inverse, scope, acc)
 
       _helper ->
         acc
-        |> then(&body(block.program, scope, &1))
-        |> then(&body(block.inverse, scope, &1))
+        |> then(&body(program, scope, &1))
+        |> then(&body(inverse, scope, &1))
     end
   end
 
-  defp statement(%AST.PartialStatement{} = partial, scope, acc) do
+  defp statement({:partial_call, partial, _indent}, scope, acc) do
     acc = Enum.reduce(partial.params, acc, &value(&1, scope, &2))
     acc = hash(partial.hash, scope, acc)
-    partial(partial, nil, scope, acc)
+    partial(partial, scope, acc)
   end
 
-  defp statement(%AST.PartialBlockStatement{} = partial, scope, acc) do
+  defp statement({:partial_block_call, partial, program, _inlines}, scope, acc) do
     acc = Enum.reduce(partial.params, acc, &value(&1, scope, &2))
     acc = hash(partial.hash, scope, acc)
-    acc = body(partial.program, scope, acc)
-    partial(partial, partial.program, scope, acc)
+    acc = body(program, scope, acc)
+    partial(partial, scope, acc)
   end
 
   defp statement(_node, _scope, acc), do: acc
 
-  defp body(nil, _scope, acc), do: acc
+  defp body(:noop, _scope, acc), do: acc
   defp body(program, scope, acc), do: program(program, scope, acc)
 
   # A known partial is followed in its context: its param, or the caller's context with the
   # hash's values in place of their keys.
-  defp partial(%{name: %AST.PathExpression{original: "@partial-block"}}, _block, _scope, acc),
+  defp partial(%{name: :partial_block}, _scope, acc),
     do: acc
 
-  defp partial(node, _block, scope, acc) do
+  defp partial(node, scope, acc) do
     with name when is_binary(name) <- partial_name(node.name),
-         %AST.Program{} = partial <- Map.get(scope.partials, name),
+         %{body: _} = partial <- Map.get(scope.partials, name),
          true <- scope.partial_depth < @max_partial_depth do
       context =
         case node.params do
@@ -110,7 +113,7 @@ defmodule Braces.Handlebars.Variables do
         end
 
       params =
-        for %AST.HashPair{key: key, value: value} <- (node.hash && node.hash.pairs) || [],
+        for {key, value} <- node.hash || [],
             into: %{},
             do: {key, path(value, scope) || :skip}
 
@@ -128,16 +131,16 @@ defmodule Braces.Handlebars.Variables do
     end
   end
 
-  defp partial_name(%AST.PathExpression{original: original}), do: original
-  defp partial_name(%AST.SubExpression{}), do: nil
-  defp partial_name(literal), do: literal(literal)
+  defp partial_name({:path, %{original: original}}), do: original
+  defp partial_name({:literal, name}), do: name
+  defp partial_name({:dynamic, _call}), do: nil
 
   defp enter(scope, nil, _program, _bound), do: %{scope | context: nil}
 
   defp enter(scope, context, program, bound) do
     params =
       case program do
-        %AST.Program{block_params: names} when is_list(names) ->
+        %{params: names} ->
           names
           |> Enum.zip(bound)
           |> Enum.reduce(scope.params, fn
@@ -154,20 +157,18 @@ defmodule Braces.Handlebars.Variables do
 
   # {{name}}, {{helper args}} or (helper args).
   defp call(node, scope, acc) do
-    node = Renderer.literal_path(node)
-
     case helper_name(node, scope) do
       "lookup" -> lookup(node, scope, acc)
-      nil -> value(node.path, scope, acc)
+      nil -> value({:handlebars_path, node.path}, scope, acc)
       _helper -> arguments(node, scope, acc)
     end
   end
 
-  defp lookup(%{params: [object, %struct{} = key]} = node, scope, acc)
-       when struct in [AST.StringLiteral, AST.NumberLiteral] do
+  defp lookup(%{params: [object, {:literal, key}]} = node, scope, acc)
+       when is_binary(key) or is_number(key) do
     case path(object, scope) do
       nil -> arguments(node, scope, acc)
-      object_path -> [object_path ++ [literal(key)] | acc]
+      object_path -> [object_path ++ [to_string(key)] | acc]
     end
   end
 
@@ -180,12 +181,12 @@ defmodule Braces.Handlebars.Variables do
 
   defp hash(nil, _scope, acc), do: acc
 
-  defp hash(%AST.Hash{pairs: pairs}, scope, acc),
-    do: Enum.reduce(pairs, acc, &value(&1.value, scope, &2))
+  defp hash(pairs, scope, acc),
+    do: Enum.reduce(pairs, acc, fn {_key, expression}, acc -> value(expression, scope, acc) end)
 
-  defp value(%AST.SubExpression{} = sub, scope, acc), do: call(sub, scope, acc)
+  defp value({:handlebars_call, sub}, scope, acc), do: call(sub, scope, acc)
 
-  defp value(%AST.PathExpression{} = path, scope, acc) do
+  defp value({:handlebars_path, path}, scope, acc) do
     case path(path, scope) do
       nil -> acc
       [] -> acc
@@ -196,7 +197,7 @@ defmodule Braces.Handlebars.Variables do
   defp value(_literal, _scope, acc), do: acc
 
   # A helper the node calls, or nil for a value.
-  defp helper_name(%{path: %AST.PathExpression{} = path} = node, scope) do
+  defp helper_name(%{path: %{} = path} = node, scope) do
     name = Renderer.helper_name(path)
     call? = node.params != [] or node.hash != nil
 
@@ -210,14 +211,17 @@ defmodule Braces.Handlebars.Variables do
     end
   end
 
+  defp helper_name(_node, _scope), do: nil
+
   # The path from the root, or nil when it's not in the data: @index, a block param for an
   # index, or a context that isn't known.
-  defp path(%AST.PathExpression{head: %AST.SubExpression{}}, _scope), do: nil
+  defp path({:handlebars_path, path}, scope), do: path(path, scope)
+  defp path(%{dynamic?: true}, _scope), do: nil
 
-  defp path(%AST.PathExpression{data: true, parts: ["root" | rest]}, _scope), do: rest
-  defp path(%AST.PathExpression{data: true}, _scope), do: nil
+  defp path(%{data: true, parts: ["root" | rest]}, _scope), do: rest
+  defp path(%{data: true}, _scope), do: nil
 
-  defp path(%AST.PathExpression{parts: [head | rest], depth: 0} = path, scope)
+  defp path(%{parts: [head | rest], depth: 0} = path, scope)
        when is_map_key(scope.params, head) do
     if Renderer.scoped?(path) do
       context_path(path, scope)
@@ -229,18 +233,20 @@ defmodule Braces.Handlebars.Variables do
     end
   end
 
-  defp path(%AST.PathExpression{} = path, scope), do: context_path(path, scope)
+  defp path(%{parts: _} = path, scope), do: context_path(path, scope)
   defp path(_literal, _scope), do: nil
 
-  defp context_path(%AST.PathExpression{parts: parts, depth: depth}, scope) do
+  defp context_path(%{parts: parts, depth: depth}, scope) do
     case Enum.at([scope.context | scope.depths], depth) do
       nil -> nil
       context -> context ++ parts
     end
   end
 
-  defp literal(%{original: original}) when is_binary(original), do: original
-  defp literal(%{value: value}), do: to_string(value)
+  defp literal({:handlebars_path, %{original: original}}), do: original
+  defp literal({:literal, value}), do: Renderer.js_string(value)
+  defp literal(:undefined), do: "undefined"
+  defp literal(_other), do: nil
 
   # Only the deepest paths: `user.name` implies `user`.
   defp leaves(paths) do

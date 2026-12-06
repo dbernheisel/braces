@@ -1,8 +1,7 @@
 defmodule Braces.Template do
   @moduledoc """
-  A compiled template in Liquid, Jinja, Django, Nunjucks, Twig, Tera, HubL, Mailchimp
-  or Mustachio: from the language module's `compile/2`, or its sigil, such as `~JINJA`, which
-  compiles the template with your code.
+  A compiled template in any supported language. Get one from the language module's
+  compile function or its sigil, such as `~JINJA`.
 
       iex> import Braces.Jinja, only: :sigils
       iex> template = ~JINJA"Hi {{ name|title }}!"
@@ -13,49 +12,46 @@ defmodule Braces.Template do
       iex> Braces.render_to_string(template, %{"name" => "ada"})
       {:ok, "Hi Ada!"}
 
-  Render it with `Braces.render/3`, or its language's `render/3`. `language` and `source` say
-  what it is, and `to_string/1` gives the source; the other fields are how Braces renders it.
-  Handlebars and Mustache templates are a `Braces.Handlebars.Template` and a
-  `Braces.Mustache.Template`.
+  Render it with `Braces.to_iodata/3` or its language's `render/3`. The `language`
+  identifies the renderer and `to_string/1` gives the original source. The `template` field
+  holds the compiled `Braces.IR`. A template compiled by `Braces.convert/2` can also
+  carry default render options, such as conversion helpers.
   """
 
   @enforce_keys [:language, :source, :template]
-  defstruct [:language, :source, :template, helpers: [], values: nil]
+  defstruct [:language, :source, :template, values: nil, render_options: []]
 
-  @type t :: %__MODULE__{language: Braces.language(), source: String.t()}
+  @type t :: %__MODULE__{language: Braces.language(), source: String.t(), template: Braces.IR.t()}
 
   defimpl String.Chars do
     def to_string(template), do: template.source
   end
 
   alias Braces.{Handlebars, IR}
-  alias Braces.Handlebars.{Compiler, Renderer}
 
   @doc false
   # The functions of a language Braces renders by converting it: `compile/2`, `render/3` and
   # its sigil, built on the module's `convert/2`.
   defmacro __using__(opts) do
-    opts = Keyword.validate!(opts, [:language, :name, :sigil, helpers: [], runtime: nil])
+    opts = Keyword.validate!(opts, [:language, :name, :sigil, :runtime])
 
     quote bind_quoted: [
             runtime: opts[:runtime],
             language: opts[:language],
             name: opts[:name],
-            sigil: opts[:sigil],
-            helpers: opts[:helpers]
+            sigil: opts[:sigil]
           ] do
       @doc false
       def __language__, do: unquote(language)
 
       @doc false
-      # How the language's values behave, for a language rendered from its Braces.IR, or nil
-      # for one rendered by converting it to Handlebars.
+      # The language's value semantics for the IR renderer.
       def __runtime__, do: unquote(runtime)
 
       @doc group: "Rendering"
       @doc """
-      Compiles #{name} into a `Braces.Template` for `render/3`, or gives the error that
-      `convert/2` gives.
+      Compiles #{name} into a `Braces.Template` for `render/3`, or returns a
+      `Braces.ParseError`.
 
         * `escape: false` writes values without HTML escaping.
         * `templates:` the templates it extends or includes, by name: a map of names to
@@ -64,7 +60,7 @@ defmodule Braces.Template do
       """
       @spec compile(String.t(), keyword) :: {:ok, Braces.Template.t()} | {:error, Exception.t()}
       def compile(source, opts \\ []) when is_binary(source),
-        do: Braces.Template.__compile__(source, __MODULE__, opts, unquote(helpers))
+        do: Braces.Template.__compile__(source, __MODULE__, opts)
 
       @doc group: "Rendering"
       @doc """
@@ -131,35 +127,22 @@ defmodule Braces.Template do
           meta,
           __CALLER__,
           __MODULE__,
-          unquote(name),
-          unquote(helpers)
+          unquote(name)
         )
       end
     end
   end
 
   @doc false
-  # A template of `module`'s language, rendered with `helpers`, read as it renders.
-  def __compile__(source, module, opts, helpers) do
-    with {:ok, template} <- compiled(source, module, opts) do
+  # A template of `module`'s language, lowered to IR.
+  def __compile__(source, module, opts) do
+    with {:ok, template} <- __ir__(source, module, opts) do
       {:ok,
        %__MODULE__{
          language: module.__language__(),
          source: source,
-         template: template,
-         helpers: helpers
+         template: template
        }}
-    end
-  end
-
-  # What a template renders from: its Braces.IR, for a language with a runtime, or the
-  # Handlebars it converts to, compiled.
-  defp compiled(source, module, opts) do
-    if module.__runtime__() do
-      __ir__(source, module, opts)
-    else
-      with {:ok, converted} <- __convert__(source, module, opts),
-           do: Handlebars.compile(converted)
     end
   end
 
@@ -173,26 +156,6 @@ defmodule Braces.Template do
       if IR.Templates.templates?(ir),
         do: IR.Templates.resolve(ir, &load(&1, templates, module, opts)),
         else: {:ok, ir}
-    end
-  end
-
-  @doc false
-  # The Handlebars a template renders as, its layout and includes put into it.
-  def __convert__(source, module, opts) do
-    {templates, read_opts} = Keyword.pop(opts, :templates, %{})
-
-    with {:ok, ir} <- module.to_ir(source, read_opts) do
-      cond do
-        IR.Templates.templates?(ir) ->
-          with {:ok, ir} <- IR.Templates.resolve(ir, &load(&1, templates, module, read_opts)),
-               do: Handlebars.FromIR.print(ir)
-
-        module.__runtime__() ->
-          Handlebars.FromIR.print(ir)
-
-        true ->
-          module.convert(source, read_opts)
-      end
     end
   end
 
@@ -216,7 +179,7 @@ defmodule Braces.Template do
       end
 
     case read do
-      {:error, %Braces.ConversionError{line: line, column: column} = error} when line != nil ->
+      {:error, %Braces.ParseError{line: line, column: column} = error} when line != nil ->
         {:error, "\"#{name}\", line #{line}, column #{column}: #{error.description}"}
 
       {:error, %{__exception__: true} = error} ->
@@ -230,84 +193,30 @@ defmodule Braces.Template do
   @doc false
   def __render__(%__MODULE__{template: %IR{} = ir} = template, data, opts) do
     runtime = apply(Braces.__module__(template.language), :__runtime__, [])
-    helpers = template.helpers ++ List.wrap(opts[:helpers])
-    IR.Renderer.render(ir, data, runtime, helpers: helpers)
-  end
+    render_opts = Keyword.take(opts, [:helpers])
 
-  def __render__(%__MODULE__{template: template, helpers: helpers}, data, opts) do
-    {given, opts} = Keyword.pop(opts, :helpers)
+    render_opts =
+      if template.language in [:mailchimp, :mustachio] do
+        [
+          escape: not Keyword.get(opts, :no_escape, false),
+          data: opts[:data],
+          strict: opts[:strict],
+          source: template.source
+        ] ++ render_opts
+      else
+        render_opts
+      end
 
-    cond do
-      # Read as it renders: from compile/2, or a sigil's while its module compiles.
-      not Handlebars.__compiled__?(template) ->
-        template = %{template | render: nil}
-        helpers = helpers ++ List.wrap(given)
-
-        Handlebars.render(
-          template,
-          data,
-          if(helpers == [], do: [], else: [helpers: helpers]) ++ opts
-        )
-
-      given ->
-        raise ArgumentError,
-              "a template compiled with your code renders with the helpers it was compiled with"
-
-      true ->
-        Handlebars.render(template, data, opts)
-    end
+    IR.Renderer.render(ir, data, runtime, render_opts)
   end
 
   @doc false
-  # The code of a sigil: the template converted by `convert` and compiled with the caller.
-  def __sigil__(source, meta, caller, module, name, helpers) do
-    line = Handlebars.Sigil.__line__(meta, caller)
-    language = module.__language__()
+  def __sigil__(source, meta, caller, module, name) do
+    line = Handlebars.__line__(meta, caller)
 
-    if module.__runtime__() do
-      ir =
-        case __ir__(source, module, []) do
-          {:ok, ir} -> ir
-          {:error, error} -> __compile_error__(caller.file, line, name, error)
-        end
-
-      Macro.escape(%__MODULE__{
-        language: language,
-        source: source,
-        template: ir,
-        helpers: helpers
-      })
-    else
-      handlebars_sigil(source, line, caller, module, language, name, helpers)
-    end
-  end
-
-  defp handlebars_sigil(source, line, caller, module, language, name, helpers) do
-    converted =
-      case __convert__(source, module, []) do
-        {:ok, converted} -> converted
-        {:error, error} -> __compile_error__(caller.file, line, name, error)
-      end
-
-    env =
-      Compiler.env(
-        Renderer.helpers(helpers),
-        [],
-        if(helpers != [],
-          do: quote(do: {Braces.Handlebars.Renderer.helpers(unquote(helpers)), %{}})
-        )
-      )
-
-    {ast, function} = Compiler.compile!(converted, caller.file, line, env)
-    template = Handlebars.Sigil.__template__(converted, ast, function, caller)
-
-    quote do
-      %Braces.Template{
-        language: unquote(language),
-        source: unquote(source),
-        template: unquote(template),
-        helpers: unquote(helpers)
-      }
+    case __compile__(source, module, []) do
+      {:ok, template} -> Macro.escape(template)
+      {:error, error} -> __compile_error__(caller.file, line, name, error)
     end
   end
 

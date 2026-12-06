@@ -1,0 +1,102 @@
+# Braces playground
+
+```elixir
+Mix.install([
+  {:braces, "~> 0.1.0"},
+  {:kino, "~> 0.19.0"}
+])
+```
+
+## Render a template
+
+Open this notebook in Livebook with an Elixir 1.20 or newer runtime and choose **Evaluate all**. Select a template language, edit the template or JSON data, and click **Render**. Try changing `name` or adding another item to the list first.
+
+```elixir
+languages = [
+  {Braces.Handlebars, "Handlebars"},
+  {Braces.Mustache, "Mustache"},
+  {Braces.Liquid, "Liquid"},
+  {Braces.Jinja, "Jinja"},
+  {Braces.Django, "Django"},
+  {Braces.Nunjucks, "Nunjucks"},
+  {Braces.Twig, "Twig"},
+  {Braces.Tera, "Tera"},
+  {Braces.HubL, "HubL"},
+  {Braces.Mailchimp, "Mailchimp"},
+  {Braces.Mustachio, "Mustachio"}
+]
+
+template = """
+Hello, {{ name | upcase }}!
+{% for item in items %}- {{ item }}
+{% endfor %}
+"""
+
+json = """
+{
+  "name": "Ada",
+  "items": ["Notebook", "Pencil"]
+}
+"""
+
+render = fn %{language: language, template: template, json: json} ->
+  case JSON.decode(json) do
+    {:ok, data} ->
+      with {:ok, compiled} <- language.compile(template),
+           {:ok, output} <- Braces.render_to_string(compiled, data) do
+          output
+      else
+        {:error, error} -> Exception.message(error)
+      end
+
+    {:error, reason} ->
+      "Invalid JSON: #{inspect(reason)}"
+  end
+end
+
+form =
+  Kino.Control.form(
+    [
+      language: Kino.Input.select("Language", languages, default: Braces.Liquid),
+      template: Kino.Input.textarea("Template", default: template),
+      json: Kino.Input.textarea("JSON data", default: json)
+    ],
+    submit: "Render"
+  )
+
+output = Kino.Frame.new()
+initial = render.(%{language: Braces.Liquid, template: template, json: json})
+Kino.Frame.render(output, Kino.Text.new(initial))
+
+Kino.listen(form, fn %{data: inputs} ->
+  Kino.Frame.render(output, Kino.Text.new(render.(inputs)))
+end)
+
+Kino.Layout.grid([form, output])
+```
+
+Here’s a Handlebars example to paste into the template field. Choose **Handlebars** and keep the same JSON data.
+
+```handlebars
+Hello, {{name}}!
+{{#each items}}- {{this}}
+{{/each}}
+```
+
+## Convert a template
+
+Convert a Liquid loop to Handlebars and render the result with the same data. Edit the Liquid source or the list of items and evaluate the cell again.
+
+```elixir
+source = "{% for item in items %}[{{ item }}]{% endfor %}"
+data = %{"items" => ["Notebook", "Pencil"]}
+
+with {:ok, converted} <- Braces.convert(source, from: :liquid, to: :handlebars),
+     {:ok, compiled} <- Braces.Handlebars.compile(converted),
+     {:ok, rendered} <- Braces.render_to_string(compiled, data) do
+  IO.puts("Handlebars source")
+  IO.puts(converted)
+  IO.puts("\nRendered output")
+  IO.puts(rendered)
+end
+```

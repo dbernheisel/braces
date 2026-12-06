@@ -11,15 +11,16 @@ defmodule Braces.Jinja.Language do
 
     quote bind_quoted: [dialect: dialect, name: name, sigil: sigil] do
       @doc """
-      Converts #{name} to Handlebars source, or gives a `Braces.ConversionError` with the line
-      and column of what can't be converted. Takes `escape: false` to write values without
-      HTML escaping.
+      Converts #{name} to Handlebars source.
+      Returns a `Braces.ParseError` for source that fails to parse or a
+      `Braces.ConversionError` when Handlebars cannot express the template.
+      Takes `escape: false` to write values without HTML escaping.
       """
       def convert(source, opts \\ []) when is_binary(source),
         do: Braces.Jinja.__convert__(source, unquote(dialect), opts)
 
       @doc """
-      Like `convert/2`, raising `Braces.ConversionError` when the template can't be converted.
+      Like `convert/2`, raising the error.
       """
       def convert!(source, opts \\ []) do
         case convert(source, opts) do
@@ -47,7 +48,6 @@ defmodule Braces.Jinja.Language do
         language: dialect,
         name: name,
         sigil: sigil,
-        helpers: [Braces.Filters],
         runtime: Module.concat(Braces.Jinja.Runtime, Macro.camelize(Atom.to_string(dialect)))
     end
   end

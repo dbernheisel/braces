@@ -7,6 +7,7 @@ defmodule Braces.HelpersTest do
   alias Braces.{EchoHelpers, EmailHelpers, MissingHelpers}
 
   doctest Braces.Handlebars.Helpers
+  doctest Braces.Handlebars.ConversionHelpers
 
   defp render(template, data, opts) do
     Braces.Handlebars.render_to_string(Braces.Handlebars.compile!(template), data, opts)

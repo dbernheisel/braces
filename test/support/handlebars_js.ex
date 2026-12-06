@@ -4,7 +4,7 @@ defmodule Braces.HandlebarsJS do
   Install it with `npm ci --prefix test/js`.
 
   A case is `{template, data}` or `{template, data, opts}`, where `data` may hold objects as
-  lists of `{key, value}` pairs, as `Braces.Handlebars.decode_json/1` gives, and `opts` takes `strict`,
+  lists of `{key, value}` pairs, as `Braces.decode_json/1` gives, and `opts` takes `strict`,
   `no_escape`, `data` and `partials` as `Braces.Handlebars.render/3` does, `helpers` as names to
   JavaScript function sources, `text_joins: true` to join a block's
   outputs as text, and `handlebars_parser: true` to render the AST @handlebars/parser gives

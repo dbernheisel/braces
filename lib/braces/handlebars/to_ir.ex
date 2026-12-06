@@ -1,19 +1,18 @@
 defmodule Braces.Handlebars.ToIR do
   @moduledoc false
-  # Reads a Handlebars AST into a Braces.IR: `#if`, `#unless`, `#each` and `#with` with their
+  # Projects Handlebars rendering IR into portable Braces.IR: `#if`, `#unless`, `#each` and `#with` with their
   # `{{else}}`, block params, `@index`, `@key`, `@first` and `@last`, `{{#value}}` sections, and
   # helpers, which become calls by name. A mustache without arguments is a value: Handlebars
   # would call a helper of that name, so give the names of the helpers you call without
   # arguments as `helpers:`. Partials, decorators, raw blocks and other block helpers are a
   # Braces.ConversionError.
 
-  alias Braces.ConversionError
-  alias Braces.Handlebars.AST
+  alias Braces.{ConversionError, IR}
 
   @builtins ~w(if unless each with)
   @helpers @builtins ++ ~w(lookup log helperMissing blockHelperMissing)
 
-  def convert(%AST.Program{} = program, opts \\ []) do
+  def convert(%IR{} = program, opts \\ []) do
     state = %{frames: [], helpers: MapSet.new(Keyword.get(opts, :helpers, []))}
 
     {:ok,
@@ -27,93 +26,102 @@ defmodule Braces.Handlebars.ToIR do
 
   defp statements(body, state), do: Enum.flat_map(body, &located(&1, state))
 
-  defp located(%{loc: %{start: start}} = node, state)
-       when node.__struct__ != AST.ContentStatement,
-       do: Enum.map(statement(node, state), &{:at, %{line: start.line, column: start.column}, &1})
+  defp located({:text, ""}, _state), do: []
+  defp located({:text, text}, _state), do: [{:text, text}]
 
-  defp located(node, state), do: statement(node, state)
+  defp located(node, state) do
+    case instruction_loc(node) do
+      %{start: %{line: line, column: column}} ->
+        Enum.map(statement(node, state), &{:at, %{line: line, column: column}, &1})
 
-  defp statement(%AST.ContentStatement{value: ""}, _state), do: []
-  defp statement(%AST.ContentStatement{value: value}, _state), do: [{:text, value}]
-  defp statement(%AST.CommentStatement{}, _state), do: []
-
-  defp statement(
-         %AST.MustacheStatement{path: %AST.PathExpression{original: helper}} = mustache,
-         _state
-       )
-       when helper in @helpers,
-       do: unsupported("{{#{helper}}} calls Handlebars' #{helper} helper", mustache)
-
-  defp statement(%AST.MustacheStatement{} = mustache, state) do
-    [{:output, call(mustache, state), mustache.escaped}]
+      nil ->
+        statement(node, state)
+    end
   end
 
-  defp statement(%AST.BlockStatement{inverse: nil, inverse_strip: %{}} = block, _state),
-    do: unsupported("Raw blocks aren't supported", block)
+  defp instruction_loc({:output, call, _escaped}), do: call.loc
+  defp instruction_loc({:block_call, call, _body, _inverse}), do: call.loc
+  defp instruction_loc({:partial_call, call, _indent}), do: call.loc
+  defp instruction_loc({:partial_block_call, call, _body, _inlines}), do: call.loc
+  defp instruction_loc({:inline_partials, [{_name, _program, loc} | _]}), do: loc
+  defp instruction_loc({:unsupported_decorator, loc}), do: loc
 
-  defp statement(%AST.BlockStatement{path: %AST.PathExpression{} = path} = block, state) do
-    name = if simple?(path), do: path.head
+  defp statement({:output, %{path: %{original: helper}} = call, _escape}, _state)
+       when helper in @helpers,
+       do: unsupported("{{#{helper}}} calls Handlebars' #{helper} helper", call)
+
+  defp statement({:output, node, escape}, state), do: [{:output, call(node, state), escape}]
+
+  defp statement({:block_call, %{raw?: true} = call, _body, _inverse}, _state),
+    do: unsupported("Raw blocks aren't supported", call)
+
+  defp statement(
+         {:block_call, %{original: {:handlebars_path, path}} = call, program, inverse},
+         state
+       ) do
+    name = if simple?(path), do: hd(path.parts)
+    block = %{program: program, inverse: inverse, loc: call.loc, path: path}
 
     cond do
-      name in @builtins and (block.hash != nil or length(block.params) != 1) ->
-        unsupported("{{##{name}}} takes one value and no options", block)
+      name in @builtins and (call.hash != nil or length(call.params) != 1) ->
+        unsupported("{{##{name}}} takes one value and no options", call)
 
       name in @builtins ->
-        [builtin(name, hd(block.params), block, state)]
+        [builtin(name, hd(call.params), block, state)]
 
-      block.params == [] and block.hash == nil and not MapSet.member?(state.helpers, name) ->
+      call.params == [] and call.hash == nil and not MapSet.member?(state.helpers, name) ->
         section(block, state)
 
       true ->
-        unsupported("The block helper #{path.original} isn't supported", block)
+        unsupported("The block helper #{path.original} isn't supported", call)
     end
   end
 
   # The block with no name of a layout: the content of the partial block that calls it.
-  defp statement(
-         %AST.PartialStatement{
-           name: %AST.PathExpression{data: true, parts: ["partial-block"]},
-           params: []
-         },
-         _state
-       ),
-       do: [{:block, nil, []}]
+  defp statement({:partial_call, %{name: :partial_block, params: []}, _indent}, _state),
+    do: [{:block, nil, []}]
 
-  # {{> name hash}}, seeing the context, or {{> name null hash}}, only the hash.
-  defp statement(%AST.PartialStatement{params: params} = partial, state)
-       when params == [] or (length(params) == 1 and is_struct(hd(params), AST.NullLiteral)) do
+  defp statement({:partial_call, %{params: params} = partial, _indent}, state)
+       when params in [[], [{:literal, nil}]] do
     scope = if params == [], do: :context, else: :isolated
     [{:include, {:literal, partial_name(partial)}, hash(partial.hash, state), scope}]
   end
 
-  # {{#> layout}}{{#*inline "name"}}…{{/inline}}…{{/layout}}: the layout, with the inline
-  # partials as its blocks and the rest as its block with no name, {{> @partial-block}}.
-  # Without inline partials, {{#> name}}default{{/name}} is a layout's block.
-  defp statement(%AST.PartialBlockStatement{params: [], hash: nil} = partial, state) do
+  defp statement(
+         {:partial_block_call, %{params: [], hash: nil} = partial, program, inlines},
+         state
+       ) do
     name = partial_name(partial)
-    body = partial.program.body
 
-    if Enum.any?(body, &inline?/1) do
-      blocks =
-        for %AST.DecoratorBlock{params: [%AST.StringLiteral{value: block}]} = inline <- body,
-            do: {:block, block, program(inline.program, state)}
+    case inlines do
+      [] ->
+        [{:block, name, program(program, state)}]
 
-      content = body |> Enum.reject(&inline?/1) |> statements(state)
-      [{:extends, {:literal, name}, blocks ++ content, :block}]
-    else
-      [{:block, name, statements(body, state)}]
+      inlines ->
+        blocks =
+          for {{:literal, block}, body, _loc} <- inlines,
+              is_binary(block),
+              do: {:block, block, program(body, state)}
+
+        content = program(%{program | body: tl(program.body)}, state)
+        [{:extends, {:literal, name}, blocks ++ content, :block}]
     end
   end
 
-  defp statement(%struct{} = node, _state)
-       when struct in [AST.PartialStatement, AST.PartialBlockStatement],
-       do:
-         unsupported(
-           "A partial with a context or arguments, or a dynamic name, isn't supported",
-           node
-         )
+  defp statement({:partial_call, partial, _indent}, _state), do: unsupported_partial(partial)
 
-  defp statement(node, _state), do: unsupported("Decorators aren't supported", node)
+  defp statement({:partial_block_call, partial, _body, _inlines}, _state),
+    do: unsupported_partial(partial)
+
+  defp statement(node, _state),
+    do: unsupported("Decorators aren't supported", %{loc: instruction_loc(node)})
+
+  defp unsupported_partial(partial),
+    do:
+      unsupported(
+        "A partial with a context or arguments, or a dynamic name, isn't supported",
+        partial
+      )
 
   defp builtin(helper, param, block, state) when helper in ["if", "unless"] do
     condition = logic(expression(param, state))
@@ -131,8 +139,8 @@ defmodule Braces.Handlebars.ToIR do
     list = expression(param, state)
 
     {bind, params} =
-      case block.program.block_params do
-        nil -> {nil, %{}}
+      case block.program.params do
+        [] -> {nil, %{}}
         [value] -> {{:item, value}, %{value => :value}}
         [value, key | _] -> {{:pair, key, value}, %{value => :value, key => :key}}
       end
@@ -145,8 +153,8 @@ defmodule Braces.Handlebars.ToIR do
     value = expression(param, state)
 
     {bind, params} =
-      case block.program.block_params do
-        nil -> {nil, %{}}
+      case block.program.params do
+        [] -> {nil, %{}}
         [name | _] -> {name, %{name => :value}}
       end
 
@@ -157,11 +165,14 @@ defmodule Braces.Handlebars.ToIR do
   end
 
   # {{#value}}…{{else}}…{{/value}}, and {{^value}}…{{/value}}, as Mustache's sections.
-  defp section(%AST.BlockStatement{program: nil} = block, state),
-    do: [{:section, expression(block.path, state), true, program(block.inverse, state)}]
+  defp section(%{program: :noop} = block, state),
+    do: [
+      {:section, expression({:handlebars_path, block.path}, state), true,
+       program(block.inverse, state)}
+    ]
 
   defp section(block, state) do
-    value = expression(block.path, state)
+    value = expression({:handlebars_path, block.path}, state)
     body = program(block.program, push(state, true, %{}))
 
     case else_body(block.inverse, state) do
@@ -170,12 +181,12 @@ defmodule Braces.Handlebars.ToIR do
     end
   end
 
-  defp program(nil, _state), do: []
-  defp program(%AST.Program{body: body}, state), do: statements(body, state)
+  defp program(:noop, _state), do: []
+  defp program(%{body: body}, state), do: statements(body, state)
 
-  defp inverse(nil, _state), do: nil
+  defp inverse(:noop, _state), do: nil
 
-  defp inverse(%AST.Program{chained: true, body: [block]}, state),
+  defp inverse(%{chained?: true, body: [block]}, state),
     do: {:chained, hd(statement(block, state))}
 
   defp inverse(program, state), do: program(program, state)
@@ -187,7 +198,7 @@ defmodule Braces.Handlebars.ToIR do
     end
   end
 
-  # In a condition, Braces.Filters' and, or and not are the IR's, with each side tested as
+  # In a condition, Braces.Handlebars.ConversionHelpers' and, or and not are the IR's, with each side tested as
   # Python tests it, as the helpers do.
   defp logic({:call, op, [a, b], []}) when op in ["and", "or"],
     do: {String.to_atom(op), python(a), python(b)}
@@ -211,16 +222,18 @@ defmodule Braces.Handlebars.ToIR do
   ## Expressions
 
   # {{name}} is a value, {{name args}} a call.
-  defp call(%{path: %AST.PathExpression{} = path, params: [], hash: nil}, state) do
-    if simple?(path) and MapSet.member?(state.helpers, path.head),
-      do: {:call, path.head, [], []},
-      else: expression(path, state)
+  defp call(%{original: {:handlebars_path, path}, params: [], hash: nil}, state) do
+    name = List.first(path.parts)
+
+    if simple?(path) and MapSet.member?(state.helpers, name),
+      do: {:call, name, [], []},
+      else: expression({:handlebars_path, path}, state)
   end
 
-  defp call(%{path: %AST.PathExpression{} = path} = node, state) do
+  defp call(%{original: {:handlebars_path, path}} = node, state) do
     unless simple?(path), do: unsupported("#{path.original} isn't a helper's name", node)
 
-    case {path.head, node.params, node.hash} do
+    case {hd(path.parts), node.params, node.hash} do
       {"lookup", [object, key], nil} ->
         lookup(object, key, node, state)
 
@@ -230,7 +243,7 @@ defmodule Braces.Handlebars.ToIR do
   end
 
   # {{"first name"}} reads the key, as {{[first name]}} does.
-  defp call(%{path: %{value: value}, params: [], hash: nil}, _state)
+  defp call(%{original: {:literal, value}, params: [], hash: nil}, _state)
        when is_binary(value) or is_number(value),
        do: {:path, :this, [to_string(value)]}
 
@@ -248,25 +261,19 @@ defmodule Braces.Handlebars.ToIR do
 
   defp hash(nil, _state), do: []
 
-  defp hash(%AST.Hash{pairs: pairs}, state),
-    do: Enum.map(pairs, &{&1.key, expression(&1.value, state)})
+  defp hash(pairs, state),
+    do: Enum.map(pairs, fn {key, value} -> {key, expression(value, state)} end)
 
-  defp expression(%AST.SubExpression{} = sub, state), do: call(sub, state)
-  defp expression(%AST.StringLiteral{value: value}, _state), do: {:literal, value}
+  defp expression({:handlebars_call, call}, state), do: call(call, state)
+  defp expression({:literal, _value} = literal, _state), do: literal
+  defp expression(:undefined, _state), do: {:literal, nil}
 
-  defp expression(%AST.NumberLiteral{value: value}, _state) when is_number(value),
-    do: {:literal, value}
-
-  defp expression(%AST.BooleanLiteral{value: value}, _state), do: {:literal, value}
-  defp expression(%AST.NullLiteral{}, _state), do: {:literal, nil}
-  defp expression(%AST.UndefinedLiteral{}, _state), do: {:literal, nil}
-
-  defp expression(%AST.PathExpression{head: %AST.SubExpression{}} = path, _state),
+  defp expression({:handlebars_path, %{dynamic?: true} = path}, _state),
     do: unsupported("A path on a helper's result, (helper).field, isn't supported", path)
 
-  defp expression(%AST.PathExpression{data: true} = path, state), do: data(path, state)
+  defp expression({:handlebars_path, %{data: true} = path}, state), do: data(path, state)
 
-  defp expression(%AST.PathExpression{} = path, state) do
+  defp expression({:handlebars_path, path}, state) do
     parts = path.parts
 
     case {path.depth, path.this, parts, param(state.frames, List.first(parts), 0)} do
@@ -277,14 +284,14 @@ defmodule Braces.Handlebars.ToIR do
     end
   end
 
-  defp expression(node, _state), do: unsupported("This expression isn't supported", node)
+  defp expression(_node, _state), do: unsupported("This expression isn't supported", nil)
 
   @loop %{"index" => :index0, "first" => :first, "last" => :last, "key" => :key}
 
-  defp data(%AST.PathExpression{parts: ["root" | parts], depth: 0}, _state),
+  defp data(%{parts: ["root" | parts], depth: 0}, _state),
     do: {:path, :root, parts}
 
-  defp data(%AST.PathExpression{parts: [name], depth: depth} = path, state)
+  defp data(%{parts: [name], depth: depth} = path, state)
        when is_map_key(@loop, name) do
     if Enum.count(state.frames, & &1.loop) <= depth,
       do: unsupported("@#{name} is only set inside {{#each}}", path)
@@ -292,9 +299,9 @@ defmodule Braces.Handlebars.ToIR do
     {:loop, @loop[name], depth}
   end
 
-  defp data(%AST.PathExpression{parts: [name], depth: 0}, _state), do: {:data, name}
+  defp data(%{parts: [name], depth: 0}, _state), do: {:data, name}
 
-  defp data(%AST.PathExpression{parts: ["root" | _]} = path, _state),
+  defp data(%{parts: ["root" | _]} = path, _state),
     do: unsupported("@root has no ../", path)
 
   defp data(path, _state), do: unsupported("The data path #{path.original} isn't supported", path)
@@ -314,25 +321,14 @@ defmodule Braces.Handlebars.ToIR do
 
   defp param([], _name, _loops), do: nil
 
-  defp simple?(%AST.PathExpression{
-         data: false,
-         depth: 0,
-         this: false,
-         parts: [_name],
-         head: head
-       }),
-       do: is_binary(head)
-
+  defp simple?(%{data: false, depth: 0, this: false, parts: [_name], dynamic?: false}), do: true
   defp simple?(_path), do: false
 
-  defp partial_name(%{name: %AST.PathExpression{data: false, parts: [name]}}), do: name
-  defp partial_name(%{name: %AST.StringLiteral{value: name}}), do: name
+  defp partial_name(%{name: {:path, %{data: false, parts: [name]}}}), do: name
+  defp partial_name(%{name: {:literal, name}}), do: name
 
   defp partial_name(partial),
     do: unsupported("A partial named by a value isn't supported", partial)
-
-  defp inline?(%AST.DecoratorBlock{path: %AST.PathExpression{original: "inline"}}), do: true
-  defp inline?(_node), do: false
 
   defp unsupported(description, node), do: throw({:unsupported, description, node})
 end

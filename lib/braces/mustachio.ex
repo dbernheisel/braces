@@ -16,8 +16,17 @@ defmodule Braces.Mustachio do
       7
 
   Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
-  Call `compile!/1` once to reuse a template with different data.
+  Call `compile!/1` to get a `Braces.Template` that you can render with different data.
   Import `Braces.Mustachio` with `only: :sigils` to compile templates with your code using `~MUSTACHIO`.
+
+  ## Nested values and escaping
+
+  A dotted path reads a nested property. Double braces escape HTML and
+  triple braces interpolate markup. Booleans are written as `True` and `False`.
+
+      iex> source = "{{ contact.name }} / {{{ contact.name }}} / {{ active }}"
+      iex> Braces.Mustachio.render_to_string(source, %{"contact" => %{"name" => "<Ada>"}, "active" => false})
+      {:ok, "&lt;Ada&gt; / <Ada> / False"}
 
   ## Sections and fallback content
 
@@ -36,30 +45,66 @@ defmodule Braces.Mustachio do
       iex> Braces.Mustachio.render_to_string(source, data)
       {:ok, "Ada at Acme. Bo at Acme. "}
 
-  `Braces.Mustachio.Phoenix.Engine` renders `.mustachio` files in Phoenix.
+  ## Rendering into a layout
+
+  Render the message body first. Pass it as the `content` entry in
+  the render-time `data:` option for a layout with `{{@content}}`.
+
+      iex> source = "<main>{{@content}}</main>"
+      iex> Braces.Mustachio.render_to_string(source, %{}, data: %{"content" => "<p>Hi Ada</p>"})
+      {:ok, "<main><p>Hi Ada</p></main>"}
+
+  ## Filters
+
+  Mustachio has no pipe filters. Supply formatted values in the model and
+  use triple braces when interpolating prepared HTML.
+
+  ## Preparing values in Elixir
+
+  Mustachio tags read values from the data. To use the result of an Elixir function,
+  compute it before rendering and pass it by name, for example
+  `%{"greeting" => greeting_for(recipient)}` for `{{ greeting }}`.
+
+  ## More rendering examples
+
+  ### Distinguish an empty object from a populated one
+
+  A section renders once with the object as context. An empty object takes the inverted branch.
+
+      iex> source = "{{#company}}{{name}}{{^company}}No company{{/company}}"
+      iex> Braces.Mustachio.render_to_string(source, %{"company" => %{}})
+      {:ok, "No company"}
+
+  ### Add an unsubscribe link
+
+  Pass the URL under the key `pm:unsubscribe`. Triple braces interpolate the supplied value without HTML escaping.
+
+      iex> source = "<a href=\\"{{{ pm:unsubscribe }}}\\">Unsubscribe</a>"
+      iex> Braces.Mustachio.render_to_string(source, %{"pm:unsubscribe" => "https://example.com/unsubscribe"})
+      {:ok, "<a href=\\"https://example.com/unsubscribe\\">Unsubscribe</a>"}
+
+  ## Compatibility notes
+
+  Mustachio preserves the line containing a standalone block tag. Invalid
+  paths and unclosed blocks are parse errors.
+
+  ## Phoenix template files
+
+  For templates stored as files in a Phoenix app, register the Mustachio engine in
+  `config/config.exs`:
+
+      config :phoenix_template, :template_engines, mustachio: Braces.Mustachio.Phoenix.Engine
+
+  With Phoenix's `embed_templates "pages/*"`, `pages/welcome.html.mustachio` becomes
+  `welcome/1`. Pass the template data as assigns. See the [Phoenix guide](phoenix.md).
   See `Braces.convert/2` for supported conversions.
-
-  ## What renders
-
-    * `{{ name }}`, `{{{ name }}}`, and paths, `{{ company.name }}`.
-    * `{{#company}}…{{/company}}` renders its block once, with `company` as the context, when
-      it's there, even for a list; `{{^company}}` in the block is its else.
-    * `{{#each list}}` repeats its block for each item.
-    * `../` goes up one segment of the path: in `{{#each company.employees}}`,
-      `{{../../name}}` is the company's `name`.
-    * A block tag alone on its line keeps the line.
-    * `{{{ @content }}}`, in a layout, is the template's HTML: render the layout with
-      `data: %{"content" => Braces.Handlebars.safe(html)}`.
-    * `{{{ pm:unsubscribe }}}` is the value `pm:unsubscribe`, so give it in the data.
-
-  Braces differs from Mustachio in three ways: it writes `false` as `false` where Mustachio
-  writes `False`, it escapes `` ` `` and `=`, and an empty map is true.
-
-  A template Mustachio would reject, with an invalid path, or a block that isn't closed, is a
-  `Braces.ConversionError`.
   """
 
-  use Braces.Template, language: :mustachio, name: "Mustachio", sigil: "MUSTACHIO"
+  use Braces.Template,
+    language: :mustachio,
+    name: "Mustachio",
+    sigil: "MUSTACHIO",
+    runtime: Braces.Mustachio.Runtime
 
   alias Braces.Dialect
 
@@ -67,41 +112,53 @@ defmodule Braces.Mustachio do
   @path ~r/\A(\.\.\/)*([\w]+(\.[\w]+)*|\.)\z/u
 
   @doc """
-  Converts a Mustachio template to Handlebars source, or gives a `Braces.ConversionError`
-  with the tag's line and column.
+  Converts a Mustachio template to Handlebars source.
+  Returns a `Braces.ParseError` for source that fails to parse or a
+  `Braces.ConversionError` when Handlebars cannot express the template.
   """
-  def convert(source, _opts \\ []) when is_binary(source) do
-    with {:ok, ir} <- to_ir(source), do: Braces.Handlebars.FromIR.print(ir)
+  def convert(source, opts \\ []) when is_binary(source) do
+    with {:ok, ir} <- to_ir(source, opts), do: Braces.Handlebars.FromIR.print(ir)
   end
 
   @doc """
   Reads a Mustachio template into a `Braces.IR`, for `Braces.convert/2`.
   """
-  def to_ir(source, _opts \\ []) when is_binary(source) do
+  def to_ir(source, opts \\ []) when is_binary(source) do
+    opts = Keyword.validate!(opts, escape: true)
     scope = %{frames: [], contexts: [[]]}
 
     with {:ok, body, []} <- body(tokenize(source), source, scope, {nil, 0, nil}) do
-      {:ok, %Braces.IR{body: body, truth: :handlebars, language: :mustachio}}
+      ir = %Braces.IR{body: body, truth: :python, language: :mustachio}
+      {:ok, Braces.IR.output_escaping(ir, opts[:escape])}
     else
       {:ok, _body, [{tag, offset, _token} | _rest]} ->
         {:error, Dialect.error("{{#{tag}}} closes a block that isn't open", source, offset)}
 
-      {:error, %Braces.ConversionError{} = error} ->
+      {:error, %Braces.ParseError{} = error} ->
         {:error, error}
 
       {:error, description} ->
-        {:error, Braces.ConversionError.exception(description: description, loc: nil)}
+        {:error, Braces.ParseError.exception(description: description, loc: nil)}
     end
   end
 
   @doc """
-  Like `convert/2`, raising `Braces.ConversionError` when the template can't be converted.
+  Like `convert/2`, raising the error.
   """
   def convert!(source, opts \\ []) do
     case convert(source, opts) do
       {:ok, converted} -> converted
       {:error, error} -> raise error
     end
+  end
+
+  @doc false
+  def format_spans(source) do
+    for [{start, length} | captures] <- Regex.scan(@tag, source, return: :index),
+        width = if(match?([{_, size}] when size > 0, captures), do: 3, else: 2),
+        inner = binary_part(source, start + width, length - 2 * width),
+        width == 3 or not String.starts_with?(String.trim_leading(inner), "!"),
+        do: {start, length, width, width}
   end
 
   defp tokenize(source) do

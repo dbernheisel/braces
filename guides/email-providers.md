@@ -57,7 +57,7 @@ A layout's `{{{ @content }}}` is the template's HTML: render the layout with it 
 
 ```elixir
 {:ok, body} = Braces.Mustachio.render_to_string(template, model)
-Braces.Mustachio.render(layout, model, data: %{"content" => Braces.Handlebars.safe(body)})
+Braces.Mustachio.render(layout, model, data: %{"content" => Braces.HTML.safe(body)})
 ```
 
 ## SendGrid
@@ -75,14 +75,14 @@ Braces.Handlebars.render_to_string(template, %{"cart" => [%{}]}, helpers: Braces
 ## HubL and Klaviyo
 
 HubL is Jinja, and Klaviyo's templates are Django's, rendered with `Braces.Django`: `{{ value|filter }}`, `{% if %}` and
-`{% for %}`, with the filters and tests of `Braces.Filters`:
+`{% for %}`, with the filters and tests of `Braces.Handlebars.ConversionHelpers`:
 
 ```elixir
 Braces.HubL.render_to_string("{% for item in items %}{{ loop.index }}. {{ item.name|upper }} {% endfor %}", %{"items" => [%{"name" => "tea"}]})
 #=> {:ok, "1. TEA "}
 ```
 
-A filter `Braces.Filters` doesn't have, such as HubL's `format_date`, is yours to write, as a
+A filter `Braces.Handlebars.ConversionHelpers` doesn't have, such as HubL's `format_date`, is yours to write, as a
 module that uses `Braces.Handlebars.Helpers`: render with `helpers: MyApp.EmailHelpers`.
 
 ## Escaping

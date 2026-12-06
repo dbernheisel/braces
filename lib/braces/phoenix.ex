@@ -45,18 +45,10 @@ if Code.ensure_loaded?(Phoenix.Template) do
     def result(iodata, :text), do: iodata
 
     @doc """
-    Compiles a template that Braces renders by converting it with `module.convert/1`, rendered
-    with `helpers`, as Phoenix's engines do.
+    Compiles the language's IR and resolves layouts and includes from nearby files.
     """
-    def compile(path, name, module, language, helpers) do
-      if module.__runtime__(),
-        do: compile_ir(path, name, module, language, helpers),
-        else: compile_handlebars(path, name, module, language, helpers)
-    end
-
-    # A language rendered from its Braces.IR: the IR is compiled into the module.
-    defp compile_ir(path, name, module, language, helpers) do
-      output = output(path, name)
+    def compile(path, name, module, language, opts \\ []) do
+      output = opts[:output] || output(path, name)
       opts = [templates: &load(path, &1), escape: output != :text]
 
       ir =
@@ -66,11 +58,66 @@ if Code.ensure_loaded?(Phoenix.Template) do
         end
 
       quote do
-        case Braces.IR.Renderer.render(
-               unquote(Macro.escape(ir)),
-               var!(assigns),
-               unquote(module.__runtime__()),
-               helpers: unquote(helpers)
+        require Braces.Phoenix
+
+        Braces.Phoenix.defer_ir(
+          unquote(Macro.escape(ir)),
+          unquote(Braces.HelperImports.calls(ir)),
+          unquote(module.__runtime__()),
+          unquote(output),
+          unquote(path),
+          var!(assigns)
+        )
+      end
+    end
+
+    @doc false
+    defmacro defer_ir(ir, calls, runtime, output, path, assigns) do
+      register(__CALLER__, assigns, {:ir, ir, calls, runtime, output, path})
+    end
+
+    @doc false
+    defmacro render_handlebars(source, file, helpers, output, strict, assigns) do
+      register(__CALLER__, assigns, {:handlebars, source, file, helpers, output, strict})
+    end
+
+    # Phoenix inserts the engine's macro in the generated function. Save its lexical
+    # imports here, then compile the body after all of the module's functions are known.
+    defp register(caller, assigns, template) do
+      module = caller.module
+
+      unless Module.has_attribute?(module, :braces_phoenix_templates) do
+        Module.register_attribute(module, :braces_phoenix_templates, accumulate: true)
+        Module.put_attribute(module, :before_compile, __MODULE__)
+      end
+
+      name =
+        :"__braces_phoenix_#{length(Module.get_attribute(module, :braces_phoenix_templates))}__"
+
+      Module.put_attribute(module, :braces_phoenix_templates, {name, template, caller})
+      quote do: unquote(name)(unquote(assigns))
+    end
+
+    @doc false
+    defmacro __before_compile__(env) do
+      for {name, template, caller} <-
+            env.module |> Module.get_attribute(:braces_phoenix_templates) |> Enum.reverse() do
+        assigns = Macro.var(:assigns, __MODULE__)
+        body = render_body(template, caller, assigns)
+
+        quote do
+          defp unquote(name)(unquote(assigns)), do: unquote(body)
+        end
+      end
+    end
+
+    defp render_body({:ir, ir, calls, runtime, output, path}, caller, assigns) do
+      imports =
+        calls |> Braces.HelperImports.for_calls(caller, path) |> Braces.HelperImports.quoted_map()
+
+      quote do
+        case Braces.IR.Renderer.render(unquote(ir), unquote(assigns), unquote(runtime),
+               imports: unquote(imports)
              ) do
           {:ok, iodata} -> Braces.Phoenix.result(iodata, unquote(output))
           {:error, error} -> raise error
@@ -78,36 +125,41 @@ if Code.ensure_loaded?(Phoenix.Template) do
       end
     end
 
-    defp compile_handlebars(path, name, module, language, helpers) do
-      output = output(path, name)
+    defp render_body({:handlebars, source, file, helpers, output, strict}, caller, assigns) do
+      aliases = Enum.map(helpers, &Macro.expand(&1, caller))
+      given = Braces.Handlebars.Renderer.helpers(aliases)
+      imports = Braces.HelperImports.collect(caller)
 
-      source =
-        case path
-             |> File.read!()
-             |> Braces.Template.__convert__(module, templates: &load(path, &1)) do
-          {:ok, source} -> source
-          {:error, error} -> compile_error!(path, language, error)
+      hooks =
+        for {name, {:imports, functions}} <-
+              Map.take(imports, ["helperMissing", "blockHelperMissing"]),
+            into: %{} do
+          captures =
+            for {arity, candidates} <- functions,
+                {:ok, target} <- [Braces.HelperImports.resolve(name, arity, candidates, caller)],
+                into: %{},
+                do: {arity, [Braces.HelperImports.capture(target, arity, caller.module)]}
+
+          {name, quote(do: {:imports, unquote(Braces.HelperImports.quoted_map(captures))})}
         end
 
-      env =
-        Braces.Handlebars.Compiler.env(
-          Braces.Handlebars.Renderer.helpers(helpers),
-          [],
-          if(helpers != [],
-            do: quote(do: {Braces.Handlebars.Renderer.helpers(unquote(helpers)), %{}})
-          )
-        )
+      runtime = given |> Map.merge(hooks) |> Braces.HelperImports.quoted_map()
 
-      {_ast, {args, body}} =
-        Braces.Handlebars.Compiler.compile!(source, path, fn _line -> 1 end, env)
+      env =
+        given
+        |> Map.merge(imports)
+        |> Braces.Handlebars.Compiler.env([], {runtime, quote(do: %{})})
+        |> Map.put(:caller, caller)
+
+      {_ir, {args, body}} = Braces.Handlebars.Compiler.compile!(source, file, & &1, env)
 
       quote do
         Braces.Handlebars.Phoenix.Engine.__render__(
           fn unquote_splicing(args) -> unquote(body) end,
           unquote(source),
-          var!(assigns),
+          unquote(assigns),
           unquote(output),
-          strict: false
+          strict: unquote(strict)
         )
       end
     end

@@ -10,9 +10,10 @@ defmodule Braces.MailchimpTest do
 
     {:ok, rendered} =
       Braces.Handlebars.render_to_string(Braces.Handlebars.compile!(source), data,
-        helpers: Braces.Filters
+        helpers: Braces.Handlebars.ConversionHelpers
       )
 
+    assert Mailchimp.render_to_string(merge_tags, data, opts) == {:ok, rendered}
     rendered
   end
 
@@ -92,7 +93,7 @@ defmodule Braces.MailchimpTest do
     assert message.("*|IF:A|*a*|ELSE:|*b*|ELSE:|*c*|END:IF|*") ==
              "*|ELSE:|* is followed by another branch on line 1, column 9"
 
-    assert_raise Braces.ConversionError, fn -> Mailchimp.convert!("*|IF:A|*") end
+    assert_raise Braces.ParseError, fn -> Mailchimp.convert!("*|IF:A|*") end
   end
 
   # Every tag of https://mailchimp.com/help/all-the-merge-tags-cheat-sheet/ (December 2026).
@@ -149,7 +150,7 @@ defmodule Braces.MailchimpTest do
           "*|FEEDBLOCK:https://example.com/feed|*",
           "*|UNSUB:https://example.com/bye|*"
         ] do
-      assert {:error, %Braces.ConversionError{description: description}} = Mailchimp.convert(tag)
+      assert {:error, %Braces.ParseError{description: description}} = Mailchimp.convert(tag)
       assert description =~ "isn't supported", tag
     end
   end

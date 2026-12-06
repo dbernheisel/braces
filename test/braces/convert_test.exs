@@ -3,6 +3,24 @@ defmodule Braces.ConvertTest do
 
   doctest Braces
 
+  test "source errors use the same exception across languages and entry points" do
+    for {language, source} <- [
+          {:handlebars, "{{#if x}}{{/each}}"},
+          {:mustache, "{{#x}}"},
+          {:liquid, "{% unknown_tag %}"},
+          {:jinja, "{% break %}"}
+        ] do
+      assert {:error, %Braces.ParseError{line: 1}} = Braces.parse(source, language: language)
+      assert {:error, %Braces.ParseError{line: 1}} = Braces.compile(source, language: language)
+
+      assert {:error, %Braces.ParseError{line: 1}} =
+               Braces.render(source, %{}, language: language)
+
+      assert {:error, %Braces.ParseError{line: 1}} =
+               Braces.convert(source, from: language, to: :jinja)
+    end
+  end
+
   @data %{
     "people" => [%{"name" => "Ada <A>", "tags" => ["x", "y"]}, %{"name" => "Bo", "tags" => []}],
     "title" => "T&C",
@@ -130,7 +148,20 @@ defmodule Braces.ConvertTest do
   test "languages lists what's read and written" do
     assert %{read: read, write: write} = Braces.languages()
     assert :mailchimp in read and :mailchimp not in write
+    assert :mustache in read
     assert :liquid in write
+  end
+
+  test "converts Mustache output from the same IR it renders" do
+    source = "Hello {{name}}! {{{bio}}}"
+    data = %{"name" => "A & B", "bio" => "<b>Hi</b>"}
+
+    assert {:ok, %Braces.IR{} = ir} = Braces.Mustache.to_ir(source)
+    assert %Braces.Template{template: ^ir} = Braces.Mustache.compile!(source)
+    assert {:ok, jinja} = Braces.convert(source, from: :mustache, to: :jinja)
+
+    assert Braces.Jinja.render_to_string(jinja, data) ==
+             Braces.Mustache.render_to_string(source, data)
   end
 
   test "writing a language Braces only reads raises" do
@@ -139,12 +170,65 @@ defmodule Braces.ConvertTest do
     end
   end
 
+  test "compiled Handlebars conversions carry helpers and allow explicit overrides" do
+    source = "{{ name | upcase }}"
+    opts = [from: :liquid, to: :handlebars]
+    data = %{"name" => "Ada"}
+
+    assert {:ok, "{{upper name}}"} = Braces.convert(source, opts)
+
+    template = Braces.convert!(source, [as: :template] ++ opts)
+    assert %Braces.Template{language: :handlebars} = template
+    assert Braces.render_to_string(template, data) == {:ok, "ADA"}
+    assert Braces.variables(template) == ["name"]
+    assert Braces.unescaped_outputs(template) == []
+
+    helpers = %{"upper" => fn value, _options -> "[" <> value <> "]" end}
+    assert Braces.render_to_string(template, data, helpers: helpers) == {:ok, "[Ada]"}
+
+    assert {:error, %Braces.RenderError{}} =
+             Braces.render_to_string(to_string(template), data, language: :handlebars)
+  end
+
+  test "compiled Handlebars conversions use target partials and allow overriding them" do
+    template =
+      Braces.convert!("{{> card}}",
+        from: :handlebars,
+        to: :handlebars,
+        as: :template,
+        templates: %{"card" => "{{upper name}}"}
+      )
+
+    data = %{"name" => "Ada"}
+    assert Braces.render_to_string(template, data) == {:ok, "ADA"}
+
+    assert Braces.render_to_string(template, data, partials: %{"card" => "{{name}}"}) ==
+             {:ok, "Ada"}
+  end
+
+  test "compiled targets honor their emitted escaping" do
+    data = %{"name" => "<Ada>"}
+
+    liquid = Braces.convert!("{{name}} {{{name}}}", from: :handlebars, to: :liquid, as: :template)
+    assert Braces.render_to_string(liquid, data) == {:ok, "&lt;Ada&gt; <Ada>"}
+
+    assert Braces.convert!("{{name}}", from: :handlebars, to: :handlebars, escape: false) ==
+             "{{{name}}}"
+
+    for target <- [:handlebars, :liquid, :jinja] do
+      template =
+        Braces.convert!("{{name}}", from: :mustachio, to: target, as: :template, escape: false)
+
+      assert Braces.render_to_string(template, data) == {:ok, "<Ada>"}
+    end
+  end
+
   defp render(language, source), do: render(language, source, @data)
 
   defp render(:handlebars, source, data) do
     {:ok, out} =
       Braces.Handlebars.render_to_string(Braces.Handlebars.compile!(source), data,
-        helpers: Braces.Filters
+        helpers: Braces.Handlebars.ConversionHelpers
       )
 
     out

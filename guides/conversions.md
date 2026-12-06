@@ -1,6 +1,7 @@
 # Conversions
 
-`Braces.convert/2` converts a template from one language to another:
+`Braces.convert/2` takes source and the `from:` and `to:` languages. The default
+`as: :source` returns source in the target language.
 
 ```elixir
 Braces.convert("{% for p in people %}{{ p.name | upcase }}{% endfor %}", from: :liquid, to: :jinja)
@@ -10,13 +11,13 @@ Braces.convert("{{#if user}}Hi {{user.name}}{{/if}}", from: :handlebars, to: :tw
 #=> {:ok, ~s<{% if (user or user is same as("0")) %}Hi {{ user.name }}{% endif %}>}
 ```
 
-No language is the hub. Each language reads its templates into a neutral representation,
-`Braces.IR`, and writes the IR in its own syntax, so any language Braces reads converts to any
-language it writes.
+Each language reads its templates into `Braces.IR`. Target languages write the IR in their own
+syntax when they can preserve its meaning.
 
 | Language | `from:` | `to:` |
 | --- | --- | --- |
 | Handlebars | `:handlebars` | `:handlebars` |
+| Mustache | `:mustache` | |
 | Liquid | `:liquid` | `:liquid` |
 | Jinja | `:jinja` | `:jinja` |
 | Django | `:django` | `:django` |
@@ -29,6 +30,27 @@ language it writes.
 
 `Braces.languages/0` gives the same lists. Each language module has `to_ir/2` and, when Braces
 writes it, `from_ir/2`, such as `Braces.Twig.to_ir/2` and `Braces.Liquid.from_ir/2`.
+
+## Rendering a converted template
+
+Pass `as: :template` to get a compiled `Braces.Template` that you can render with any
+top-level rendering function. Compiled Handlebars conversions carry their conversion helpers.
+
+```elixir
+template =
+  Braces.convert!("{{ name | upcase }}", from: :liquid, to: :handlebars, as: :template)
+
+Braces.render_to_string(template, %{"name" => "Ada"})
+#=> {:ok, "ADA"}
+```
+
+For a compiled target that uses layouts or includes, pass their **target-language** source
+in `templates:`. For Handlebars, this is a map of partial names to source or compiled
+Handlebars templates. Pass `helpers:` or `partials:` at render time to override a helper
+or partial on a compiled Handlebars conversion.
+
+If you export converted Handlebars as source and render it later, pass
+`helpers: Braces.Handlebars.ConversionHelpers` at render time.
 
 ## What a conversion keeps
 
@@ -50,7 +72,7 @@ source's line and column, instead of a template that renders something else.
 The IR records the source's truth, and the target tests a value as the source does:
 `{% if zero %}` from Liquid is true when `zero` is `0`, so Jinja gets
 `{% if (zero is defined and zero is not none and zero is not false) %}`. Handlebars gets the
-`Braces.Filters` `truthy` helper, `{{#if (truthy zero "liquid")}}`. Liquid gets the whole test,
+`Braces.Handlebars.ConversionHelpers` `truthy` helper, `{{#if (truthy zero "liquid")}}`. Liquid gets the whole test,
 `{% unless x == nil or x == false or x == 0 or … %}`, since it has no other way to say it.
 
 **Escaping.** A value escaped in the source is escaped in the target: Jinja-family targets
@@ -62,10 +84,9 @@ Pass `escape: false` for templates whose values aren't HTML at all, such as text
 variables, `loop.index`, `forloop.counter`, `@index` and so on, with an outer loop's where the
 target has them (`forloop.parentloop`, `loop.parent.loop`, `@../index`).
 
-**Filters.** Filters and helpers become `Braces.Filters` calls in the IR, by name, and each
-target writes them as its own: `upcase` in Liquid, `upper` in Jinja, `{{upper x}}` in
-Handlebars. Handlebars output needs the `Braces.Filters` helpers to render:
-`Braces.Handlebars.render(template, data, helpers: Braces.Filters)`.
+**Filters.** The IR represents filters and helpers as calls by name. A target writes the
+filter in its own syntax, such as `upcase` in Liquid, `upper` in Jinja, or `{{upper x}}`
+in Handlebars.
 
 ## What has no syntax in the target
 
@@ -128,7 +149,7 @@ the template can't see it:
 - **Values written as text.** A list, a map, a boolean or a float is written the way the
   target writes it, `['a', 'b']` in Jinja and `a,b` in Handlebars, `True` in Python, `1` in
   Twig and `true` elsewhere. `4 / 2` is `2.0` in Jinja and `2` elsewhere. From Handlebars to Liquid, lists are joined as JavaScript joins them.
-- **Comparing numbers with strings.** `Braces.Filters`' `eq`, which Handlebars output uses, takes
+- **Comparing numbers with strings.** `Braces.Handlebars.ConversionHelpers`' `eq`, which Handlebars output uses, takes
   `"1"` as equal to `1`, as Twig does, where Jinja and Liquid don't.
 - **Entities.** Each engine escapes with its own entities: `&#39;`, `&#x27;` or `&#34;`, the
   same characters spelled differently.

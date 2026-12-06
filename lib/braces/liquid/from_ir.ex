@@ -27,7 +27,7 @@ defmodule Braces.Liquid.FromIR do
     "in" => "contains"
   }
 
-  # Braces.Filters' names, and Liquid's.
+  # Braces.Handlebars.ConversionHelpers' names, and Liquid's.
   @filters %{
     "upper" => "upcase",
     "upcase" => "upcase",
@@ -41,6 +41,8 @@ defmodule Braces.Liquid.FromIR do
     "strip_html" => "strip_html",
     "urlencode" => "url_encode",
     "escape" => "escape",
+    "liquid_escape" => "escape",
+    "liquid_escape_once" => "escape_once",
     "append" => "append",
     "prepend" => "prepend",
     "concat" => "append",
@@ -101,6 +103,9 @@ defmodule Braces.Liquid.FromIR do
     {items, inner} = statements(body, inner)
     {items, %{state | count: inner.count}}
   end
+
+  defp statement({:django_cycle, _, _, _, _, _}, _state),
+    do: unsupported("Django cycle can't be converted")
 
   defp statement({:at, loc, statement}, state) do
     statement(statement, state)
@@ -226,6 +231,16 @@ defmodule Braces.Liquid.FromIR do
   defp statement(:super, state), do: {[{:liquid, "{{ block.super }}", false}], state}
 
   # Liquid's include sees the template's variables; render, only what it's given.
+  defp statement({:partial, name, _indent}, _state) when not is_binary(name),
+    do: unsupported("A dynamic Mustache partial can't be converted")
+
+  defp statement(instruction, _state)
+       when elem(instruction, 0) in [:mustache_parent, :mustache_block],
+       do: unsupported("Mustache inheritance through runtime partials can't be converted")
+
+  defp statement({:partial, name, _indent}, _state),
+    do: unsupported("Runtime partial #{name} can't be converted")
+
   defp statement({:include, name, bindings, scope}, state) do
     {pre, name, state} = value(name, state)
 
@@ -304,13 +319,26 @@ defmodule Braces.Liquid.FromIR do
 
         test =
           case test do
-            "liquid_empty" -> [x, " == empty"]
-            "blank" -> [x, " == blank"]
-            "none" -> [x, " == nil"]
-            "undefined" -> [x, " == nil"]
-            "defined" -> [x, " != nil"]
-            "empty" -> [x, " == nil or ", x, " == false or ", x, " == empty"]
-            test -> unsupported("Liquid has no test like Braces.Filters' #{test}")
+            "liquid_empty" ->
+              [x, " == empty"]
+
+            "blank" ->
+              [x, " == blank"]
+
+            "none" ->
+              [x, " == nil"]
+
+            "undefined" ->
+              [x, " == nil"]
+
+            "defined" ->
+              [x, " != nil"]
+
+            "empty" ->
+              [x, " == nil or ", x, " == false or ", x, " == empty"]
+
+            test ->
+              unsupported("Liquid has no test like Braces.Handlebars.ConversionHelpers' #{test}")
           end
 
         {pre, test, state}
@@ -469,6 +497,9 @@ defmodule Braces.Liquid.FromIR do
   end
 
   # The tags to put before a value, the value, and the state.
+  defp value({:django_library_call, name, _target, _args}, _state),
+    do: unsupported("The Django library member #{inspect(name)} can't be converted")
+
   defp value({:literal, value}, state), do: {[], literal(value), state}
 
   defp value({:path, base, segments}, state) do
@@ -485,6 +516,9 @@ defmodule Braces.Liquid.FromIR do
 
         {:local, name} ->
           Map.get(state.locals, name, name)
+
+        :search when state.contexts == [nil] ->
+          nil
 
         :search ->
           unsupported("Liquid doesn't look names up through enclosing sections, as Mustache does")
@@ -582,10 +616,13 @@ defmodule Braces.Liquid.FromIR do
   defp value({:call, "tuple", _items, _kwargs}, _state),
     do: unsupported("Liquid has no list literals")
 
+  defp value({:call, "force_escape", _args, _kwargs}, _state),
+    do: unsupported("Liquid can't preserve forced HTML escaping of a marked-safe value")
+
   defp value({:call, name, _args, _kwargs} = expression, state) do
     if is_map_key(@comparisons, name) or name in ["is", "truthy"],
       do: boolean_value(expression, state),
-      else: unsupported("Liquid has no filter like Braces.Filters' #{name}")
+      else: unsupported("Liquid has no filter like Braces.Handlebars.ConversionHelpers' #{name}")
   end
 
   defp value({:cond, _test, _a, _b}, _state),

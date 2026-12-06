@@ -1,9 +1,7 @@
 defmodule Braces.SigilTest do
   use ExUnit.Case, async: true
 
-  import Braces.Handlebars.Sigil
-
-  doctest Braces.Handlebars.Sigil
+  import Braces.Handlebars, only: :sigils
 
   test "gives the template's source and AST" do
     template = ~HBS"""
@@ -11,13 +9,13 @@ defmodule Braces.SigilTest do
     """
 
     assert to_string(template) == "Hi {{first_name}}\n"
-    assert template.ast == Braces.Handlebars.parse!("Hi {{first_name}}\n")
+    assert %Braces.Template{template: %Braces.IR{language: :handlebars}} = template
   end
 
   test "a template that doesn't parse fails compilation at its line in the file" do
     code = ~S'''
     defmodule Braces.SigilTest.Broken do
-      import Braces.Handlebars.Sigil
+      import Braces.Handlebars, only: :sigils
 
       def template do
         ~HBS"""
@@ -40,7 +38,7 @@ defmodule Braces.SigilTest do
   test "a syntax error inside a block fails compilation at the error's line" do
     code = ~S'''
     defmodule Braces.SigilTest.BrokenInBlock do
-      import Braces.Handlebars.Sigil
+      import Braces.Handlebars, only: :sigils
 
       def template do
         ~HBS"""

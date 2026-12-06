@@ -5,7 +5,7 @@ defmodule Braces.Liquid.ToIR do
   #
   # The template is read in three steps: its tokens (text, `{{ }}` outputs and `{% %}` tags,
   # with whitespace control applied, and raw and comment blocks read as they are), the blocks
-  # they make, and the IR. Liquid's filters become calls by their Braces.Filters names. A
+  # they make, and the IR. Liquid's filters become calls by their Braces.Handlebars.ConversionHelpers names. A
   # block whose bodies have no output but whitespace renders nothing, so its whitespace is
   # left out, as Liquid does. `tablerow`, `cycle`, `increment`, `decrement`, `ifchanged`,
   # `render` and `include` are a Braces.ConversionError.
@@ -23,6 +23,8 @@ defmodule Braces.Liquid.ToIR do
     "strip" => "trim",
     "strip_html" => "striptags",
     "url_encode" => "urlencode",
+    "escape" => "liquid_escape",
+    "escape_once" => "liquid_escape_once",
     "date" => "strftime"
   }
 
@@ -89,6 +91,23 @@ defmodule Braces.Liquid.ToIR do
 
   ## Tokens: {:text, text, offset}, {:output, markup, offset, {trim_left, trim_right}},
   ## {:tag, name, markup, offset, {trim_left, trim_right}}.
+
+  def format_spans(source) do
+    source
+    |> tokenize(0, [])
+    |> Enum.flat_map(fn
+      {:output, _, start, _} -> [span(source, start, "}}")]
+      {:tag, name, _, start, _} when name != "liquid" -> [span(source, start, "%}")]
+      _opaque -> []
+    end)
+  catch
+    {:liquid_error, _, _} -> []
+  end
+
+  defp span(source, start, closer) do
+    {stop, length} = closing(source, start + 2, closer)
+    {start, stop + length - start}
+  end
 
   defp tokenize(source, position, acc) do
     case :binary.match(source, ["{{", "{%"], scope: {position, byte_size(source) - position}) do
@@ -930,18 +949,14 @@ defmodule Braces.Liquid.ToIR do
     {length(lines), String.length(List.last(lines))}
   end
 
-  # `| escape` last writes the value escaped, and nothing else escapes it again.
+  # A final raw filter disables output escaping. An explicit final escape
+  # filter has already produced escaped output.
   defp output({value, filters} = expression, offset, state) do
     {filters, escape} =
       case Enum.split(filters, -1) do
-        {rest, [{"escape", [], []}]} ->
-          {rest, true}
-
-        {_rest, [{"escape_once", [], []}]} ->
-          {filters, false}
-
-        _other ->
-          {filters, state.escape and not captured?(expression, state)}
+        {rest, [{"raw", [], []}]} -> {rest, false}
+        {_, [{name, [], []}]} when name in ["escape", "escape_once"] -> {filters, false}
+        _other -> {filters, state.escape and not captured?(expression, state)}
       end
 
     {:output, filtered({value, filters}, offset, state), escape}
@@ -959,7 +974,7 @@ defmodule Braces.Liquid.ToIR do
     do:
       {:call, "default", [value, value(fallback, offset, state), value(allow, offset, state)], []}
 
-  # Liquid joins with a space, where Braces.Filters' join joins with nothing.
+  # Liquid joins with a space, where Braces.Handlebars.ConversionHelpers' join joins with nothing.
   defp filter({"join", [], []}, value, _offset, _state),
     do: {:call, "join", [value, {:literal, " "}], []}
 

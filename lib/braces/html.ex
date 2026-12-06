@@ -1,30 +1,54 @@
 if Code.ensure_loaded?(Phoenix.Component) do
   defmodule Braces.HTML do
     @moduledoc """
-    Templates in any language rendered as safe HTML for Phoenix, such as a stored email
-    template previewed in a LiveView. Only defined when `phoenix_live_view` is installed.
+    Wrap trusted HTML with `safe/1`, or render a template as safe HTML with
+    `render!/3`. The `render/1` HEEx component is available when
+    `phoenix_live_view` is installed.
 
-    Values are escaped as the template's language escapes them, and the result is written as
-    HTML, escaped once:
+    Each language applies its own escaping rules. The rendered iodata is passed to
+    Phoenix as trusted HTML:
 
         {Braces.HTML.render!(@template, @data)}
 
         <Braces.HTML.render template={@email.body} language={:liquid} data={@recipient} />
     """
 
-    use Phoenix.Component
+    @opaque safe_html :: %Braces.SafeString{}
 
     @doc """
-    Renders a compiled template in any language as `Braces.render!/3` does, as safe HTML:
-    `{:safe, iodata}`.
+    Marks trusted HTML iodata for insertion into any Braces template. It also
+    accepts a Phoenix `{:safe, iodata}` tuple or a value already marked with
+    this function. Phoenix accepts the returned value when Phoenix HTML is installed.
+
+        iex> data = %{"link" => Braces.HTML.safe(~s(<a href="/">Home</a>))}
+        iex> Braces.render_to_string("{{ link }}", data, language: :jinja)
+        {:ok, ~s(<a href="/">Home</a>)}
     """
-    def render!(template, data, opts \\ []), do: {:safe, Braces.render!(template, data, opts)}
+    @spec safe(iodata() | {:safe, iodata()} | safe_html()) :: safe_html()
+    defdelegate safe(iodata), to: Braces.SafeString, as: :new
+
+    @doc """
+    Renders a template and returns `{:safe, iodata}` for HTML insertion. Accepts
+    compiled templates, source with a `:language` option, and parsed Handlebars IR.
+
+    Use with trusted template source and trusted raw fragments. The result includes
+    any markup the template emits directly and any output for which escaping was
+    disabled.
+    """
+    def render!(template, data, opts \\ [])
+
+    def render!(%Braces.IR{language: :handlebars} = ir, data, opts),
+      do: {:safe, Braces.Handlebars.render!(ir, data, opts)}
+
+    def render!(template, data, opts), do: {:safe, Braces.render!(template, data, opts)}
+
+    use Phoenix.Component
 
     attr :template, :any,
       required: true,
       doc: """
-      A compiled template in any language, from its module's `compile/2` or its sigil, or
-      source, compiled on each render, in the `language` given.
+      A compiled template, a parsed Handlebars IR from `Braces.Handlebars.parse/2`, or source
+      in the given `language`, compiled on each render.
       """
 
     attr :language, :atom,
@@ -44,7 +68,8 @@ if Code.ensure_loaded?(Phoenix.Component) do
       """
 
     @doc """
-    A function component that renders a template in any language in HEEx.
+    A function component that inserts the rendered template as HTML in HEEx.
+    It has the same trust requirements as `render!/3`.
     """
     def render(assigns) do
       case render_template(assigns.template, assigns.language, assigns.data, assigns.opts) do
@@ -63,26 +88,49 @@ if Code.ensure_loaded?(Phoenix.Component) do
     @doc false
     def __html__(assigns), do: ~H"{@html}"
 
-    defp render_template(source, language, data, opts) when is_binary(source) do
-      case language do
-        nil ->
-          raise ArgumentError, "Braces.HTML.render/1 needs a language for template source"
+    defp render_template(source, nil, _data, _opts) when is_binary(source),
+      do: raise(ArgumentError, "Braces.HTML.render/1 needs a language for template source")
 
-        :handlebars ->
-          with {:ok, template} <- Braces.Handlebars.compile(source),
-               do: Braces.Handlebars.render(template, data, opts)
+    defp render_template(source, language, data, opts) when is_binary(source),
+      do: Braces.render(source, data, Keyword.put(opts, :language, language))
 
-        :mustache ->
-          Braces.Mustache.render(source, data, opts)
+    defp render_template(%Braces.IR{language: :handlebars} = ir, _language, data, opts),
+      do: Braces.Handlebars.render(ir, data, opts)
 
-        language ->
-          apply(Braces.__module__(language), :render, [source, data, opts])
-      end
-    end
+    defp render_template(template, _language, data, opts),
+      do: Braces.render(template, data, opts)
+  end
+else
+  defmodule Braces.HTML do
+    @moduledoc "Trusted HTML values and rendered output for Braces templates."
 
-    defp render_template(%Braces.Handlebars.AST.Program{} = ast, _language, data, opts),
-      do: Braces.Handlebars.render(ast, data, opts)
+    @opaque safe_html :: %Braces.SafeString{}
 
-    defp render_template(template, _language, data, opts), do: Braces.render(template, data, opts)
+    @doc """
+    Marks trusted HTML iodata for insertion into any Braces template. It also
+    accepts a Phoenix `{:safe, iodata}` tuple or a value already marked with
+    this function. Phoenix accepts the returned value when Phoenix HTML is installed.
+
+        iex> data = %{"link" => Braces.HTML.safe(~s(<a href="/">Home</a>))}
+        iex> Braces.render_to_string("{{ link }}", data, language: :jinja)
+        {:ok, ~s(<a href="/">Home</a>)}
+    """
+    @spec safe(iodata() | {:safe, iodata()} | safe_html()) :: safe_html()
+    defdelegate safe(iodata), to: Braces.SafeString, as: :new
+
+    @doc """
+    Renders a template and returns `{:safe, iodata}` for HTML insertion. Accepts
+    compiled templates, source with a `:language` option, and parsed Handlebars IR.
+
+    Use with trusted template source and trusted raw fragments. The result includes
+    any markup the template emits directly and any output for which escaping was
+    disabled.
+    """
+    def render!(template, data, opts \\ [])
+
+    def render!(%Braces.IR{language: :handlebars} = ir, data, opts),
+      do: {:safe, Braces.Handlebars.render!(ir, data, opts)}
+
+    def render!(template, data, opts), do: {:safe, Braces.render!(template, data, opts)}
   end
 end

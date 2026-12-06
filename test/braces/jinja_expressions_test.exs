@@ -81,8 +81,7 @@ defmodule Braces.JinjaExpressionsTest do
         "{% for i in xs %}{% for j in xs %}{% if j > i %}{% break %}{% endif %}{{ j }}{% endfor %};{% endfor %}"
       ])
 
-      assert {:error,
-              %Braces.ConversionError{description: "{% break %} is only allowed in a loop"}} =
+      assert {:error, %Braces.ParseError{description: "{% break %} is only allowed in a loop"}} =
                Braces.Jinja.compile("{% break %}")
     end
 
@@ -234,7 +233,7 @@ defmodule Braces.JinjaExpressionsTest do
     end
 
     test "a macro called before it's defined is an error" do
-      assert {:error, %Braces.Handlebars.RenderError{}} =
+      assert {:error, %Braces.RenderError{}} =
                Braces.Jinja.render("{{ m() }}{% macro m() %}x{% endmacro %}", %{})
     end
   end
@@ -290,7 +289,7 @@ defmodule Braces.JinjaExpressionsTest do
           if module == Braces.Handlebars,
             do:
               Braces.Handlebars.render_to_string(Braces.Handlebars.compile!(template), data,
-                helpers: Braces.Filters
+                helpers: Braces.Handlebars.ConversionHelpers
               ),
             else: module.render_to_string(template, data)
 
@@ -315,7 +314,7 @@ defmodule Braces.JinjaExpressionsTest do
             {Braces.Twig, "{% macro m() %}{% endmacro %}{% call m() %}{% endcall %}",
              "The tag {% call %} isn't supported"}
           ] do
-        assert {:error, %Braces.ConversionError{description: ^description}} =
+        assert {:error, %Braces.ParseError{description: ^description}} =
                  module.compile(template)
       end
     end

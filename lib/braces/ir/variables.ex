@@ -30,6 +30,7 @@ defmodule Braces.IR.Variables do
       contexts: [[]],
       env: %{},
       captured: MapSet.new(),
+      marked_safe: MapSet.new(),
       liquid?: ir.language == :liquid,
       unescaped: false,
       loc: nil
@@ -55,7 +56,14 @@ defmodule Braces.IR.Variables do
       not state.unescaped ->
         {expression(expression, state, acc), state}
 
-      escape? and not (state.liquid? and match?({:call, "raw", _args, _kwargs}, expression)) ->
+      match?(
+        {:call, name, [_], []}
+        when name in ["force_escape", "liquid_escape", "liquid_escape_once"],
+        expression
+      ) ->
+        {acc, state}
+
+      escape? and not marked_safe?(expression, state) ->
         {acc, state}
 
       true ->
@@ -106,7 +114,7 @@ defmodule Braces.IR.Variables do
 
   defp statement({:assign, name, value}, state, acc) do
     acc = expression(value, state, acc)
-    {acc, set(state, name, path(value, state))}
+    {acc, bind_expression(state, name, value)}
   end
 
   defp statement({:capture, name, body}, state, acc) do
@@ -117,7 +125,7 @@ defmodule Braces.IR.Variables do
   defp statement({:let, bindings, body}, state, acc) do
     {acc, inner} =
       Enum.reduce(bindings, {acc, state}, fn {name, value}, {acc, inner} ->
-        {expression(value, state, acc), set(inner, name, path(value, state))}
+        {expression(value, state, acc), bind_expression(inner, name, value)}
       end)
 
     {acc, _inner} = statements(body, inner, acc)
@@ -133,6 +141,23 @@ defmodule Braces.IR.Variables do
     {acc, state}
   end
 
+  defp statement({:partial, {:path, _, _} = name, _indent}, %{unescaped: false} = state, acc),
+    do: {expression(name, state, acc), state}
+
+  defp statement({:mustache_block, _name, children, _source}, state, acc),
+    do: {body(children, state, acc), state}
+
+  defp statement({:mustache_parent, name, overrides, _indent}, state, acc) do
+    acc = if state.unescaped, do: acc, else: expression(name, state, acc)
+
+    acc =
+      Enum.reduce(overrides, acc, fn {_name, {children, _source}}, acc ->
+        body(children, state, acc)
+      end)
+
+    {acc, state}
+  end
+
   defp statement({:block, _name, body}, state, acc), do: {body(body, state, acc), state}
 
   defp statement({:extends, name, body, _rest}, state, acc),
@@ -144,6 +169,9 @@ defmodule Braces.IR.Variables do
     {Enum.reduce(bindings, acc, fn {_name, value}, acc -> expression(value, state, acc) end),
      state}
   end
+
+  defp statement({:django_cycle, _key, values, _name, _silent, _escape}, state, acc),
+    do: {expressions(values, state, acc), state}
 
   defp statement({:cycle, group, values, _escape}, state, acc),
     do: {Enum.reduce([group | values], acc, &expression(&1, state, &2)), state}
@@ -176,8 +204,24 @@ defmodule Braces.IR.Variables do
     do: %{
       state
       | env: Map.put(state.env, name, path),
-        captured: MapSet.delete(state.captured, name)
+        captured: MapSet.delete(state.captured, name),
+        marked_safe: MapSet.delete(state.marked_safe, name)
     }
+
+  defp bind_expression(state, name, value) do
+    bound = set(state, name, path(value, state))
+
+    if marked_safe?(value, state),
+      do: %{bound | marked_safe: MapSet.put(bound.marked_safe, name)},
+      else: bound
+  end
+
+  defp marked_safe?({:call, "safe", [_], []}, _state), do: true
+
+  defp marked_safe?({:path, {:local, name}, []}, state),
+    do: MapSet.member?(state.marked_safe, name)
+
+  defp marked_safe?(_value, _state), do: false
 
   ## Expressions
 
@@ -214,6 +258,9 @@ defmodule Braces.IR.Variables do
     end
   end
 
+  defp expression({:django_library_call, _name, _target, args}, state, acc),
+    do: expressions(args, state, acc)
+
   defp expression({:call, _name, args, kwargs}, state, acc),
     do: expressions(args ++ Enum.map(kwargs, &elem(&1, 1)), state, acc)
 
@@ -234,6 +281,7 @@ defmodule Braces.IR.Variables do
          do: base ++ segments(segments, state)
   end
 
+  defp path({:call, "safe", [input], []}, state), do: path(input, state)
   defp path(_expression, _state), do: nil
 
   defp base(:root, _state), do: []

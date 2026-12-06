@@ -1,7 +1,8 @@
 # Layouts and includes
 
-A template can extend a layout, filling the layout's blocks with its own, and include other
-templates. Every language Braces renders by way of `Braces.IR` does, in its own syntax:
+Languages with layouts let a template fill named blocks in a parent template.
+Includes load another template by name. Mustache resolves parent templates
+and partials from `partials:` at render time.
 
 | Language | Extends a layout | A block | The layout's block | Includes |
 | --- | --- | --- | --- | --- |
@@ -9,23 +10,26 @@ templates. Every language Braces renders by way of `Braces.IR` does, in its own 
 | Django | `{% extends "base.html" %}` | `{% block title %}…{% endblock %}` | `{{ block.super }}` | `{% include "card.html" with name=value only %}` |
 | Twig | `{% extends "base.html" %}` | `{% block title %}…{% endblock %}` | `{{ parent() }}` | `{% include "card.html" with {name: value} only %}` |
 | Liquid | `{% layout "base" %}` | `{% block title %}…{% endblock %}` | `{{ block.super }}` | `{% include "card" %}`, `{% render "card", name: value %}` |
+| Mustache | `{{<base}}…{{/base}}` | `{{$title}}…{{/title}}` | | `{{> card}}` or `{{>*card_name}}` |
 | Handlebars | `{{#> base}}{{#*inline "title"}}…{{/inline}}{{/base}}` | `{{#> title}}…{{/title}}` | | `{{> card name=value}}` |
 
 ## Rendering
 
-Give the templates a template extends or includes as `templates:`, by name, to `compile/2` or
-`render/3`. They're compiled into the template, so it renders on its own:
+For languages with an include or extends tag, pass the named sources as
+`templates:` to `Braces.compile/2` or when rendering source.
 
     layout = "<title>{% block title %}Hi{% endblock %}</title><main>{% block body %}{% endblock %}</main>"
     page = ~s({% extends "base.html" %}{% block body %}Hi {{ name }}{% endblock %})
 
-    Braces.Jinja.render_to_string(page, %{"name" => "Ada"}, templates: %{"base.html" => layout})
+    Braces.render_to_string(page, %{"name" => "Ada"},
+      language: :jinja, templates: %{"base.html" => layout}
+    )
     #=> {:ok, "<title>Hi</title><main>Hi Ada</main>"}
 
 `templates:` takes a map of names to source in the template's language, or to compiled
 `Braces.Template`s of any language whose values are true and false as its are, or a function
 of a name that gives `{:ok, template}` or `:error`. A template a template extends or includes
-that isn't there is a `Braces.ConversionError` at the tag that names it, as is a template
+that isn't there is a `Braces.ParseError` at the tag that names it, as is a template
 named by a variable, which Braces can't know when it compiles.
 
 Layouts extend layouts, as many as you like, and `super()` in a block is the block it

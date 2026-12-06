@@ -3,7 +3,8 @@ defmodule Braces.Handlebars.Renderer do
 
   require Logger
 
-  alias Braces.Handlebars.{AST, Printer, SafeString}
+  alias Braces.SafeString
+  alias Braces.IR
   alias Braces.Handlebars.Helpers.Options
 
   @known_helpers ~w(if unless each with lookup log helperMissing blockHelperMissing)
@@ -19,7 +20,7 @@ defmodule Braces.Handlebars.Renderer do
                    tuple_size(hd(value)) == 2 and is_binary(elem(hd(value), 0))
 
   @doc """
-  Renders an AST, or a function compiled from one (see `Braces.Handlebars.Compiler`), with `context`.
+  Renders Handlebars IR, or a compiled function (see `Braces.Handlebars.Compiler`), with `context`.
   Returns `{:ok, iodata}` or `{:error, description, loc, {partial, source}}`, where the partial
   is `nil` for the template itself.
   """
@@ -46,15 +47,6 @@ defmodule Braces.Handlebars.Renderer do
   end
 
   @doc """
-  Checks what makes a template fail whatever its data, before any of it renders.
-  """
-  def check(program) do
-    check!(program)
-  catch
-    {:render_error, description, loc} -> {:error, description, loc}
-  end
-
-  @doc """
   Helpers as `render/3` takes them, `helpers:`, as a map of names to functions or
   `{module, function}`.
   """
@@ -76,8 +68,9 @@ defmodule Braces.Handlebars.Renderer do
   def helpers(module) when is_atom(module) do
     if Code.ensure_loaded?(module) and function_exported?(module, :__braces_helpers__, 0),
       do:
-        Map.new(module.__braces_helpers__(), fn {name, function} ->
-          {name, {module, function}}
+        Map.new(module.__braces_helpers__(), fn
+          {name, function} when is_atom(function) -> {name, {module, function}}
+          {name, {_owner, _function} = helper} -> {name, helper}
         end),
       else: raise(ArgumentError, "#{inspect(module)} doesn't use Braces.Handlebars.Helpers")
   end
@@ -91,32 +84,26 @@ defmodule Braces.Handlebars.Renderer do
     end)
   end
 
-  defp partial(name, %Braces.Handlebars.Template{ast: ast, source: source}),
-    do: partial(name, ast, source)
+  defp partial(name, %Braces.Template{language: :handlebars, source: source, template: ir}),
+    do: {:template, ir, {name, source}}
 
-  defp partial(name, %AST.Program{} = ast), do: partial(name, ast, nil)
+  defp partial(name, %IR{language: :handlebars} = ir), do: {:template, ir, {name, ir.source}}
 
   defp partial(name, source) when is_binary(source) do
-    case Braces.Handlebars.parse(source) do
-      {:ok, ast} ->
-        partial(name, ast, source)
+    case Braces.Handlebars.compile(source) do
+      {:ok, template} ->
+        partial(name, template)
 
       {:error, error} ->
         {:error, "The partial #{name} doesn't parse: #{error.message}", nil, {nil, nil}}
     end
   end
 
-  defp partial(name, ast, source) do
-    check!(ast)
-    {:template, ast, {name, source}}
-  catch
-    {:render_error, description, loc} -> {:error, description, loc, {name, source}}
-  end
+  defp template(%IR{validation: {:error, description, loc}}, _scope, _state),
+    do: error(description, loc)
 
-  defp template(%AST.Program{} = program, scope, state) do
-    check!(program)
-    program(program, %{scope | outer: @top_level}, state)
-  end
+  defp template(%IR{body: body}, scope, state),
+    do: IR.Renderer.handlebars(body, %{scope | outer: @top_level}, state)
 
   defp template(compiled, scope, state) when is_function(compiled, 2),
     do: compiled.(%{scope | outer: @top_level}, state)
@@ -134,70 +121,8 @@ defmodule Braces.Handlebars.Renderer do
   def with_module(scope, state, helpers, partials),
     do: {%{scope | partials: partials}, %{state | helpers: helpers}}
 
-  defp check!(program) do
-    AST.Program
-    |> struct(body: [program])
-    |> nodes()
-    |> Enum.each(fn
-      %AST.DecoratorBlock{path: %AST.PathExpression{original: "inline"}} ->
-        :ok
-
-      %struct{path: path} = node when struct in [AST.Decorator, AST.DecoratorBlock] ->
-        error(~s(Missing decorator: "#{path.original}"), node)
-
-      %struct{params: [_, _ | _] = params} = node
-      when struct in [AST.PartialStatement, AST.PartialBlockStatement] ->
-        error("Unsupported number of partial arguments: #{length(params)}", node)
-
-      %struct{path: %AST.HashLiteral{}} = node
-      when struct in [AST.MustacheStatement, AST.BlockStatement, AST.SubExpression] ->
-        error("Hash literals aren't supported", node)
-
-      %AST.PathExpression{head: %AST.SubExpression{}} = node ->
-        error("Paths that start with a subexpression aren't supported", node)
-
-      %struct{path: %AST.SubExpression{}} = node
-      when struct in [AST.MustacheStatement, AST.BlockStatement, AST.SubExpression] ->
-        error("A subexpression as a helper name isn't supported", node)
-
-      _node ->
-        :ok
-    end)
-  end
-
-  @doc """
-  The nodes of an AST, each before its children.
-  """
-  def nodes(%AST.Program{body: body}), do: Enum.flat_map(body, &nodes/1)
-
-  def nodes(%_{} = node) do
-    children =
-      for key <- [:path, :name, :params, :hash, :program, :inverse, :pairs, :value, :head],
-          child <- node |> Map.get(key) |> List.wrap(),
-          is_struct(child),
-          do: child
-
-    [node | Enum.flat_map(children, &nodes/1)]
-  end
-
-  defp program(%AST.Program{body: body}, scope, state) do
-    scope = body |> inline_partials(scope, state) |> register_inline(scope, scope.outer)
-    Enum.map(body, &statement(&1, scope, state))
-  end
-
-  @doc """
-  The `{{#*inline}}` partials of a block's body: `{name, program}`, the name a node of the AST.
-  """
-  def inline_decorators(nil), do: []
-
-  def inline_decorators(%AST.Program{body: body}) do
-    for %AST.DecoratorBlock{path: %AST.PathExpression{original: "inline"}} = decorator <- body,
-        do: {hd(decorator.params), decorator.program || :noop}
-  end
-
-  defp inline_partials(body, scope, state) do
-    for {name, program} <- inline_decorators(%AST.Program{body: body}),
-        do: {value(name, scope, state), program}
+  defp inline_partials(inlines, scope, state) do
+    for {name, block, _loc} <- inlines, do: {value(name, scope, state), block}
   end
 
   @doc """
@@ -216,10 +141,8 @@ defmodule Braces.Handlebars.Renderer do
 
   defp invoke(:noop, _scope, _context, _call, _state), do: []
 
-  defp invoke(%AST.Program{} = program, scope, context, call, state) do
-    render = &program(program, &1, &2)
-    invoke({program.block_params || [], render}, scope, context, call, state)
-  end
+  defp invoke(%{params: block_params, body: body}, scope, context, call, state),
+    do: invoke({block_params, &IR.Renderer.handlebars(body, &1, &2)}, scope, context, call, state)
 
   defp invoke({block_params, render}, scope, context, call, state) do
     current = List.first(scope.depths, :undefined)
@@ -239,56 +162,64 @@ defmodule Braces.Handlebars.Renderer do
     )
   end
 
-  defp statement(%AST.ContentStatement{value: value}, _scope, _state), do: value
-  defp statement(%AST.CommentStatement{}, _scope, _state), do: []
+  @doc false
+  def ir_instruction({:inline_partials, inlines}, scope, state) do
+    scope = inlines |> inline_partials(scope, state) |> register_inline(scope, scope.outer)
+    {[], scope}
+  end
 
-  defp statement(%struct{}, _scope, _state) when struct in [AST.Decorator, AST.DecoratorBlock],
-    do: []
+  def ir_instruction({:output, call, escaped}, scope, state),
+    do: {write(expression(call, scope, state), escaped, state), scope}
 
-  defp statement(%AST.MustacheStatement{} = mustache, scope, state),
-    do: write(expression(mustache, scope, state), mustache.escaped, state)
-
-  defp statement(%AST.BlockStatement{} = block, scope, state) do
-    block = literal_path(block)
-    blocks = %{fn: block.program || :noop, inverse: block.inverse || :noop}
+  def ir_instruction({:block_call, call, program, inverse}, scope, state) do
+    blocks = %{fn: program, inverse: inverse}
 
     result =
-      case classify(block, scope.params) do
+      case classify(call, scope.params) do
         :helper ->
-          helper(block, scope, state, blocks)
+          helper(call, scope, state, blocks)
 
         :ambiguous ->
-          ambiguous(block, scope, state, blocks)
+          ambiguous(call, scope, state, blocks)
 
         :simple ->
-          block.path
+          call.path
           |> path(scope, state, true)
-          |> block_value(block.path.original, block.loc, scope, state, blocks)
+          |> block_value(call.path.original, call.loc, scope, state, blocks)
       end
 
-    append(result)
+    {append(result), scope}
   end
 
-  defp statement(%AST.PartialStatement{} = partial, scope, state) do
-    name = partial_name(partial, scope, state)
-    params = Enum.map(partial.params, &value(&1, scope, state))
-    hash = if partial.hash, do: hash(partial.hash, scope, state)
+  def ir_instruction({:partial_call, call, indent}, scope, state) do
+    {name, params, hash} = partial_values(call, scope, state)
 
-    if partial_block_name?(partial.name),
-      do: partial_block_content(params, hash, partial.indent, partial.loc, scope, state),
-      else: partial(name, params, hash, partial.indent, partial.loc, scope, state)
+    iodata =
+      case name do
+        :partial_block -> partial_block_content(params, hash, indent, call.loc, scope, state)
+        name -> partial(name, params, hash, indent, call.loc, scope, state)
+      end
+
+    {iodata, scope}
   end
 
-  defp statement(%AST.PartialBlockStatement{} = partial, scope, state) do
-    name = partial_name(partial, scope, state)
-    params = Enum.map(partial.params, &value(&1, scope, state))
-    hash = if partial.hash, do: hash(partial.hash, scope, state)
-    program = partial.program || :noop
+  def ir_instruction({:partial_block_call, call, program, inlines}, scope, state) do
+    {name, params, hash} = partial_values(call, scope, state)
+    inlines = inline_partials(inlines, scope, state)
+    {partial_block(name, params, hash, program, inlines, scope, state), scope}
+  end
 
-    inlines =
-      inline_partials(if(partial.program, do: partial.program.body, else: []), scope, state)
+  defp partial_values(call, scope, state) do
+    name =
+      case call.name do
+        {:literal, name} -> name
+        {:path, path} -> path.original
+        {:dynamic, call} -> call |> expression(scope, state) |> dynamic_partial_name()
+        :partial_block -> :partial_block
+      end
 
-    partial_block(name, params, hash, program, inlines, scope, state)
+    {name, Enum.map(call.params, &value(&1, scope, state)),
+     call.hash && hash(call.hash, scope, state)}
   end
 
   def write(value, escaped, state),
@@ -297,9 +228,6 @@ defmodule Braces.Handlebars.Renderer do
   @doc """
   Whether a partial's name is `@partial-block`, the block of the partial block it's in.
   """
-  def partial_block_name?(%AST.PathExpression{original: "@partial-block"}), do: true
-  def partial_block_name?(_name), do: false
-
   def partial(name, params, hash, indent, loc, scope, state),
     do: render_found(Map.get(scope.partials, name), name, params, hash, indent, loc, scope, state)
 
@@ -375,8 +303,6 @@ defmodule Braces.Handlebars.Renderer do
   end
 
   defp expression(node, scope, state) do
-    node = literal_path(node)
-
     case classify(node, scope.params) do
       :helper -> helper(node, scope, state, nil)
       :ambiguous -> ambiguous(node, scope, state, nil)
@@ -408,8 +334,21 @@ defmodule Braces.Handlebars.Renderer do
   def custom_helper?(helpers, name), do: is_map_key(helpers, name)
 
   def custom_helper(name, params, hash, loc, scope, state, blocks) do
+    call_custom_helper(
+      Map.fetch!(state.helpers, name),
+      name,
+      params,
+      hash,
+      loc,
+      scope,
+      state,
+      blocks
+    )
+  end
+
+  def call_custom_helper(function, name, params, hash, loc, scope, state, blocks) do
     options = helper_options(name, loc, hash, scope, state, blocks)
-    call_helper(Map.fetch!(state.helpers, name), params, options, loc)
+    call_helper(function, params, options, loc)
   end
 
   @doc """
@@ -449,6 +388,13 @@ defmodule Braces.Handlebars.Renderer do
     end
   end
 
+  defp call_helper({:imports, functions}, params, options, loc) do
+    case Map.get(functions, length(params) + 1) do
+      [function] -> call_helper(function, params, options, loc)
+      _ -> arity_error(options, params, loc)
+    end
+  end
+
   defp call_helper({module, function}, params, options, loc) do
     arity = length(params) + 1
 
@@ -482,7 +428,7 @@ defmodule Braces.Handlebars.Renderer do
     }
   end
 
-  defp block_param_count(%{fn: %AST.Program{block_params: [_ | _] = params}}), do: length(params)
+  defp block_param_count(%{fn: %{params: [_ | _] = params}}), do: length(params)
   defp block_param_count(%{fn: {[_ | _] = params, _render}}), do: length(params)
   defp block_param_count(_blocks), do: 0
 
@@ -505,27 +451,6 @@ defmodule Braces.Handlebars.Renderer do
   defp this(%{context: nil}), do: @null_context
   defp this(scope), do: scope.context
 
-  def literal_path(%{path: %AST.PathExpression{}} = node), do: node
-
-  def literal_path(%{path: literal} = node) do
-    original = literal_original(literal)
-
-    path = %AST.PathExpression{
-      original: original,
-      head: original,
-      parts: [original],
-      loc: literal.loc
-    }
-
-    %{node | path: path}
-  end
-
-  def literal_original(%AST.StringLiteral{value: value}), do: value
-  def literal_original(%AST.NumberLiteral{original: original}), do: Printer.js_number(original)
-  def literal_original(%AST.BooleanLiteral{value: value}), do: Atom.to_string(value)
-  def literal_original(%AST.NullLiteral{}), do: "null"
-  def literal_original(%AST.UndefinedLiteral{}), do: "undefined"
-
   @doc """
   Whether a mustache or block calls a helper, looks up a value, or does either. `params` are the
   block params in scope, innermost first, as `{names, values}`.
@@ -543,10 +468,10 @@ defmodule Braces.Handlebars.Renderer do
     end
   end
 
-  def simple_id?(%AST.PathExpression{parts: [_part], depth: 0} = path), do: not scoped?(path)
+  def simple_id?(%{parts: [_part], depth: 0} = path), do: not scoped?(path)
   def simple_id?(_path), do: false
 
-  def scoped?(%AST.PathExpression{original: original}) do
+  def scoped?(%{original: original}) do
     String.starts_with?(original, ".") or
       original
       |> :binary.matches("this")
@@ -560,7 +485,7 @@ defmodule Braces.Handlebars.Renderer do
     char in ?a..?z or char in ?A..?Z or char in ?0..?9 or char == ?_
   end
 
-  defp helper_expression?(%AST.SubExpression{}), do: true
+  defp helper_expression?(%{subexpression?: true}), do: true
   defp helper_expression?(%{params: params, hash: hash}), do: params != [] or hash != nil
 
   @doc """
@@ -793,32 +718,20 @@ defmodule Braces.Handlebars.Renderer do
     end
   end
 
-  defp partial_name(%{name: %AST.SubExpression{} = name}, scope, state),
-    do: name |> expression(scope, state) |> dynamic_partial_name()
-
-  defp partial_name(%{name: %AST.PathExpression{original: original}}, _scope, _state),
-    do: original
-
-  defp partial_name(%{name: literal}, _scope, _state), do: literal_original(literal)
-
   def dynamic_partial_name(value) when value in [nil, false, "", 0], do: "undefined"
   def dynamic_partial_name(value), do: js_string(value)
 
-  defp value(%AST.PathExpression{} = path, scope, state), do: path(path, scope, state, false)
-  defp value(%AST.SubExpression{} = sexpr, scope, state), do: expression(sexpr, scope, state)
-  defp value(%AST.StringLiteral{value: value}, _scope, _state), do: value
-  defp value(%AST.NumberLiteral{value: value}, _scope, _state), do: value
-  defp value(%AST.BooleanLiteral{value: value}, _scope, _state), do: value
-
-  defp value(%struct{}, _scope, _state) when struct in [AST.NullLiteral, AST.UndefinedLiteral],
-    do: nil
+  defp value({:handlebars_path, path}, scope, state), do: path(path, scope, state, false)
+  defp value({:handlebars_call, call}, scope, state), do: expression(call, scope, state)
+  defp value({:literal, value}, _scope, _state), do: value
+  defp value(:undefined, _scope, _state), do: nil
 
   defp hash(nil, _scope, _state), do: %{}
 
-  defp hash(%AST.Hash{pairs: pairs}, scope, state),
-    do: Map.new(pairs, &{&1.key, value(&1.value, scope, state)})
+  defp hash(pairs, scope, state),
+    do: Map.new(pairs, fn {key, expr} -> {key, value(expr, scope, state)} end)
 
-  defp path(%AST.PathExpression{parts: parts, depth: depth} = path, scope, state, strict) do
+  defp path(%{parts: parts, depth: depth} = path, scope, state, strict) do
     case path_kind(path, scope.params) do
       :block_param -> block_param_path(hd(parts), tl(parts), path.loc, scope, state)
       :this -> this_path(depth, scope)
@@ -832,7 +745,7 @@ defmodule Braces.Handlebars.Renderer do
   context. Paths look up `parts`, each a string or, in compiled templates, a `{string, atom}`
   pair.
   """
-  def path_kind(%AST.PathExpression{parts: parts, depth: depth} = path, params) do
+  def path_kind(%{parts: parts, depth: depth} = path, params) do
     name = List.first(parts)
 
     cond do
@@ -920,6 +833,12 @@ defmodule Braces.Handlebars.Renderer do
       [name] -> value |> strict_check(name, loc) |> property_value(name)
     end
   end
+
+  @doc false
+  def __strict_path__(root, [], _loc), do: root
+
+  def __strict_path__(root, segments, loc),
+    do: resolve_parts(root, segments, %{strict: true}, true, loc)
 
   defp strict_check(value, part, loc) do
     name = key(part)
@@ -1185,13 +1104,23 @@ defmodule Braces.Handlebars.Renderer do
 
   def append({:rendered, iodata}), do: iodata
   def append(nil), do: []
-  def append(value), do: js_string(value)
+
+  def append(value) do
+    case SafeString.iodata(value) do
+      {:ok, iodata} -> iodata
+      :error -> js_string(value)
+    end
+  end
 
   def escape({:rendered, iodata}), do: iodata |> IO.iodata_to_binary() |> escape_text()
-  def escape(%SafeString{value: value}), do: value
-  def escape({:safe, iodata}), do: iodata
   def escape(nil), do: []
-  def escape(value), do: value |> js_string() |> escape_text()
+
+  def escape(value) do
+    case SafeString.iodata(value) do
+      {:ok, iodata} -> iodata
+      :error -> value |> js_string() |> escape_text()
+    end
+  end
 
   defp escape_text(text), do: escape_text(text, text, 0, 0, [])
 
@@ -1214,14 +1143,53 @@ defmodule Braces.Handlebars.Renderer do
   defp escape_char(?`), do: "&#x60;"
   defp escape_char(?=), do: "&#x3D;"
 
+  defp format_number(:infinity), do: "Infinity"
+  defp format_number(:negative_infinity), do: "-Infinity"
+  defp format_number(integer) when is_integer(integer), do: Integer.to_string(integer)
+  defp format_number(zero) when zero == 0, do: "0"
+  defp format_number(float) when float < 0, do: "-" <> format_number(-float)
+
+  defp format_number(float) do
+    [mantissa, exponent] =
+      case String.split(:erlang.float_to_binary(float, [:short]), "e") do
+        [mantissa, exponent] -> [mantissa, String.to_integer(exponent)]
+        [decimal] -> [decimal, 0]
+      end
+
+    [whole, fraction] = String.split(mantissa, ".")
+    digits = String.trim_leading(whole <> fraction, "0")
+    leading_zeros = byte_size(whole <> fraction) - byte_size(digits)
+    digits = String.trim_trailing(digits, "0")
+    point = byte_size(whole) - leading_zeros + exponent
+    format_decimal(digits, byte_size(digits), point)
+  end
+
+  defp format_decimal(digits, count, point) when count <= point and point <= 21,
+    do: digits <> String.duplicate("0", point - count)
+
+  defp format_decimal(digits, _count, point) when 0 < point and point <= 21,
+    do:
+      binary_part(digits, 0, point) <>
+        "." <> binary_part(digits, point, byte_size(digits) - point)
+
+  defp format_decimal(digits, _count, point) when -6 < point and point <= 0,
+    do: "0." <> String.duplicate("0", -point) <> digits
+
+  defp format_decimal(<<first::binary-size(1), rest::binary>>, _count, point) do
+    exponent = point - 1
+    sign = if exponent < 0, do: "-", else: "+"
+    fraction = if rest == "", do: "", else: "." <> rest
+    first <> fraction <> "e" <> sign <> Integer.to_string(abs(exponent))
+  end
+
   def js_string(nil), do: "null"
   def js_string(:undefined), do: "undefined"
   def js_string(boolean) when is_boolean(boolean), do: Atom.to_string(boolean)
   def js_string(text) when is_binary(text), do: text
-  def js_string(number) when is_number(number), do: Printer.js_number(number)
+  def js_string(number) when is_number(number), do: format_number(number)
 
   def js_string(infinity) when infinity in [:infinity, :negative_infinity],
-    do: Printer.js_number(infinity)
+    do: format_number(infinity)
 
   def js_string({:rendered, iodata}), do: IO.iodata_to_binary(iodata)
   def js_string({:safe, iodata}), do: IO.iodata_to_binary(iodata)

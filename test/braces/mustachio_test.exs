@@ -22,14 +22,35 @@ defmodule Braces.MustachioTest do
     source = Mustachio.convert!(mustachio)
 
     {:ok, rendered} =
-      Braces.Handlebars.render_to_string(Braces.Handlebars.compile!(source), data, opts)
+      Braces.Handlebars.render_to_string(
+        Braces.Handlebars.compile!(source),
+        data,
+        Keyword.put(opts, :helpers, Braces.Handlebars.ConversionHelpers)
+      )
 
+    assert Mustachio.render_to_string(mustachio, data, opts) == {:ok, rendered}
     rendered
   end
 
   test "values, escaped unless in {{{ }}} or {{& }}" do
     assert render("{{ name }} {{html}} {{{ html }}} {{& html}} {{ nope }}") ==
              "Ada &lt;b&gt; <b> <b> "
+  end
+
+  test "uses Mustachio boolean text, HTML escaping, and object truthiness" do
+    source = "{{yes}}|{{no}}|{{html}}|{{#object}}present{{/object}}{{^object}}empty{{/object}}"
+    template = Braces.compile!(source, language: :mustachio)
+    data = %{yes: true, no: false, html: "<a x=`&>", object: %{}}
+
+    assert Braces.render_to_string(template, data) == {:ok, "True|False|&lt;a x=`&amp;&gt;|empty"}
+
+    assert Braces.render_to_string(template, %{data | object: %{name: "Ada"}}) ==
+             {:ok, "True|False|&lt;a x=`&amp;&gt;|present"}
+  end
+
+  test "converted sections retain empty object truthiness" do
+    assert render("{{#company}}present{{^company}}empty{{/company}}", %{"company" => %{}}) ==
+             "empty"
   end
 
   test "sections render once in their value's context, with {{^x}} as else" do

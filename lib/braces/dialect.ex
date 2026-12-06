@@ -73,7 +73,7 @@ defmodule Braces.Dialect do
   def error(description, source, offset) do
     {line, column} = position(source, offset)
 
-    Braces.ConversionError.exception(
+    Braces.ParseError.exception(
       description: description,
       loc: %{start: %{line: line, column: column}}
     )

@@ -9,7 +9,7 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     `emails/welcome.html.mailchimp` becomes a `welcome/1` function whose assigns are the
     template's data, by merge tag: `*|FNAME|*` reads `@FNAME`. It's compiled with your module, so a template that can't be
-    rendered fails the build at its line. It renders as `Braces.Mailchimp.render/3` does, with the `Braces.Filters` helpers.
+    rendered fails the build at its line. It renders as `Braces.Mailchimp.render/3` does, with the `Braces.Mailchimp.Helpers` helpers.
     Values are HTML-escaped in HTML formats, and written as they are in others.
     """
 
@@ -17,6 +17,6 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     @impl true
     def compile(path, name),
-      do: Braces.Phoenix.compile(path, name, Braces.Mailchimp, "Mailchimp", [Braces.Filters])
+      do: Braces.Phoenix.compile(path, name, Braces.Mailchimp, "Mailchimp")
   end
 end

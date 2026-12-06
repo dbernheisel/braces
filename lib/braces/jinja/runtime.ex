@@ -2,13 +2,14 @@ defmodule Braces.Jinja.Runtime do
   @moduledoc false
   # How the values of the Jinja family behave, for Braces.IR.Renderer: true and false by the
   # template's truth, written and escaped as each dialect's engine writes them, and looked up as
-  # Braces renders Handlebars, as the filters of Braces.Filters, given as helpers, take them.
+  # Braces renders Handlebars, as the filters of Braces.Handlebars.ConversionHelpers, given as helpers, take them.
   # `nil` is written as nothing, as a missing value is: Jinja's `None` is Elixir's `nil` too.
   #
   # Each dialect has its own module, Braces.Jinja.Runtime.Jinja and the others (see `for/1`),
   # which Braces.IR.Renderer calls.
 
-  alias Braces.Handlebars.{Renderer, SafeString}
+  alias Braces.Handlebars.Renderer
+  alias Braces.SafeString
 
   defmacro __using__(dialect: dialect) do
     quote do
@@ -40,6 +41,7 @@ defmodule Braces.Jinja.Runtime do
   def text(nil, _dialect), do: ""
   def text(:undefined, _dialect), do: ""
   def text(%SafeString{} = safe, _dialect), do: to_string(safe)
+  def text({:safe, iodata}, _dialect), do: IO.iodata_to_binary(iodata)
   def text(text, _dialect) when is_binary(text), do: text
   def text(value, dialect) when dialect in [:jinja, :django], do: python(value)
   def text(tuple, dialect) when is_tuple(tuple), do: text(Tuple.to_list(tuple), dialect)
@@ -236,9 +238,8 @@ defmodule Braces.Jinja.Runtime do
   defp values(_value, _bind), do: []
 
   @doc """
-  The filters of Braces.Filters the dialect writes its own way: `join` and `~` write values as
-  the dialect does, and `/` divides as it does, to a float in Python, and to an integer when it
-  can in the others. `:default` for Braces.Filters' own.
+  Dialect-specific behavior for shared filters and operators. For example, `join` and
+  `~` use the dialect's text formatting. Return `:default` to use the helper implementation.
   """
   # Python's str.join, of the items or their `attribute`, with None written as None.
   def filter("join", [list | separator], kwargs, dialect) when is_list(list) do
@@ -367,7 +368,24 @@ defmodule Braces.Jinja.Runtime do
     {:ok, text}
   end
 
-  # Python's tuples, which Braces.Filters takes as lists.
+  def filter("safe", [value], _kwargs, dialect) do
+    case SafeString.iodata(value) do
+      {:ok, iodata} -> {:ok, Braces.HTML.safe(iodata)}
+      :error -> {:ok, Braces.HTML.safe(text(value, dialect))}
+    end
+  end
+
+  def filter(name, [value], _kwargs, dialect) when name in ["escape", "e", "escape_html"] do
+    case SafeString.iodata(value) do
+      {:ok, iodata} -> {:ok, Braces.HTML.safe(iodata)}
+      :error -> filter("force_escape", [value], %{}, dialect)
+    end
+  end
+
+  def filter("force_escape", [value], _kwargs, dialect),
+    do: {:ok, Braces.HTML.safe(escape(value, dialect))}
+
+  # Python's tuples, which Braces.Handlebars.ConversionHelpers takes as lists.
   def filter(name, args, kwargs, dialect) do
     if Enum.any?(args, &is_tuple/1) do
       args = Enum.map(args, &if(is_tuple(&1), do: Tuple.to_list(&1), else: &1))
@@ -434,7 +452,7 @@ defmodule Braces.Jinja.Runtime do
     end
   end
 
-  @doc "The functions that aren't filters of Braces.Filters: range, as Python's, and inclusive."
+  @doc "Runtime functions, including Python's half-open range and inclusive ranges."
   def call(name, args, kwargs \\ %{})
 
   def call("tuple", items, _kwargs), do: {:ok, List.to_tuple(items)}

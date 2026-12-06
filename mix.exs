@@ -80,78 +80,75 @@ defmodule Braces.MixProject do
         "guides/handlebars-to-liquid.md",
         "guides/phoenix.md",
         "guides/swoosh.md",
+        "guides/playground.livemd",
         "guides/rendering.md",
         "guides/layouts.md",
         "guides/helpers-and-partials.md",
         "guides/compiled-templates.md",
         "guides/parser.md",
-        "guides/compatibility.md",
         "guides/security.md"
       ],
       groups_for_extras: [
-        Converting: [
-          "guides/conversions.md",
-          "guides/email-providers.md",
+        Converting: ["guides/conversions.md", "guides/email-providers.md"],
+        "Conversion recipes": [
           "guides/liquid-to-handlebars.md",
           "guides/handlebars-to-liquid.md"
         ],
         Integrations: ["guides/phoenix.md", "guides/swoosh.md"],
-        Handlebars: [
+        Templates: [
+          "guides/playground.livemd",
           "guides/rendering.md",
           "guides/layouts.md",
           "guides/helpers-and-partials.md",
           "guides/compiled-templates.md",
-          "guides/parser.md",
-          "guides/compatibility.md"
+          "guides/parser.md"
         ],
         Security: ["guides/security.md"]
       ],
       groups_for_modules: [
-        Braces: [Braces, Braces.IR],
-        Handlebars: [
+        "Template languages": [
           Braces.Handlebars,
-          Braces.Handlebars.Template,
-          Braces.Handlebars.Sigil,
-          Braces.Handlebars.SafeString
-        ],
-        Helpers: [Braces.Handlebars.Helpers, Braces.Handlebars.Helpers.Options],
-        Phoenix: [Braces.HTML, Braces.Handlebars.Phoenix.Engine, Braces.Handlebars.HTML],
-        Mustache: [Braces.Mustache, Braces.Mustache.Template, Braces.Mustache.Phoenix.Engine],
-        "Jinja family": [
+          Braces.Mustache,
+          Braces.Liquid,
           Braces.Jinja,
-          Braces.Jinja.Phoenix.Engine,
           Braces.Django,
-          Braces.Django.Phoenix.Engine,
           Braces.Nunjucks,
-          Braces.Nunjucks.Phoenix.Engine,
           Braces.Twig,
-          Braces.Twig.Phoenix.Engine,
           Braces.Tera,
-          Braces.Tera.Phoenix.Engine
-        ],
-        Liquid: [Braces.Liquid, Braces.Liquid.Conversion, Braces.Liquid.Phoenix.Engine],
-        Errors: [
-          Braces.Handlebars.ParseError,
-          Braces.Handlebars.RenderError,
-          Braces.Mustache.ParseError,
-          Braces.ConversionError,
-          Braces.Liquid.Error
-        ],
-        "Email providers": [
-          Braces.Mailchimp,
-          Braces.Mustachio,
-          Braces.SendGrid,
           Braces.HubL,
-          Braces.Filters
+          Braces.Mailchimp,
+          Braces.Mustachio
         ],
-        Tooling: [Braces.Handlebars.Formatter],
-        AST: [Braces.Handlebars.Printer, ~r/^Braces\.Handlebars\.AST\./]
-      ],
-      groups_for_docs:
-        for group <- ["Rendering", "Compiled templates", "Escaping", "Parsing", "Liquid"] do
-          {group, &(&1[:group] == group)}
-        end,
-      nest_modules_by_prefix: [Braces.Handlebars.AST, Braces.Handlebars, Braces]
+        Phoenix: [
+          Braces.HTML,
+          Braces.Django.Phoenix.Engine,
+          Braces.Handlebars.Phoenix.Engine,
+          Braces.HubL.Phoenix.Engine,
+          Braces.Jinja.Phoenix.Engine,
+          Braces.Liquid.Phoenix.Engine,
+          Braces.Mailchimp.Phoenix.Engine,
+          Braces.Mustache.Phoenix.Engine,
+          Braces.Mustachio.Phoenix.Engine,
+          Braces.Nunjucks.Phoenix.Engine,
+          Braces.Tera.Phoenix.Engine,
+          Braces.Twig.Phoenix.Engine
+        ],
+        Helpers: [
+          Braces.Helpers,
+          Braces.Django.Helpers,
+          Braces.Handlebars.ConversionHelpers,
+          Braces.Handlebars.Helpers,
+          Braces.Handlebars.Helpers.Options,
+          Braces.Jinja.Helpers,
+          Braces.Liquid.Helpers,
+          Braces.Mailchimp.Helpers,
+          Braces.Twig.Helpers,
+          Braces.SendGrid
+        ],
+        Errors: [Braces.ParseError, Braces.RenderError, Braces.ConversionError],
+        Tooling: [Braces.Formatter],
+        "Compiled templates": [Braces.IR, Braces.Template]
+      ]
     ]
   end
 

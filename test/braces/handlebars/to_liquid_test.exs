@@ -180,12 +180,10 @@ defmodule Braces.ToLiquidTest do
             ) do
         texts
         |> Enum.flat_map(fn text ->
-          program = %Braces.Handlebars.AST.Program{
-            body: [%Braces.Handlebars.AST.ContentStatement{value: text}, mustache("a")]
-          }
+          ir = %Braces.IR{language: :handlebars, body: [{:text, text}, output("a")]}
 
           try do
-            [{Braces.Handlebars.to_string(program), [%{"a" => text}]}]
+            [{Braces.Handlebars.Source.print(ir), [%{"a" => text}]}]
           rescue
             ArgumentError -> []
           end
@@ -194,10 +192,10 @@ defmodule Braces.ToLiquidTest do
       end
     end
 
-    defp mustache(name),
-      do: %Braces.Handlebars.AST.MustacheStatement{
-        path: %Braces.Handlebars.AST.PathExpression{parts: [name], original: name}
-      }
+    defp output(name) do
+      path = {:handlebars_path, %{parts: [name], data: false, depth: 0}}
+      {:output, %{original: path, params: [], hash: nil, strip: nil}, true}
+    end
 
     defp template do
       tree(leaf(@values), fn child ->
@@ -261,8 +259,10 @@ defmodule Braces.ToLiquidTest do
            "A partial with a context or arguments, or a dynamic name, isn't supported", 1, 0},
           {"a\n {{#> layout this}}x{{/layout}}",
            "A partial with a context or arguments, or a dynamic name, isn't supported", 2, 1},
-          {"{{name key=1}}", "Liquid has no filter like Braces.Filters' name", 1, 0},
-          {"{{custom a}}", "Liquid has no filter like Braces.Filters' custom", 1, 0},
+          {"{{name key=1}}",
+           "Liquid has no filter like Braces.Handlebars.ConversionHelpers' name", 1, 0},
+          {"{{custom a}}",
+           "Liquid has no filter like Braces.Handlebars.ConversionHelpers' custom", 1, 0},
           {"{{#upper}}x{{/upper}}",
            "Liquid can't tell a list from a map, as a Mustache section does", 1, 0},
           {"{{^x}}y{{/x}}", "Liquid can't tell a list from a map, as a Mustache section does", 1,
@@ -290,7 +290,7 @@ defmodule Braces.ToLiquidTest do
     end
   end
 
-  test "Braces.Filters helpers become Liquid's filters" do
+  test "Braces.Handlebars.ConversionHelpers helpers become Liquid's filters" do
     source =
       ~s<{{upper name}} {{add n 3}} {{join list "-"}} {{#if (eq n 2)}}two{{/if}}{{#if (gt n 1)}}big{{else}}small{{/if}}>
 
@@ -299,7 +299,7 @@ defmodule Braces.ToLiquidTest do
     for data <- [%{"name" => "ada", "n" => 2, "list" => ["b", "a"]}, %{"name" => "", "n" => 0}] do
       {:ok, expected} =
         Braces.Handlebars.render_to_string(Braces.Handlebars.compile!(source), data,
-          helpers: Braces.Filters
+          helpers: Braces.Handlebars.ConversionHelpers
         )
 
       assert Braces.LiquidCase.render_liquid(liquid, data) == {:ok, expected}

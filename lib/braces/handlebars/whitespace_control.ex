@@ -1,16 +1,16 @@
 defmodule Braces.Handlebars.WhitespaceControl do
   @moduledoc false
 
-  alias Braces.Handlebars.AST
+  alias Braces.IR
 
   @js_spaces [?\t, ?\n, ?\v, ?\f, ?\r, ?\s, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F] ++
                [0x3000, 0xFEFF] ++ Enum.to_list(0x2000..0x200A)
 
-  def process(%AST.Program{} = program, opts \\ []) do
+  def process(%IR{} = program, opts \\ []) do
     program(program, true, not Keyword.get(opts, :ignore_standalone, false))
   end
 
-  defp program(%AST.Program{body: body} = program, root?, standalone?) do
+  defp program(%{body: body} = program, root?, standalone?) do
     body =
       Enum.reduce(0..(length(body) - 1)//1, body, fn i, body ->
         {current, strip} = accept(Enum.at(body, i), standalone?)
@@ -48,11 +48,11 @@ defmodule Braces.Handlebars.WhitespaceControl do
     {body, stripped?} = omit_left(body, i, false)
 
     case Enum.at(body, i) do
-      %AST.PartialStatement{} = partial when stripped? ->
-        previous = Enum.at(body, i - 1).original
+      {:partial_call, partial, _indent} when stripped? ->
+        {:text, _text, %{original: previous}} = Enum.at(body, i - 1)
 
         case Regex.run(~r/(?:^|[^ \t])([ \t]+)$/, previous) do
-          [_, indent] -> List.replace_at(body, i, %{partial | indent: indent})
+          [_, indent] -> List.replace_at(body, i, {:partial_call, partial, indent})
           nil -> body
         end
 
@@ -65,7 +65,12 @@ defmodule Braces.Handlebars.WhitespaceControl do
 
   defp open_standalone(body, i, true) do
     body
-    |> List.update_at(i, &update_main_body(&1, fn inner -> omit_right(inner, nil, false) end))
+    |> List.update_at(
+      i,
+      &update_block(&1, fn block ->
+        update_main_body(block, fn inner -> omit_right(inner, nil, false) end)
+      end)
+    )
     |> omit_left(i, false)
     |> elem(0)
   end
@@ -75,14 +80,14 @@ defmodule Braces.Handlebars.WhitespaceControl do
   defp close_standalone(body, i, true) do
     body
     |> omit_right(i, false)
-    |> List.update_at(i, &strip_close_indent/1)
+    |> List.update_at(i, &update_block(&1, fn block -> strip_close_indent(block) end))
   end
 
   # Handlebars.js strips the close's indent from the last node of the inverse's body, and a
   # chained inverse, {{else if}}, ends with its block: the indent stays.
-  defp strip_close_indent(%{inverse: %AST.Program{chained: true}} = block), do: block
+  defp strip_close_indent(%{inverse: %{chained?: true}} = block), do: block
 
-  defp strip_close_indent(%{inverse: %AST.Program{} = inverse} = block),
+  defp strip_close_indent(%{inverse: %{body: _} = inverse} = block),
     do: %{block | inverse: update_body(inverse, &omit_left_last/1)}
 
   defp strip_close_indent(block),
@@ -90,39 +95,51 @@ defmodule Braces.Handlebars.WhitespaceControl do
 
   defp omit_left_last(body), do: elem(omit_left(body, nil, false), 0)
 
-  defp accept(%AST.ContentStatement{} = content, _standalone?), do: {content, nil}
+  defp accept({:text, _value, _source} = text, _standalone?), do: {text, nil}
+  defp accept({:output, call, _escaped} = output, _standalone?), do: {output, call.strip}
+  defp accept({:decorator, call} = decorator, _standalone?), do: {decorator, call.strip}
 
-  defp accept(%struct{} = mustache, _standalone?)
-       when struct in [AST.MustacheStatement, AST.Decorator],
-       do: {mustache, mustache.strip}
+  defp accept({:comment, _value, strip, _original, _loc} = comment, _standalone?),
+    do: {comment, inline_strip(strip)}
 
-  defp accept(%struct{} = node, _standalone?)
-       when struct in [AST.CommentStatement, AST.PartialStatement] do
-    strip = node.strip || %{}
+  defp accept({:partial_call, call, _indent} = partial, _standalone?),
+    do: {partial, inline_strip(call.strip)}
 
-    {node,
-     %{
-       inline_standalone: true,
-       open: Map.get(strip, :open, false),
-       close: Map.get(strip, :close, false)
-     }}
+  defp accept(instruction, standalone?) do
+    block = block_fields(instruction)
+    {block, strip} = accept_block(block, standalone?)
+    {put_block(instruction, block), strip}
   end
 
-  defp accept(%struct{} = block, standalone?)
-       when struct in [AST.BlockStatement, AST.DecoratorBlock, AST.PartialBlockStatement] do
-    block = %{
-      block
-      | program: block.program && program(block.program, false, standalone?)
+  defp inline_strip(strip),
+    do: %{inline_standalone: true, open: flag(strip, :open), close: flag(strip, :close)}
+
+  defp update_block(instruction, fun), do: put_block(instruction, fun.(block_fields(instruction)))
+
+  defp block_fields({:partial_block_call, call, program, _inlines}),
+    do: block_fields({:block_call, call, program, :noop})
+
+  defp block_fields({_tag, call, program, inverse}),
+    do: %{
+      program: program,
+      inverse: inverse,
+      open_strip: call.open_strip,
+      inverse_strip: call.inverse_strip,
+      close_strip: call.close_strip
     }
 
-    block =
-      case block do
-        %{inverse: %AST.Program{} = inverse} ->
-          %{block | inverse: program(inverse, false, standalone?)}
+  defp put_block({:partial_block_call, call, _program, inlines}, block),
+    do: {:partial_block_call, call, block.program, inlines}
 
-        block ->
-          block
-      end
+  defp put_block({tag, call, _program, _inverse}, block),
+    do: {tag, call, block.program, block.inverse}
+
+  defp accept_block(block, standalone?) do
+    block = %{
+      block
+      | program: process_block(block.program, standalone?),
+        inverse: process_block(block.inverse, standalone?)
+    }
 
     main = main_body(block)
     first_inverse = first_inverse_body(block)
@@ -148,6 +165,9 @@ defmodule Braces.Handlebars.WhitespaceControl do
 
     {block, strip}
   end
+
+  defp process_block(:noop, _standalone?), do: :noop
+  defp process_block(block, standalone?), do: program(block, false, standalone?)
 
   defp strip_inverse(block, standalone?) do
     inverse_strip = block.inverse_strip
@@ -179,33 +199,35 @@ defmodule Braces.Handlebars.WhitespaceControl do
 
   defp omit_left_all(body), do: elem(omit_left(body, nil, true), 0)
 
-  defp main_body(%{program: %AST.Program{body: body}}), do: body
-  defp main_body(%{inverse: %AST.Program{body: body}}), do: body
+  defp main_body(%{program: %{body: body}}), do: body
+  defp main_body(%{inverse: %{body: body}}), do: body
 
-  defp update_main_body(%{program: %AST.Program{} = program} = block, fun),
+  defp update_main_body(%{program: %{body: _} = program} = block, fun),
     do: %{block | program: update_body(program, fun)}
 
-  defp update_main_body(%{inverse: %AST.Program{} = inverse} = block, fun),
+  defp update_main_body(%{inverse: %{body: _} = inverse} = block, fun),
     do: %{block | inverse: update_body(inverse, fun)}
 
-  defp first_inverse_body(%{program: %AST.Program{}, inverse: %AST.Program{} = inverse}),
+  defp first_inverse_body(%{program: %{body: _}, inverse: %{body: _} = inverse}),
     do: first_inverse(inverse).body
 
   defp first_inverse_body(_block), do: nil
 
-  defp first_inverse(%AST.Program{chained: true, body: [block | _]}), do: block.program
-  defp first_inverse(%AST.Program{} = inverse), do: inverse
+  defp first_inverse(%{chained?: true, body: [{_tag, _call, program, _inverse} | _]}),
+    do: program
 
-  defp update_first_inverse_body(%{inverse: %AST.Program{chained: true} = chain} = block, fun) do
+  defp first_inverse(%{body: _} = inverse), do: inverse
+
+  defp update_first_inverse_body(%{inverse: %{chained?: true} = chain} = block, fun) do
     [first | rest] = chain.body
-    first = %{first | program: update_body(first.program, fun)}
+    first = update_block(first, &%{&1 | program: update_body(&1.program, fun)})
     %{block | inverse: %{chain | body: [first | rest]}}
   end
 
-  defp update_first_inverse_body(%{inverse: %AST.Program{} = inverse} = block, fun),
+  defp update_first_inverse_body(%{inverse: %{body: _} = inverse} = block, fun),
     do: %{block | inverse: update_body(inverse, fun)}
 
-  defp update_body(%AST.Program{body: body} = program, fun), do: %{program | body: fun.(body)}
+  defp update_body(%{body: body} = program, fun), do: %{program | body: fun.(body)}
 
   defp flag(nil, _key), do: false
   defp flag(strip, key), do: Map.get(strip, key) == true
@@ -219,7 +241,7 @@ defmodule Braces.Handlebars.WhitespaceControl do
       nil ->
         root?
 
-      %AST.ContentStatement{original: original} ->
+      {:text, _text, %{original: original}} ->
         trailing_newline?(original) or (root? == true and not sibling? and all_space?(original))
 
       _ ->
@@ -235,7 +257,7 @@ defmodule Braces.Handlebars.WhitespaceControl do
       nil ->
         root?
 
-      %AST.ContentStatement{original: original} ->
+      {:text, _text, %{original: original}} ->
         leading_newline?(original) or (root? == true and not sibling? and all_space?(original))
 
       _ ->
@@ -247,17 +269,13 @@ defmodule Braces.Handlebars.WhitespaceControl do
     index = if i == nil, do: 0, else: i + 1
 
     case Enum.at(body, index) do
-      %AST.ContentStatement{} = current when multiple? or not current.right_stripped ->
+      {:text, current, source} when multiple? or not source.right_stripped ->
         value =
           if multiple?,
-            do: trim_leading_space(current.value),
-            else: trim_leading_line(current.value)
+            do: trim_leading_space(current),
+            else: trim_leading_line(current)
 
-        List.replace_at(body, index, %{
-          current
-          | value: value,
-            right_stripped: value != current.value
-        })
+        List.replace_at(body, index, {:text, value, %{source | right_stripped: value != current}})
 
       _ ->
         body
@@ -268,15 +286,15 @@ defmodule Braces.Handlebars.WhitespaceControl do
     index = if i == nil, do: length(body) - 1, else: i - 1
 
     case index >= 0 && Enum.at(body, index) do
-      %AST.ContentStatement{} = current when multiple? or not current.left_stripped ->
+      {:text, current, source} when multiple? or not source.left_stripped ->
         value =
           if multiple?,
-            do: trim_trailing_space(current.value),
-            else: trim_trailing_blanks(current.value)
+            do: trim_trailing_space(current),
+            else: trim_trailing_blanks(current)
 
-        stripped? = value != current.value
+        stripped? = value != current
 
-        {List.replace_at(body, index, %{current | value: value, left_stripped: stripped?}),
+        {List.replace_at(body, index, {:text, value, %{source | left_stripped: stripped?}}),
          stripped?}
 
       _ ->

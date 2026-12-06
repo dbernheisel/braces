@@ -37,7 +37,7 @@ defmodule Braces.RenderCase do
         {{:ok, rendered}, {:ok, expected}} ->
           assert rendered == expected, message
 
-        {{:error, %Braces.Handlebars.ParseError{}}, {:error, _js_message}} ->
+        {{:error, %Braces.ParseError{}}, {:error, _js_message}} ->
           :ok
 
         {{:error, error}, {:error, js_message}} ->
@@ -78,10 +78,10 @@ defmodule Braces.RenderCase do
                  message
 
         :parse_error ->
-          assert {:error, %Braces.Handlebars.ParseError{}} = runtime, message
+          assert {:error, %Braces.ParseError{}} = runtime, message
 
         {:compile_error, description} ->
-          assert match?({:error, %Braces.Handlebars.RenderError{}}, runtime) or
+          assert match?({:error, %Braces.RenderError{}}, runtime) or
                    description =~ ~r/^(Missing helper|The partial .* could not be found)/,
                  message <> "\ncompile error: #{description}"
       end
@@ -107,12 +107,12 @@ defmodule Braces.RenderCase do
       |> Enum.map_reduce(%{}, fn {{template, env} = key, index}, results ->
         name = :"template_#{index}"
 
-        with {:ok, ast} <- Braces.Handlebars.parse(template),
-             {:ok, {args, body}} <- Braces.Handlebars.Compiler.compile(ast, env) do
+        with {:ok, ir} <- Braces.Handlebars.parse(template),
+             {:ok, {args, body}} <- Braces.Handlebars.Compiler.compile(ir, env) do
           defn = quote do: def(unquote(name)(unquote_splicing(args)), do: unquote(body))
           {defn, Map.put(results, key, {:compiled, name})}
         else
-          {:error, %Braces.Handlebars.ParseError{}} ->
+          {:error, %Braces.ParseError{}} ->
             {[], Map.put(results, key, :parse_error)}
 
           {:error, description, _loc} ->
@@ -150,7 +150,7 @@ defmodule Braces.RenderCase do
 
       {:error, description, loc, {partial, source}} ->
         {:error,
-         Braces.Handlebars.RenderError.exception(
+         Braces.RenderError.exception(
            description: description,
            loc: loc,
            source: source,
@@ -159,7 +159,7 @@ defmodule Braces.RenderCase do
     end
   end
 
-  defp comparable({:error, %Braces.Handlebars.RenderError{} = error}),
+  defp comparable({:error, %Braces.RenderError{} = error}),
     do: {:error, error.description, error.line, error.column, error.message}
 
   defp comparable(result), do: result

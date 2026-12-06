@@ -1,6 +1,7 @@
 defmodule Braces.Jinja do
   @moduledoc """
-  Jinja templates, rendered as Jinja renders them.
+  Templates for modern Jinja, the Python package named `Jinja2`.
+  Braces tests against Jinja 3.1.6.
 
   ## Quick start
 
@@ -15,8 +16,17 @@ defmodule Braces.Jinja do
       7
 
   Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
-  Call `compile!/1` once to reuse a template with different data.
+  Call `compile!/1` to get a `Braces.Template` that you can render with different data.
   Import `Braces.Jinja` with `only: :sigils` to compile templates with your code using `~JINJA`.
+
+  ## Expressions and conditional tags
+
+  Use `{{ ... }}` for expressions and `{% ... %}` for statements. Access a
+  nested key with a dot. Write `is defined` to test whether a value exists.
+
+      iex> source = "{% if user.name is defined %}Hi {{ user.name }}{% else %}Welcome{% endif %}"
+      iex> Braces.Jinja.render_to_string(source, %{"user" => %{"name" => "Ada"}})
+      {:ok, "Hi Ada"}
 
   ## Filters and loops
 
@@ -37,63 +47,125 @@ defmodule Braces.Jinja do
       iex> Braces.Jinja.render_to_string(source, %{"names" => ["ada", "bo"]})
       {:ok, "<b>Ada</b><b>Bo</b>"}
 
-  `Braces.Jinja.Phoenix.Engine` renders `.jinja` files in Phoenix.
+  ## Building a page with a layout
+
+  Extend a base template and override a named block. Inside the override,
+  `super()` renders that block's original content.
+
+      iex> page = ~s/{% extends "base" %}{% block body %}{{ super() }} {{ name|title }}{% endblock %}/
+      iex> Braces.Jinja.render_to_string(page, %{"name" => "ada"},
+      ...>   templates: %{"base" => "<main>{% block body %}Hi{% endblock %}</main>"}
+      ...> )
+      {:ok, "<main>Hi Ada</main>"}
+
+  ## Built-in filters
+
+  Follow a filter name for the function documentation, including template input
+  and rendered output.
+
+  - **Text** — [`capitalize`](`Braces.Helpers.capitalize/2`), [`center`](`Braces.Jinja.Helpers.center/2`),
+    [`format`](`Braces.Jinja.Helpers.format/2`), [`indent`](`Braces.Jinja.Helpers.indent/2`),
+    [`lower`](`Braces.Helpers.lower/2`), [`replace`](`Braces.Helpers.replace/3`),
+    [`string`](`Braces.Jinja.Helpers.string/2`), [`striptags`](`Braces.Helpers.striptags/2`),
+    [`title`](`Braces.Helpers.title/2`), [`trim`](`Braces.Helpers.trim/2`),
+    [`truncate`](`Braces.Helpers.truncate/2`), [`upper`](`Braces.Helpers.upper/2`),
+    [`urlencode`](`Braces.Helpers.urlencode/2`), [`urlize`](`Braces.Jinja.Helpers.urlize/2`),
+    [`wordcount`](`Braces.Jinja.Helpers.wordcount/2`), [`wordwrap`](`Braces.Jinja.Helpers.wordwrap/2`).
+  - **Collections** — [`batch`](`Braces.Jinja.Helpers.batch/3`),
+    [`dictsort`](`Braces.Jinja.Helpers.dictsort/2`), [`first`](`Braces.Helpers.first/2`),
+    [`groupby`](`Braces.Jinja.Helpers.groupby/3`), [`items`](`Braces.Jinja.Helpers.items/2`),
+    [`join`](`Braces.Helpers.join/2`), [`last`](`Braces.Helpers.last/2`), [`length`](`Braces.Helpers.length/2`),
+    [`list`](`Braces.Jinja.Helpers.list/2`), [`map`](`Braces.Jinja.Helpers.map/2`),
+    [`reject`](`Braces.Jinja.Helpers.reject/2`), [`rejectattr`](`Braces.Jinja.Helpers.rejectattr/3`),
+    [`reverse`](`Braces.Helpers.reverse/2`), [`select`](`Braces.Jinja.Helpers.select/2`),
+    [`selectattr`](`Braces.Jinja.Helpers.selectattr/3`), [`slice`](`Braces.Jinja.Helpers.slice/3`),
+    [`sort`](`Braces.Jinja.Helpers.sort/2`), [`unique`](`Braces.Jinja.Helpers.unique/2`).
+  - **Numbers and sizes** — [`abs`](`Braces.Helpers.abs/2`),
+    [`filesizeformat`](`Braces.Jinja.Helpers.filesizeformat/2`), [`float`](`Braces.Jinja.Helpers.float/2`),
+    [`int`](`Braces.Jinja.Helpers.int/2`), [`max`](`Braces.Jinja.Helpers.max/2`),
+    [`min`](`Braces.Jinja.Helpers.min/2`), [`round`](`Braces.Helpers.round/2`),
+    [`sum`](`Braces.Jinja.Helpers.sum/2`).
+  - **Defaults and escaping** — [`d`](`Braces.Helpers.default/3`), [`default`](`Braces.Helpers.default/3`),
+    [`e`](`Braces.Helpers.e/2`), [`escape`](`Braces.Helpers.escape/2`),
+    [`forceescape`](`Braces.Helpers.force_escape/2`), [`safe`](`Braces.Helpers.safe/2`),
+    [`xmlattr`](`Braces.Jinja.Helpers.xmlattr/2`).
+
+  ## Custom filters
+
+  Use the `helpers:` render option to supply a filter module, as in the
+  [Liquid custom filter example](Braces.Liquid.html#module-custom-filters).
+  A filter function receives the piped value, any filter arguments, and a final
+  `Braces.Handlebars.Helpers.Options` argument.
+
+      Braces.Jinja.render_to_string("Hi {{ name|excited }}", %{"name" => "Ada"},
+        helpers: MyApp.EmailFilters
+      )
+      #=> {:ok, "Hi Ada!"}
+
+  For a standalone sigil, pass the helper module when rendering:
+
+      import Braces.Jinja, only: :sigils
+
+      template = ~JINJA"Hi {{ name | excited }}"
+      Braces.to_iodata(template, %{"name" => "Ada"}, helpers: MyApp.EmailFilters)
+
+  Files embedded by the Phoenix engine can call functions imported into the Phoenix
+  module, or functions defined there with `def` or `defp`, in either order relative
+  to `embed_templates`.
+
+  ## More rendering examples
+
+  ### Compute keys and slice values
+
+  A bracket can contain a computed key. Use Python-style slices and comparisons in expressions.
+
+      iex> source = "{{ user[field] }}: {{ xs[1:3]|join(',') }}{% if 1 < score < 5 %} ok{% endif %}"
+      iex> Braces.Jinja.render_to_string(source, %{"user" => %{"name" => "Ada"}, "field" => "name", "xs" => [0, 1, 2, 3], "score" => 3})
+      {:ok, "Ada: 1,2 ok"}
+
+  ### Filter a loop and render its empty branch
+
+  A loop filter selects items before the loop counts them. Its `else` branch handles an empty result.
+
+      iex> source = "{% for p in people if p.active %}{{ loop.index }}. {{ p.name }}{% else %}Nobody{% endfor %}"
+      iex> Braces.Jinja.render_to_string(source, %{"people" => [%{"name" => "Ada", "active" => false}]})
+      {:ok, "Nobody"}
+
+  ### Render a recursive tree
+
+  Declare a recursive loop and call `loop` with a node's children.
+
+      iex> source = "{% for node in tree recursive %}{{ loop.depth }}:{{ node.name }};{% if node.children %}{{ loop(node.children) }}{% endif %}{% endfor %}"
+      iex> Braces.Jinja.render_to_string(source, %{"tree" => [%{"name" => "a", "children" => [%{"name" => "b"}]}]})
+      {:ok, "1:a;2:b;"}
+
+  ### Pass content into a macro
+
+  A call block supplies content the macro can insert with `caller()`.
+
+      iex> source = "{% macro panel() %}<aside>{{ caller() }}</aside>{% endmacro %}{% call panel() %}Hi {{ name }}{% endcall %}"
+      iex> Braces.Jinja.render_to_string(source, %{"name" => "Ada & Co"})
+      {:ok, "<aside>Hi Ada &amp; Co</aside>"}
+
+  ## Compatibility notes
+
+  Jinja uses Python truthiness. HTML output is escaped by default. Set
+  `escape: false` for plain text. Imports, including `from … import`, and
+  `include … ignore missing` are parse errors.
+
+  A value marked with `safe` retains its HTML safety through assignment.
+  `forceescape` escapes even a value already marked safe.
+
+  ## Phoenix template files
+
+  For templates stored as files in a Phoenix app, register the Jinja engine in
+  `config/config.exs`:
+
+      config :phoenix_template, :template_engines, jinja: Braces.Jinja.Phoenix.Engine
+
+  With Phoenix's `embed_templates "pages/*"`, `pages/welcome.html.jinja` becomes
+  `welcome/1`. Pass the template data as assigns. See the [Phoenix guide](phoenix.md).
   See `Braces.convert/2` for supported conversions.
-
-  ## What renders
-
-    * Values: `{{ user.name }}`, `{{ user['first name'] }}`, `{{ items[0] }}`, with filters,
-      `{{ name|upper }}`, `{{ text|truncate(40) }}`, and expressions: `a ~ b`, `a + b * 2`,
-      `-a`, `'x' in list`, comparisons, `and`, `or` and `not`, `a if test else b`, lists,
-      `[1, x]`, tuples, `(1, 2)`, `(1,)` and `()`, written as Python writes them, maps, `{'a': x}`, and `range(stop)`, `range(start, stop)`
-      and `range(start, stop, step)`, which stop before `stop`, as Python's do.
-    * Keys of any value, `{'a': 1}.a`, `[1, 2][0]` and `(a ~ b).c`, and keys the template
-      computes, `user[field]`. Python's numbers, `1_000`, `1e20` and `0x1F`, strings'
-      escapes, `'\\n'` and `'\\x41'`, and strings next to each other, `"a" "b"`. `+` joins
-      strings and lists, as in Python.
-    * `{% if %}`, `{% elif %}`, `{% else %}`; `{% for item in items %}` with `{% else %}`, and
-      `{% for key, value in map.items() %}`, `{% for a, b, c in rows %}`, loops over a
-      string's characters, and loop filters, `{% for x in xs if x.ok %}`;
-      `loop.index`, `loop.index0`, `loop.first`, `loop.last`, `loop.length`, `loop.revindex`,
-      `loop.revindex0`, `loop.previtem`, `loop.nextitem`, `loop.changed(x)`, and `loop` as a
-      value, `{% set outer = loop %}`. A loop's names have what they had before it after it.
-    * Recursive loops, `{% for item in tree recursive %}…{{ loop(item.children) }}`, with
-      `loop.depth` and `loop.depth0`.
-    * `{% with a = 1, b = x %}`, whose names, and those set in it, last until `{% endwith %}`;
-      `{% filter upper %}…{% endfilter %}`; and `{% autoescape true %}` and
-      `{% autoescape false %}`.
-    * Python's operators: chained comparisons, `1 < x < 5`, `//`, `**`, and slices,
-      `xs[1:3]`, `xs[::-1]`, and negative indexes, `xs[-1]`.
-    * Tests: `x is defined`, `x is not divisibleby 3`, the comparisons, `x is eq 1`,
-      `x is lt 3` and `x is in list`, and the others of `Braces.Filters`.
-    * `{% set %}` and `{% set %}…{% endset %}`, scoped as Jinja scopes them: one set in a loop
-      is the loop's.
-    * `{% macro name(a, b=1) %}`, called as `name(x, b=2)`, with the template's variables
-      and its own; `{% call name() %}…{% endcall %}` and `{% call(item) name() %}`, whose body
-      the macro writes with `caller()`, or `caller(item)`. What a macro writes isn't escaped
-      again.
-    * `{% break %}` and `{% continue %}`, as Jinja's `loopcontrols` extension has them.
-    * `{# comments #}`, `{% raw %}`, and whitespace control, `{%- … -%}`, and `{%+ … +%}`,
-      which keeps what Braces never strips.
-    * `{% extends "base.html" %}` and `{% block %}`, with `{{ super() }}`, and
-      `{% include "card.html" %}`, `with context` or `without context`, from the templates
-      given as `templates:`. See [Layouts and includes](layouts.md).
-
-  Filters are the functions of `Braces.Filters`, such as `sort(reverse, case_sensitive,
-  attribute)`; give `helpers:` for others. Values are true and false as in Python: `0`, `""`,
-  `[]` and `{}` are false. They're written as Python writes them, `True`, `2.0`, `1e+20`,
-  `['a', 1]` and `{'k': None}`, and `/` divides to a float, as in Jinja. `nil` is written as
-  nothing, as a missing value is, except in a list or a map, where it's `None`.
-
-  Values are HTML-escaped, except with `|safe`, as Jinja does with autoescaping on. Pass
-  `escape: false` to render as Jinja does without it, where `|escape` still escapes.
-
-  `{% import %}` and `{% from … import %}`, `{% include … ignore missing %}` and the
-  other tags are a `Braces.ConversionError` with the tag's
-  line and column. Converting to a language without them, macros, inline ifs, literals and
-  loop controls are a `Braces.ConversionError` too. `Braces.Django`,
-  `Braces.Nunjucks`, `Braces.Twig`, `Braces.Tera` and `Braces.HubL` render
-  Jinja's relatives.
   """
 
   alias Braces.Dialect
@@ -130,7 +202,7 @@ defmodule Braces.Jinja do
     "strftime" => ["format"]
   }
 
-  # The tests of each dialect, and the names Braces.Filters' `is` gives them.
+  # The tests of each dialect, and the names Braces.Jinja.Helpers' `is` gives them.
   @tests %{
     "defined" => "defined",
     "undefined" => "undefined",
@@ -221,11 +293,15 @@ defmodule Braces.Jinja do
       in_macro: false,
       loop_filter: false,
       recursive: nil,
-      conditional: false
+      conditional: false,
+      django_imports: [],
+      django_cycles: [],
+      django_source_id: if(dialect == :django, do: :erlang.md5(source))
     }
 
     with {:ok, tokens} <- tokenize(source, dialect),
          state = %{state | sets: sets(tokens, dialect)},
+         {:ok, state} <- django_tags(tokens, state),
          state = macros(tokens, state),
          {:ok, body, []} <- statements(tokens, state, nil) do
       {:ok, %Braces.IR{body: body, truth: truth(dialect), language: dialect}}
@@ -233,11 +309,11 @@ defmodule Braces.Jinja do
       {:ok, _body, [{:tag, name, _args, offset} | _rest]} ->
         {:error, Dialect.error("{% #{name} %} has no block to belong to", source, offset)}
 
-      {:error, %Braces.ConversionError{} = error} ->
+      {:error, %Braces.ParseError{} = error} ->
         {:error, error}
 
       {:error, description} ->
-        {:error, Braces.ConversionError.exception(description: description, loc: nil)}
+        {:error, Braces.ParseError.exception(description: description, loc: nil)}
     end
   end
 
@@ -245,10 +321,39 @@ defmodule Braces.Jinja do
 
   defp tokenize(source, dialect), do: tokenize(source, dialect, 0, [])
 
+  @doc false
+  def format_spans(source, dialect), do: format_spans(source, dialect, 0, [])
+
+  defp format_spans(source, dialect, position, acc) do
+    case next_tag(source, position) do
+      :nomatch ->
+        Enum.reverse(acc)
+
+      {start, 2} ->
+        opener = binary_part(source, start, 2)
+
+        case tag(source, dialect, opener, start) do
+          {:ok, token, next} ->
+            acc =
+              case token do
+                {:out, _, _, _, _} -> [{start, next - start} | acc]
+                {:tag, _, _, _, _, _} -> [{start, next - start} | acc]
+                _opaque -> acc
+              end
+
+            format_spans(source, dialect, next, acc)
+
+          {:error, _} ->
+            []
+        end
+    end
+  end
+
+  defp next_tag(source, position),
+    do: :binary.match(source, ["{{", "{%", "{#"], scope: {position, byte_size(source) - position})
+
   defp tokenize(source, dialect, position, acc) do
-    case :binary.match(source, ["{{", "{%", "{#"],
-           scope: {position, byte_size(source) - position}
-         ) do
+    case next_tag(source, position) do
       :nomatch ->
         text = binary_part(source, position, byte_size(source) - position)
         {:ok, [{:text, text} | acc] |> Enum.reverse() |> apply_trim()}
@@ -520,6 +625,13 @@ defmodule Braces.Jinja do
         with {:ok, body, rest} <- autoescape_block(args, offset, rest, state),
              do: statements(rest, state, closers, Enum.reverse(body, acc))
 
+      name == "load" and state.dialect == :django ->
+        statements(rest, state, closers, acc)
+
+      name == "cycle" and state.dialect == :django ->
+        with {:ok, cycle} <- cycle(args, offset, state),
+             do: statements(rest, state, closers, [at(cycle, offset, state) | acc])
+
       name in ["break", "continue"] and state.dialect in @loop_control_dialects ->
         if state.loops > 0,
           do: statements(rest, state, closers, [at(String.to_atom(name), offset, state) | acc]),
@@ -544,8 +656,158 @@ defmodule Braces.Jinja do
       ] ->
         {:error, Dialect.error("{% #{name} %} has no block to belong to", state.source, offset)}
 
+      state.dialect == :django ->
+        case django_custom_tag(name, args, offset, state) do
+          {:ok, instruction} ->
+            statements(rest, state, closers, [at(instruction, offset, state) | acc])
+
+          {:error, %Braces.ParseError{} = error} ->
+            {:error, error}
+
+          {:error, message} ->
+            {:error, Dialect.error(message, state.source, offset)}
+        end
+
       true ->
         {:error, Dialect.error("The tag {% #{name} %} isn't supported", state.source, offset)}
+    end
+  end
+
+  defp django_tags(tokens, %{dialect: :django} = state) do
+    Enum.reduce_while(tokens, {:ok, state}, fn
+      {:tag, "load", args, offset}, {:ok, state} ->
+        {filters, tags} = django_imports(state, offset)
+
+        case Braces.Django.Library.imports(String.split(args), filters, tags) do
+          {:ok, imports} ->
+            {:cont, {:ok, %{state | django_imports: [{offset, imports} | state.django_imports]}}}
+
+          {:error, message} ->
+            {:halt, {:error, Dialect.error(message, state.source, offset)}}
+        end
+
+      {:tag, "cycle", args, offset}, {:ok, state} ->
+        case django_arguments(args) do
+          {:ok, words} ->
+            case cycle_parts(words) do
+              {[_first, _second | _] = values, name, silent} when is_binary(name) ->
+                entry = {name, offset, values, silent}
+                set = %{name: name, offset: offset, depth: 0, loop: nil, capture: false}
+
+                {:cont,
+                 {:ok,
+                  %{
+                    state
+                    | django_cycles: [entry | state.django_cycles],
+                      sets: [set | state.sets]
+                  }}}
+
+              _ ->
+                {:cont, {:ok, state}}
+            end
+
+          {:error, _} ->
+            {:cont, {:ok, state}}
+        end
+
+      _, acc ->
+        {:cont, acc}
+    end)
+  end
+
+  defp django_tags(_tokens, state), do: {:ok, state}
+
+  defp django_imports(state, offset) do
+    Enum.find_value(state.django_imports, {%{}, %{}}, fn {at, imports} ->
+      if at < offset, do: imports
+    end)
+  end
+
+  defp django_arguments(source) do
+    pattern = ~r/\A(?:[^\s"']|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')+/
+    django_arguments(String.trim(source), pattern, [])
+  end
+
+  defp django_arguments("", _pattern, acc), do: {:ok, Enum.reverse(acc)}
+
+  defp django_arguments(source, pattern, acc) do
+    case Regex.run(pattern, source) do
+      [word] ->
+        django_arguments(
+          source |> String.replace_prefix(word, "") |> String.trim_leading(),
+          pattern,
+          [word | acc]
+        )
+
+      nil ->
+        {:error, "Invalid quoted Django tag argument"}
+    end
+  end
+
+  defp cycle_parts(words) do
+    case Enum.reverse(words) do
+      ["silent", name, "as" | values] -> {Enum.reverse(values), name, true}
+      [name, "as" | values] -> {Enum.reverse(values), name, false}
+      _ -> {words, nil, false}
+    end
+  end
+
+  defp cycle(args, offset, state) do
+    with {:ok, words} <- django_arguments(args),
+         {:ok, {values, name, silent, defined_at}} <- cycle_definition(words, offset, state),
+         {:ok, values} <- django_expressions(values, defined_at, state) do
+      key = {:django, state.django_source_id, defined_at}
+      {:ok, {:django_cycle, key, values, name, silent, state.escape}}
+    else
+      {:error, %Braces.ParseError{} = error} -> {:error, error}
+      {:error, description} -> {:error, Dialect.error(description, state.source, offset)}
+    end
+  end
+
+  defp cycle_definition([name], offset, state) do
+    case Enum.find(state.django_cycles, fn {key, at, _, _} -> key == name and at < offset end) do
+      {^name, at, values, silent} -> {:ok, {values, name, silent, at}}
+      nil -> {:error, "Unknown Django cycle #{inspect(name)}"}
+    end
+  end
+
+  defp cycle_definition(words, offset, _state) do
+    case cycle_parts(words) do
+      {[_first, _second | _] = values, name, silent} ->
+        if is_nil(name) or Regex.match?(~r/\A[A-Za-z_]\w*\z/, name),
+          do: {:ok, {values, name, silent, offset}},
+          else: {:error, "Invalid Django cycle name"}
+
+      _ ->
+        {:error, "cycle expects two or more values"}
+    end
+  end
+
+  defp django_expressions(words, offset, state) do
+    Enum.reduce_while(words, {:ok, []}, fn word, {:ok, acc} ->
+      case expression(word, offset, state) do
+        {:ok, value} -> {:cont, {:ok, [value | acc]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, values} -> {:ok, Enum.reverse(values)}
+      error -> error
+    end
+  end
+
+  defp django_custom_tag(name, args, offset, state) do
+    {_, tags} = django_imports(state, offset)
+
+    case Map.fetch(tags, name) do
+      {:ok, target} ->
+        with {:ok, words} <- django_arguments(args),
+             {:ok, values} <- django_expressions(words, offset, state) do
+          {:ok, {:output, {:django_library_call, name, target, values}, state.escape}}
+        end
+
+      :error ->
+        {:error, "The tag {% #{name} %} isn't supported"}
     end
   end
 
@@ -726,7 +988,7 @@ defmodule Braces.Jinja do
              statements(tokens, inner, {"macro", offset, ["endmacro"]}),
            do: {:ok, {:macro, name, params, body}, rest}
     else
-      {:error, %Braces.ConversionError{} = error} -> {:error, error}
+      {:error, %Braces.ParseError{} = error} -> {:error, error}
       _other -> error.()
     end
   end
@@ -1230,13 +1492,14 @@ defmodule Braces.Jinja do
 
   defp captured?(_tree, _offset, _state), do: false
 
-  # `|safe` writes the value as it is and `|escape` escapes it, when they're the last filter.
+  # Final ordinary escape and safe filters can be represented by the output flag.
+  # Keep earlier filters as expressions so their results are available to later filters.
   defp escaping({:filter, "safe", input, [], []}, _escape),
-    do: {elem(escaping(input, false), 0), false}
+    do: {input, false}
 
   defp escaping({:filter, name, input, [], []}, _escape)
-       when name in ["escape", "e", "forceescape", "escape_html"],
-       do: {elem(escaping(input, true), 0), true}
+       when name in ["escape", "e", "escape_html"],
+       do: {input, true}
 
   defp escaping(tree, escape), do: {tree, escape}
 
@@ -1511,7 +1774,21 @@ defmodule Braces.Jinja do
     end
   end
 
-  defp tree({:filter, "safe", input, [], []}, offset, state), do: tree(input, offset, state)
+  defp tree({:filter, name, input, args, _kwargs} = filter, offset, %{dialect: :django} = state) do
+    {filters, _} = django_imports(state, offset)
+
+    case Map.fetch(filters, name) do
+      {:ok, target} ->
+        with {:ok, values} <- convert_all([input | args], offset, state) do
+          {:ok, {:django_library_call, name, target, values}}
+        end
+
+      :error ->
+        tree_filter(filter, offset, state)
+    end
+  end
+
+  defp tree({:filter, _, _, _, _} = filter, offset, state), do: tree_filter(filter, offset, state)
 
   # Twig's a ?? b.
   defp tree({:coalesce, a, b}, offset, state) do
@@ -1523,27 +1800,6 @@ defmodule Braces.Jinja do
     do:
       {:error,
        Dialect.error("String interpolation, \"#{"#"}{…}\", isn't supported", state.source, offset)}
-
-  defp tree({:filter, name, input, args, kwargs}, offset, state) do
-    {name, args, kwargs} = filter(state.dialect, name, args, kwargs)
-
-    with {:ok, [input | args]} <- convert_all([input | args], offset, state),
-         {:ok, kwargs} <- convert_hash(kwargs, offset, state) do
-      case {name, args, kwargs} do
-        {"default", [fallback], []} ->
-          {:ok, {:default, input, fallback, :falsy}}
-
-        {"default", [fallback], [{"undefined", _}]} ->
-          {:ok, {:default, input, fallback, :missing}}
-
-        {"default", [fallback], [{"empty", _}]} ->
-          {:ok, {:default, input, fallback, :empty}}
-
-        _other ->
-          {:ok, Dialect.sub(name, [input | args], kwargs)}
-      end
-    end
-  end
 
   # Python's range, which stops before its end; Twig's, which ends with it, as Liquid's does.
   defp range(args, [], _offset, %{dialect: :twig}) when length(args) == 2,
@@ -1569,6 +1825,27 @@ defmodule Braces.Jinja do
 
   defp range(_args, _kwargs, offset, state),
     do: {:error, Dialect.error("range takes 1 to 3 numbers", state.source, offset)}
+
+  defp tree_filter({:filter, name, input, args, kwargs}, offset, state) do
+    {name, args, kwargs} = filter(state.dialect, name, args, kwargs)
+
+    with {:ok, [input | args]} <- convert_all([input | args], offset, state),
+         {:ok, kwargs} <- convert_hash(kwargs, offset, state) do
+      case {name, args, kwargs} do
+        {"default", [fallback], []} ->
+          {:ok, {:default, input, fallback, :falsy}}
+
+        {"default", [fallback], [{"undefined", _}]} ->
+          {:ok, {:default, input, fallback, :missing}}
+
+        {"default", [fallback], [{"empty", _}]} ->
+          {:ok, {:default, input, fallback, :empty}}
+
+        _other ->
+          {:ok, Dialect.sub(name, [input | args], kwargs)}
+      end
+    end
+  end
 
   # Jinja's default replaces only a missing value, unless its second argument is true.
   defp filter(dialect, name, [fallback], kwargs)
@@ -1622,8 +1899,9 @@ defmodule Braces.Jinja do
 
   defp filter(_dialect, name, args, kwargs), do: {name, args, kwargs}
 
-  # Filters whose names differ from Braces.Filters'.
+  # Filters whose names differ from Braces.Jinja.Helpers'.
   defp filter_name(:twig, "raw"), do: "safe"
+  defp filter_name(_dialect, "forceescape"), do: "force_escape"
   defp filter_name(:twig, "url_encode"), do: "urlencode"
   defp filter_name(:tera, "date"), do: "strftime"
   defp filter_name(:tera, "truncate"), do: "truncate_after"

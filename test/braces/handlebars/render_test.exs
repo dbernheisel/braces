@@ -4,7 +4,7 @@ defmodule Braces.RenderTest do
 
   import ExUnit.CaptureLog
   import Braces.RenderCase
-  import Braces.Handlebars.Sigil
+  import Braces.Handlebars, only: :sigils
 
   @data %{
     "a" => 1,
@@ -91,7 +91,7 @@ defmodule Braces.RenderTest do
 
     test "objects decoded with decode_json/1 keep their order" do
       {:ok, data} =
-        Braces.Handlebars.decode_json(~s"""
+        Braces.decode_json(~s"""
         {"o": {"b": 1, "10": "ten", "a": {"k": "v"}, "b": 2, "9": "nine", "01": [1]},
          "e": {}, "length": 3, "items": [{"z": 1, "y": 2}, {"y": 3}]}
         """)
@@ -302,7 +302,7 @@ defmodule Braces.RenderTest do
       for {source, key, column} <- [{"x {{v.[0]}}", "0", 4}, {"x {{v.length}}", "length", 4}] do
         for template <- [
               Braces.Handlebars.compile!(source),
-              Code.eval_string("import Braces.Handlebars.Sigil; ~HBS#{inspect(source)}")
+              Code.eval_string("import Braces.Handlebars, only: :sigils; ~HBS#{inspect(source)}")
               |> elem(0)
             ] do
           assert {:error, error} = Braces.Handlebars.render(template, data)
@@ -340,7 +340,7 @@ defmodule Braces.RenderTest do
   end
 
   describe "API" do
-    test "render/3 takes a compiled template, a ~HBS template or an AST" do
+    test "render/3 takes a compiled template, a ~HBS template or parsed IR" do
       data = %{"name" => "Ana"}
       assert {:ok, iodata} = Braces.Handlebars.render(~HBS"Hi {{name}}", data)
       assert IO.iodata_to_binary(iodata) == "Hi Ana"
@@ -367,18 +367,18 @@ defmodule Braces.RenderTest do
                ~s("first" not defined in undefined - 2:19\n\n      {{#each items}}{{name.first}}{{/each}}\n                       ^)
 
       error =
-        assert_raise Braces.Handlebars.RenderError, fn ->
+        assert_raise Braces.RenderError, fn ->
           Braces.Handlebars.render!(template, %{"items" => [%{}]}, strict: true)
         end
 
       assert error.message =~ ~s("first" not defined)
     end
 
-    test "an AST has no source, so its errors have no caret" do
+    test "parsed IR keeps source for render errors" do
       assert {:error, error} =
                Braces.Handlebars.render(Braces.Handlebars.parse!("{{x}}"), %{}, strict: true)
 
-      assert error.message == ~s("x" not defined in data - 1:2)
+      assert error.message == ~s("x" not defined in data - 1:2\n\n    {{x}}\n      ^)
     end
 
     test "missing partials and unsupported decorators are errors at their position" do

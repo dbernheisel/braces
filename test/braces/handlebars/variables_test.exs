@@ -79,7 +79,7 @@ defmodule Braces.VariablesTest do
   end
 
   test "takes an AST and a ~HBS template" do
-    import Braces.Handlebars.Sigil
+    import Braces.Handlebars, only: :sigils
     assert Braces.Handlebars.variables(Braces.Handlebars.parse!("{{a.b}}")) == ["a.b"]
     assert Braces.Handlebars.variables(~HBS"{{a.b}}") == ["a.b"]
   end

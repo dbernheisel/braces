@@ -16,8 +16,17 @@ defmodule Braces.Handlebars do
       7
 
   Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
-  Keep the compiled template to render it again with new data.
-  Import `Braces.Handlebars` with `only: :sigils` to compile templates with your code using `~HBS`.
+  Keep the `Braces.Template` from `compile!/1` to render it again with new data.
+  Use `Braces.Handlebars` to compile `~HBS` templates with your module.
+
+  ## Paths and conditional blocks
+
+  Use a dotted path to reach a nested value. `#if` opens a conditional block,
+  `else` supplies the fallback, and `/if` closes it.
+
+      iex> source = "{{#if user.active}}Hi {{user.name}}{{else}}Welcome, guest{{/if}}"
+      iex> Braces.Handlebars.render_to_string(source, %{"user" => %{"name" => "Ada", "active" => true}})
+      {:ok, "Hi Ada"}
 
   ## Loops and empty states
 
@@ -37,7 +46,41 @@ defmodule Braces.Handlebars do
       ...> )
       {:ok, "<li>Tea</li>"}
 
-  See the [Phoenix](phoenix.md) and [Swoosh](swoosh.md) guides for integrations.
+  ## Combining layouts and inline partials
+
+  A partial block passes template content to a layout. Define an inline
+  partial inside it to fill a named slot in that layout.
+
+      iex> source = "{{#> layout}}{{#*inline \\"body\\"}}Hi {{name}}{{/inline}}{{/layout}}"
+      iex> Braces.Handlebars.render_to_string(source, %{"name" => "Ada"}, partials: %{"layout" => "<main>{{> body}}</main>"})
+      {:ok, "<main>Hi Ada</main>"}
+
+  ## Built-in helpers
+
+  See `Braces.Handlebars.Helpers` for runnable examples of the built-ins and
+  fallback hooks. `Braces.Handlebars.ConversionHelpers` lists the additional
+  operations available for converted templates. `Braces.SendGrid` documents
+  the helper pack for SendGrid dynamic templates.
+
+  ## Passing helpers
+
+  For a standalone sigil, pass a helper module to `use Braces.Handlebars`:
+
+      defmodule MyApp.EmailHelpers do
+        use Braces.Handlebars.Helpers
+        def shout(text, _options), do: String.upcase(text)
+      end
+
+      defmodule MyApp.Emails do
+        use Braces.Handlebars, helpers: MyApp.EmailHelpers
+
+        def welcome(data) do
+          Braces.Handlebars.to_iodata(~HBS"Hi {{shout name}}!", data)
+        end
+      end
+
+  With `%{name: "Ada"}`, `welcome/1` returns the iodata for `Hi ADA!`.
+  For a template loaded at runtime, pass `helpers:` to `render/3` or `to_iodata/3`.
 
   ## Further reading
 
@@ -47,37 +90,77 @@ defmodule Braces.Handlebars do
     * **Compiled templates**: `use Braces.Handlebars` with `embed_templates/2` or `~HBS`
       compiles templates into your module, as HEEx compiles `~H`. See
       [Compiled templates](compiled-templates.md).
-    * **Parsing**: `parse/2` gives the same AST as Handlebars.js's
-      [handlebars-parser](https://github.com/handlebars-lang/handlebars-parser), as
-      `Braces.Handlebars.AST` structs, and `to_string/1` prints it back. See
-      [Parser and AST](parser.md).
+    * **Parsing**: `parse/2` gives `Braces.IR`. See the [Parsing guide](parser.md).
     * **Liquid**: `to_liquid/1` converts to Liquid, as `Braces.convert/2` does.
+
+  ## Compatibility notes
+
+  Braces tests against Handlebars.js 4.7.10 for rendering and
+  @handlebars/parser 2.2.4 for parsing.
+
+  - Decorators other than `{{#*inline}}` are errors. A value called with arguments, like
+    `{{name "x"}}`, is `name is not a function`, where Handlebars.js reports a JavaScript
+    `TypeError` from its generated code. Functions in data aren't called as helpers.
+  - In strict mode, a missing value's error names the object it was looked up in `data`, where
+    Handlebars.js writes it as `[object Object]`: `"first_name" not defined in data`. Other
+    values are written as Handlebars.js writes them, as in `"first" not defined in undefined`.
+  - A missing value is `nil` to a helper, where Handlebars.js tells `undefined` from `null`.
+  - `#each` over a map can't follow the order keys were added in, since Elixir maps don't keep
+    it. It walks keys that are array indexes in numeric order, then the others sorted. Decode
+    JSON with `Braces.decode_json/1` to keep its order.
+  - `#with` and blocks only step into a new context, for `../`, when the value isn't equal to
+    the current one. Handlebars.js compares objects by identity, and we compare them by value,
+    so a block over an equal copy of the context doesn't add a level: in
+    `{{#with a}}{{#with ../b}}{{../k}}{{/with}}{{/with}}` with equal `a` and `b`, `../k` is
+    `a.k` in Handlebars.js and the root's `k` here.
+  - Output is joined as text. Handlebars.js joins a block's outputs with JavaScript's `+`, which
+    adds numbers: `{{{a}}}{{{b}}}` with 1 and 2 gives `3` there, and `12` here.
+  - Braces uses a port of @handlebars/parser 2.2.4. The parser bundled with
+    Handlebars.js 4.7.10 rejects a few templates 2.2.4 accepts (`{{a.0}}`, `{{(helper)}}`),
+    and strips the whitespace around a few `{{else if}}` chains differently.
+
+  ### Compatibility tests
+
+  The JavaScript corpus covers parsing, source locations, syntax errors, source
+  round trips, and rendering with helpers and partials. The compiled renderer
+  is checked against the same recorded output and against the interpreted
+  renderer with generated templates and data. The fixture is
+  `test/fixtures/handlebars_js_corpus.json`, regenerated by
+  `test/js/extract_handlebars_corpus.js`. The parser and AST fixture tests
+  also cover the upstream parser's own cases.
+
+  ## Phoenix template files
+
+  For templates stored as files in a Phoenix app, register the Handlebars engine in
+  `config/config.exs`:
+
+      config :phoenix_template, :template_engines, hbs: Braces.Handlebars.Phoenix.Engine
+
+  With Phoenix's `embed_templates "pages/*"`, `pages/welcome.html.hbs` becomes
+  `welcome/1`. Pass the template data as assigns. Helper calls in the file can use
+  functions defined in the Phoenix module with `def` or `defp`, or functions imported there.
+  See the [Phoenix guide](phoenix.md) for an example.
+  See the [Swoosh guide](swoosh.md) for email integration.
   """
 
-  import Kernel, except: [to_string: 1]
-
   alias Braces.Handlebars.{
-    AST,
     Compiler,
     Parser,
-    Renderer,
-    RenderError,
-    SafeString,
-    Source,
-    Template
+    Renderer
   }
 
-  alias Braces.Handlebars.WhitespaceControl
+  alias Braces.{RenderError, Template}
 
   @doc group: "Parsing"
   @doc """
-  Parses a Handlebars template into its AST, after whitespace control.
+  Parses a Handlebars template into `Braces.IR`, after whitespace control.
 
   Pass `ignore_standalone: true` to keep the lines around block, comment and partial tags
   alone on their line, as Handlebars.js's `ignoreStandalone` does.
 
-      iex> {:ok, ast} = Braces.Handlebars.parse("Hi {{name}}")
-      iex> [%Braces.Handlebars.AST.ContentStatement{value: "Hi "}, %Braces.Handlebars.AST.MustacheStatement{}] = ast.body
+      iex> {:ok, %Braces.IR{language: :handlebars}} = Braces.Handlebars.parse("Hi {{name}}")
+      iex> :ok
+      :ok
 
       iex> {:error, error} = Braces.Handlebars.parse("{{#if a}}{{/each}}")
       iex> error.description
@@ -86,14 +169,12 @@ defmodule Braces.Handlebars do
       "if doesn't match each - 1:3\\n\\n    {{#if a}}{{/each}}\\n       ^"
   """
   def parse(source, opts \\ []) when is_binary(source) do
-    with {:ok, program} <- Parser.parse(source) do
-      {:ok, WhitespaceControl.process(program, opts)}
-    end
+    Parser.parse(source, opts)
   end
 
   @doc group: "Parsing"
   @doc """
-  Like `parse/2`, raising `Braces.Handlebars.ParseError` when the template doesn't parse.
+  Like `parse/2`, raising `Braces.ParseError` when the template doesn't parse.
   """
   def parse!(source, opts \\ []) do
     case parse(source, opts) do
@@ -102,17 +183,10 @@ defmodule Braces.Handlebars do
     end
   end
 
-  @doc group: "Parsing"
-  @doc """
-  Parses a Handlebars template into its AST with no whitespace control: each
-  `Braces.Handlebars.AST.ContentStatement`'s `value` is the text as written.
-  """
-  def parse_without_processing(source) when is_binary(source), do: Parser.parse(source)
-
   @doc group: "Rendering"
   @doc """
-  Parses a template for `render/3`: a `Braces.Handlebars.Template` with its source and AST. Takes the
-  options of `parse/2`. A `~HBS` template (`Braces.Handlebars.Sigil`) is the same struct,
+  Parses a template for `render/3`: a `Braces.Template` with its source and rendering IR. Takes the
+  options of `parse/2`. A template from `sigil_HBS/2` is the same struct,
   parsed and compiled into Elixir code when your module compiles.
 
       iex> {:ok, template} = Braces.Handlebars.compile("Hi {{name}}")
@@ -120,12 +194,14 @@ defmodule Braces.Handlebars do
       {:ok, "Hi Ana"}
   """
   def compile(source, opts \\ []) when is_binary(source) do
-    with {:ok, ast} <- parse(source, opts), do: {:ok, %Template{source: source, ast: ast}}
+    with {:ok, ir} <- parse(source, opts) do
+      {:ok, %Template{language: :handlebars, source: source, template: ir}}
+    end
   end
 
   @doc group: "Rendering"
   @doc """
-  Like `compile/2`, raising `Braces.Handlebars.ParseError` when the template doesn't parse.
+  Like `compile/2`, raising `Braces.ParseError` when the template doesn't parse.
   """
   def compile!(source, opts \\ []) do
     case compile(source, opts) do
@@ -138,8 +214,8 @@ defmodule Braces.Handlebars do
   @doc """
   Renders a template with `data`, as Handlebars.js 4.7.10 renders it, to iodata.
 
-  Takes a `Braces.Handlebars.Template`, from `compile/2` or `~HBS`, or an AST from `parse/2`.
-  A template from `compile/2`, or an AST, is read as it renders: nothing is compiled to code and
+  Takes source, a `Braces.Template` from `compile/2` or `~HBS`, or IR from `parse/2`.
+  A template from `compile/2`, or parsed IR, is read as it renders: nothing is compiled to code and
   no atoms are created. A `~HBS` template runs the code compiled from it, which renders
   the same.
 
@@ -148,7 +224,7 @@ defmodule Braces.Handlebars do
     * a path looks up each key in maps, then in struct fields; a key is tried as a string
       first, then as an atom that already exists, so decoded JSON and atom-keyed maps both
       work. Lists have `length` and indexes (`items.[0]`), and strings have `length`;
-    * a list of `{key, value}` tuples with string keys, as `decode_json/1` gives, is an object
+    * a list of `{key, value}` tuples with string keys, as `Braces.decode_json/1` gives, is an object
       whose keys keep their order;
     * `false`, `nil`, `""`, `0` and `[]` are false in `#if` and `#unless` (`includeZero=true`
       counts `0` as true), and all but `0` are empty in `#with`;
@@ -171,8 +247,8 @@ defmodule Braces.Handlebars do
     * `data: %{...}` adds `@` variables, as Handlebars.js's `data` runtime option does;
     * `helpers:` adds helpers: a module that uses `Braces.Handlebars.Helpers`, a map of names to
       functions, or a list of them (see `Braces.Handlebars.Helpers`);
-    * `partials: %{name => partial}` adds partials, each a `Braces.Handlebars.Template` from
-      `~HBS` or `compile/2`, so it's checked before it renders. An AST or source text is
+    * `partials: %{name => partial}` adds partials, each a `Braces.Template` from
+      `~HBS` or `compile/2`, so it's checked before it renders. Parsed IR or source text is
       taken too, but source is only parsed when a render calls it. `{{#*inline}}` partials take
       the place of these in their block.
 
@@ -186,7 +262,7 @@ defmodule Braces.Handlebars do
       ...> )
       {:ok, "Hi ADA"}
 
-  Returns `{:error, %Braces.Handlebars.RenderError{}}` with the line and column of what failed.
+  Returns `{:error, %Braces.RenderError{}}` with the line and column of what failed.
 
       iex> template = Braces.Handlebars.compile!("{{#each items}}<li>{{name}}</li>{{else}}None{{/each}}")
       iex> {:ok, iodata} = Braces.Handlebars.render(template, %{"items" => [%{"name" => "Tea & cake"}]})
@@ -199,15 +275,41 @@ defmodule Braces.Handlebars do
   """
   def render(template, data, opts \\ [])
 
-  def render(%Template{render: render, source: source, ast: ast}, data, opts) do
+  def render(source, data, opts) when is_binary(source) do
+    {compile_opts, opts} = Keyword.split(opts, [:ignore_standalone])
+    with {:ok, template} <- compile(source, compile_opts), do: render(template, data, opts)
+  end
+
+  def render(
+        %Template{
+          language: :handlebars,
+          source: source,
+          render_options: defaults,
+          template: %Braces.IR{render: render} = ir
+        },
+        data,
+        opts
+      ) do
     if render, do: no_module_options!(opts)
+    opts = template_options(defaults, opts)
 
     if compiled?(render),
       do: __render__(render, source, data, opts),
-      else: __render__(ast, source, data, opts ++ compiling_module_options(render))
+      else: __render__(ir, source, data, opts ++ compiling_module_options(render))
   end
 
-  def render(%AST.Program{} = ast, data, opts), do: __render__(ast, nil, data, opts)
+  def render(%Braces.IR{language: :handlebars} = ir, data, opts),
+    do: __render__(ir, ir.source, data, opts)
+
+  defp template_options([], opts), do: opts
+
+  defp template_options(defaults, opts) do
+    Keyword.merge(defaults, opts, fn
+      :helpers, defaults, overrides -> List.wrap(defaults) ++ List.wrap(overrides)
+      :partials, defaults, overrides when is_map(overrides) -> Map.merge(defaults, overrides)
+      _key, _default, override -> override
+    end)
+  end
 
   defp compiling_module_options(nil), do: []
 
@@ -221,10 +323,6 @@ defmodule Braces.Handlebars do
       _not_compiling -> []
     end
   end
-
-  @doc false
-  # Whether a template renders with code compiled from it, which takes no helpers or partials.
-  def __compiled__?(%Template{render: render}), do: compiled?(render)
 
   defp compiled?(nil), do: false
 
@@ -280,7 +378,7 @@ defmodule Braces.Handlebars do
 
   @doc group: "Rendering"
   @doc """
-  Like `render/3`, raising `Braces.Handlebars.RenderError` when the template can't be rendered.
+  Like `render/3`, raising `Braces.RenderError` when the template can't be rendered.
   """
   def render!(template, data, opts \\ []) do
     case render(template, data, opts) do
@@ -294,7 +392,7 @@ defmodule Braces.Handlebars do
   Like `render/3`, returning iodata on success. The output can be passed directly
   to functions that accept iodata, such as `IO.binwrite/2`.
   """
-  @spec to_iodata(%Template{} | %AST.Program{}, term, keyword) ::
+  @spec to_iodata(Template.t() | Braces.IR.t() | String.t(), term, keyword) ::
           {:ok, iodata} | {:error, Exception.t()}
   def to_iodata(template, data, opts \\ []), do: render(template, data, opts)
 
@@ -306,66 +404,109 @@ defmodule Braces.Handlebars do
     with {:ok, iodata} <- render(template, data, opts), do: {:ok, IO.iodata_to_binary(iodata)}
   end
 
-  @doc group: "Rendering"
-  @doc """
-  Decodes JSON for `render/3`, keeping each object's keys in the order they're written, which
-  Elixir maps don't keep. An object is a list of `{key, value}` tuples, which `render/3` reads
-  as an object, so `#each` walks it as Handlebars.js does. A key written twice keeps its first
-  place and its last value, as `JSON.parse` does. An empty object is `%{}`, since `[]` is an
-  empty array. Errors are those of `JSON.decode/1`.
-
-      iex> Braces.Handlebars.decode_json(~s({"b": 1, "a": {"c": [true, null]}, "e": {}, "b": 2}))
-      {:ok, [{"b", 2}, {"a", [{"c", [true, nil]}]}, {"e", %{}}]}
-
-      iex> Braces.Handlebars.decode_json(~s({"a": 1}x))
-      {:error, {:invalid_byte, 8, ?x}}
-  """
-  def decode_json(json) when is_binary(json) do
-    case JSON.decode(json, :ok, object_finish: &object_finish/2) do
-      {decoded, :ok, rest} ->
-        if json_whitespace?(rest),
-          do: {:ok, decoded},
-          else: {:error, {:invalid_byte, byte_size(json) - byte_size(rest), :binary.at(rest, 0)}}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
-
-  defp json_whitespace?(<<char, rest::binary>>) when char in ~c" \t\n\r",
-    do: json_whitespace?(rest)
-
-  defp json_whitespace?(rest), do: rest == ""
-
-  defp object_finish([], old_acc), do: {%{}, old_acc}
-
-  defp object_finish(reversed_pairs, old_acc) do
-    pairs = Enum.reverse(reversed_pairs)
-    values = Map.new(pairs)
-
-    pairs =
-      if map_size(values) == length(pairs),
-        do: pairs,
-        else: for({key, _value} <- pairs, uniq: true, do: {key, Map.fetch!(values, key)})
-
-    {pairs, old_acc}
-  end
+  @doc false
+  defdelegate decode_json(json), to: Braces
 
   @doc group: "Compiled templates"
   @doc """
-  The `~HBS` sigil, described in `Braces.Handlebars.Sigil`. Import it with
-  `import Braces.Handlebars, only: :sigils`; `use Braces.Handlebars` imports it too.
+  The `~HBS` sigil: a Handlebars template compiled with your code, as HEEx compiles
+  `~H`. It gives a `Braces.Template` with a generated render function, so
+  `Braces.Handlebars.render/3` runs that code directly. A path such
+  as `{{user.name}}` looks up `:user` and `:name` in atom-keyed data without converting strings
+  to atoms. It renders exactly as a template from `Braces.Handlebars.compile/2` does.
+
+      iex> import Braces.Handlebars, only: :sigils
+      iex> template = ~HBS"Hi {{first_name}}!"
+      iex> to_string(template)
+      "Hi {{first_name}}!"
+      iex> Braces.Handlebars.render_to_string(template, %{first_name: "Ana"})
+      {:ok, "Hi Ana!"}
+
+  In a module that uses `Braces.Handlebars`, the template calls the helpers and partials that
+  `use Braces.Handlebars` gives (see `Braces.Handlebars.__using__/1`); elsewhere it has none. A template that
+  doesn't parse, or that can't render whatever its data, such as `{{#if}}` without its
+  argument, a decorator, or a helper or partial that isn't defined, raises a `CompileError` at
+  its line in your file. The
+  message gives the line and column in the template, then the template's line with a caret
+  under the error:
+
+      # lib/my_app/email.ex, line 3
+      ~HBS\"\"\"
+      {{#if member}}
+        Welcome back
+      {{/unless}}
+      \"\"\"
+      # ** (CompileError) lib/my_app/email.ex:4: Handlebars template error: if doesn't match unless - 1:3
+      #
+      #     {{#if member}}
+      #        ^
+
+  In a module, each template's code is a hidden function of the module, named after a hash of
+  that code, so the template can be kept in a module attribute. While the module compiles,
+  before that function exists, such as in `@preview Braces.Handlebars.render!(@template, data)`,
+  `Braces.Handlebars.render/3` interprets the template's IR. An earlier version of the module that
+  is still loaded, as after IEx's `r/1`, only has that function for the same template. Outside
+  a module, such as in IEx, the code is an anonymous function.
   """
-  defmacro sigil_HBS(source, modifiers) do
+
+  defmacro sigil_HBS({:<<>>, meta, [source]}, _modifiers) when is_binary(source) do
+    line = __line__(meta, __CALLER__)
+    module = __CALLER__.module
+
+    {ir, function} =
+      Compiler.compile!(source, __CALLER__.file, line, __env__(module))
+
+    register_inline_names(module, ir)
+    __template__(source, ir, function, __CALLER__)
+  end
+
+  @doc false
+  # The line in the caller's file of each line of a sigil's template.
+  def __line__(meta, caller) do
+    first_line = if Keyword.has_key?(meta, :indentation), do: 1, else: 0
+    &(caller.line + first_line + &1 - 1)
+  end
+
+  # A `Braces.Template` whose render function is compiled into the caller.
+  defp __template__(source, ir, {args, body}, caller) do
+    module = caller.module
+
+    render =
+      if module && Module.open?(module) do
+        name = define(module, args, body)
+        quote do: &(unquote(module).unquote(name) / 2)
+      else
+        quote do: fn unquote_splicing(args) -> unquote(body) end
+      end
+
     quote do
-      require Braces.Handlebars.Sigil
-      Braces.Handlebars.Sigil.sigil_HBS(unquote(source), unquote(modifiers))
+      %Template{
+        language: :handlebars,
+        source: unquote(source),
+        template: %{unquote(Macro.escape(ir)) | render: unquote(render)}
+      }
     end
   end
 
-  @doc group: "Compiled templates"
+  defp define(module, args, body) do
+    unless Module.has_attribute?(module, :braces_templates) do
+      Module.register_attribute(module, :braces_templates, accumulate: true)
+      ensure_before_compile(module)
+    end
+
+    hash =
+      {args, body} |> :erlang.term_to_binary() |> :erlang.md5() |> Base.encode16(case: :lower)
+
+    name = :"__handlebars_template_#{hash}__"
+
+    unless List.keymember?(Module.get_attribute(module, :braces_templates), name, 0),
+      do: Module.put_attribute(module, :braces_templates, {name, args, body})
+
+    name
+  end
+
   @doc """
-  Imports `embed_templates/2` and the `~HBS` sigil (`Braces.Handlebars.Sigil`), and gives the
+  Imports `embed_templates/2` and the `~HBS` sigil (`sigil_HBS/2`), and gives the
   module's templates their helpers and partials.
 
       defmodule MyApp.Emails do
@@ -412,16 +553,16 @@ defmodule Braces.Handlebars do
 
     Module.register_attribute(module, :braces_inline_names, accumulate: true)
     Module.register_attribute(module, :braces_partial_refs, accumulate: true)
+    ensure_before_compile(module)
     partial_env = Compiler.env(helpers, :any)
     functions = Enum.map(partials, &partial_function(&1, names, partial_env, module))
     requires = for helper <- helper_modules, do: quote(do: require(unquote(helper)))
 
     quote do
-      import Braces.Handlebars, only: [embed_templates: 1, embed_templates: 2]
-      import Braces.Handlebars.Sigil
+      import Braces.Handlebars, only: [embed_templates: 1, embed_templates: 2, sigil_HBS: 2]
       unquote_splicing(requires)
       Module.register_attribute(__MODULE__, :braces_embeds, accumulate: true)
-      @before_compile Braces.Handlebars
+
       unquote_splicing(
         for embed <- partial_embeds,
             do: quote(do: @braces_embeds(unquote(Macro.escape(embed))))
@@ -454,12 +595,12 @@ defmodule Braces.Handlebars do
     do: raise(ArgumentError, "use Braces.Handlebars takes partials: as a string pattern")
 
   defp partial_function({name, path, source}, names, env, module) do
-    {ast, {args, body}} = Compiler.compile!(source, path, & &1, env)
+    {ir, {args, body}} = Compiler.compile!(source, path, & &1, env)
 
-    for {partial, loc} <- Compiler.unknown_partials(ast, names),
+    for {partial, loc} <- Compiler.unknown_partials(ir, names),
         do: Module.put_attribute(module, :braces_partial_refs, {partial, loc, path, source})
 
-    register_inline_names(module, ast)
+    register_inline_names(module, ir)
 
     quote do
       @external_resource unquote(path)
@@ -484,9 +625,9 @@ defmodule Braces.Handlebars do
   end
 
   @doc false
-  def register_inline_names(module, ast) do
+  def register_inline_names(module, ir) do
     if module && Module.open?(module) && Module.has_attribute?(module, :braces_inline_names) do
-      for name <- Compiler.inline_names(ast),
+      for name <- Compiler.inline_names(ir),
           do: Module.put_attribute(module, :braces_inline_names, name)
     end
   end
@@ -496,7 +637,7 @@ defmodule Braces.Handlebars do
   Compiles each Handlebars file that matches `pattern` into a function of your module, named
   after the file up to its first dot: `emails/welcome.hbs` becomes `welcome(data, opts \\\\ [])`,
   which renders it to iodata as `render!/3` does, running code compiled from the template as
-  `~HBS` does, so what can't be rendered raises a `Braces.Handlebars.RenderError`. It renders in
+  `~HBS` does, so what can't be rendered raises a `Braces.RenderError`. It renders in
   strict mode unless you pass `strict: false`: a missing value is an error. It takes the other
   options of `render/3` too. This is the signature of the functions Phoenix's `embed_templates`
   defines. Call it after `use Braces.Handlebars`.
@@ -549,15 +690,15 @@ defmodule Braces.Handlebars do
 
   defp embed_template(name, path, env, caller) do
     source = File.read!(path)
-    {ast, {args, body}} = Compiler.compile!(source, path, & &1, env)
-    register_inline_names(caller.module, ast)
+    {ir, {args, body}} = Compiler.compile!(source, path, & &1, env)
+    register_inline_names(caller.module, ir)
     render = :"__handlebars_#{name}__"
 
     quote do
       @external_resource unquote(path)
       @doc """
       Renders `#{unquote(Path.basename(path))}` with `data` to iodata, in strict mode unless
-      `opts` has `strict: false`. Raises `Braces.Handlebars.RenderError`. See `Braces.Handlebars.embed_templates/2`.
+      `opts` has `strict: false`. Raises `Braces.RenderError`. See `Braces.Handlebars.embed_templates/2`.
       """
       def unquote(name)(data, opts \\ []) do
         template = &(unquote(Macro.var(render, nil)) / 2)
@@ -573,13 +714,33 @@ defmodule Braces.Handlebars do
     end
   end
 
+  defp ensure_before_compile(module) do
+    unless Module.get_attribute(module, :braces_before_compile) do
+      Module.put_attribute(module, :braces_before_compile, true)
+      Module.put_attribute(module, :before_compile, __MODULE__)
+    end
+  end
+
   @doc false
   defmacro __before_compile__(env) do
-    check_partial_refs!(env.module)
-    embeds = Module.get_attribute(env.module, :braces_embeds)
+    module = env.module
 
-    if embeds != [] do
-      quote do
+    if Module.has_attribute?(module, :braces_partial_refs), do: check_partial_refs!(module)
+
+    templates =
+      for {name, args, body} <- Module.get_attribute(module, :braces_templates, []) do
+        quote do
+          @doc false
+          def unquote(name)(unquote_splicing(args)), do: unquote(body)
+        end
+      end
+
+    embeds = Module.get_attribute(module, :braces_embeds, [])
+
+    quote do
+      unquote_splicing(templates)
+
+      if unquote(embeds != []) do
         @doc false
         def __mix_recompile__? do
           Enum.any?(unquote(Macro.escape(embeds)), fn {root, pattern, hash} ->
@@ -600,15 +761,8 @@ defmodule Braces.Handlebars do
     end
   end
 
-  @doc group: "Escaping"
-  @doc """
-  Marks text as safe, so `render/3` writes it without escaping, even in `{{value}}`.
-
-      iex> template = Braces.Handlebars.compile!("{{link}}")
-      iex> Braces.Handlebars.render_to_string(template, %{link: Braces.Handlebars.safe(~s(<a href="/">Home</a>))})
-      {:ok, ~s(<a href="/">Home</a>)}
-  """
-  def safe(iodata), do: %SafeString{value: iodata}
+  @doc false
+  defdelegate safe(iodata), to: Braces.HTML
 
   @doc group: "Parsing"
   @doc """
@@ -640,7 +794,12 @@ defmodule Braces.Handlebars do
   read in the context they're in. In a section, `{{#items}}{{name}}{{/items}}`, names are listed
   under the section's value, `items.name`, though for a list Handlebars reads each element.
   """
-  def variables(template, opts \\ []), do: Braces.Handlebars.Variables.find(template, opts)
+  def variables(template, opts \\ [])
+
+  def variables(%Template{render_options: defaults} = template, opts),
+    do: Braces.Handlebars.Variables.find(template, template_options(defaults, opts))
+
+  def variables(template, opts), do: Braces.Handlebars.Variables.find(template, opts)
 
   @doc group: "Escaping"
   @doc """
@@ -660,6 +819,7 @@ defmodule Braces.Handlebars do
   Pass the helpers you render with as `helpers:`, as `render/3` takes them, so their block
   calls, `{{{helper}}}`, and a custom `helperMissing` or `blockHelperMissing` are listed. Partials
   aren't followed: check the ones people write on their own.
+  Pass `no_escape: true` if you render with escaping disabled.
 
   The template's own text is HTML too, so a template that writes no unescaped value can still
   have a `<script>`. Render templates you don't trust where their HTML can't do harm, such as an
@@ -673,7 +833,16 @@ defmodule Braces.Handlebars do
       iex> Braces.Handlebars.unescaped_outputs(Braces.Handlebars.compile!("{{#if a}}{{b}}{{/if}}"))
       []
   """
-  def unescaped_outputs(template, opts \\ []),
+  def unescaped_outputs(template, opts \\ [])
+
+  def unescaped_outputs(%Template{render_options: defaults} = template, opts),
+    do:
+      Braces.Handlebars.Unescaped.find(
+        template,
+        template_options(Keyword.take(defaults, [:helpers, :no_escape]), opts)
+      )
+
+  def unescaped_outputs(template, opts),
     do: Braces.Handlebars.Unescaped.find(template, opts)
 
   @doc group: "Escaping"
@@ -686,38 +855,33 @@ defmodule Braces.Handlebars do
   """
   def escape(value), do: value |> Renderer.escape() |> IO.iodata_to_binary()
 
-  @doc group: "Parsing"
-  @doc """
-  Prints an AST as Handlebars source.
-
-  The text is printed as it is in the AST, so print what `parse_without_processing/1` gives, or
-  an AST you built: printing what `parse/2` gives and parsing the result would apply whitespace
-  control twice. Raises `ArgumentError` for an AST that no source parses to, such as text
-  ending in `{` right before a tag.
-
-      iex> Braces.Handlebars.to_string(Braces.Handlebars.parse!("{{#if a}}{{b}}{{else}}\\{{c}}{{/if}}"))
-      "{{#if a}}{{b}}{{else}}\\{{c}}{{/if}}"
-  """
-  def to_string(%Braces.Handlebars.AST.Program{} = program), do: Source.print(program)
-
   @doc group: "Converting"
   @doc """
-  Reads Handlebars, its source or its AST, into a `Braces.IR`, for `Braces.convert/2`.
+  Projects Handlebars source, parsed IR, or a compiled template into portable
+  `Braces.IR` for `Braces.convert/2`.
   `{{name}}` is a value; give `helpers:`, the names of the helpers your template calls without
   arguments, for `{{helper}}` to be a call.
   """
-  def to_ir(source_or_ast, opts \\ [])
+  def to_ir(template, opts \\ [])
 
   def to_ir(source, opts) when is_binary(source) do
-    with {:ok, ast} <- parse(source), do: to_ir(ast, opts)
+    with {:ok, ir} <- parse(source), do: to_ir(ir, opts)
   end
 
-  def to_ir(%Braces.Handlebars.AST.Program{} = ast, opts),
-    do: Braces.Handlebars.ToIR.convert(ast, opts)
+  def to_ir(%Braces.IR{language: :handlebars} = ir, opts), do: to_conversion_ir(ir, opts)
+
+  def to_ir(%Template{language: :handlebars, template: %Braces.IR{} = ir}, opts),
+    do: to_conversion_ir(ir, opts)
+
+  defp to_conversion_ir(ir, opts) do
+    with {:ok, portable} <- Braces.Handlebars.ToIR.convert(ir, opts) do
+      {:ok, Braces.IR.output_escaping(portable, Keyword.get(opts, :escape, true))}
+    end
+  end
 
   @doc group: "Converting"
   @doc """
-  Writes a `Braces.IR` as Handlebars source, with the `Braces.Filters` helpers for what
+  Writes a `Braces.IR` as Handlebars source, with the `Braces.Handlebars.ConversionHelpers` helpers for what
   Handlebars has no syntax for, or gives a `Braces.ConversionError` for what Handlebars can't
   say, such as variables.
   """
@@ -725,10 +889,10 @@ defmodule Braces.Handlebars do
 
   @doc group: "Liquid"
   @doc """
-  Converts a Handlebars AST, as `parse/2` gives it, to a Liquid template that renders as
+  Converts Handlebars source or parsed IR to a Liquid template that renders as
   Handlebars.js renders the Handlebars, by way of `Braces.IR`: variables, paths, `#if`,
   `#unless`, `#each` and `#with` with `{{else}}`, `@index`, `@first`, `@last` and `@key` in
-  `#each`, partials and layouts, and the `Braces.Filters` helpers that Liquid has filters
+  `#each`, partials and layouts, and the `Braces.Handlebars.ConversionHelpers` helpers that Liquid has filters
   for, such as `upper`, `add` and `eq`. Anything else, such as other helpers or `{{^…}}`, is
   a `Braces.ConversionError` with its line and column. `Braces.convert/2` converts to Liquid
   from the other languages.
@@ -749,8 +913,8 @@ defmodule Braces.Handlebars do
       iex> error.message
       "A partial with a context or arguments, or a dynamic name, isn't supported on line 2, column 0"
   """
-  def to_liquid(%Braces.Handlebars.AST.Program{} = program) do
-    with {:ok, ir} <- Braces.Handlebars.ToIR.convert(program),
+  def to_liquid(template) do
+    with {:ok, ir} <- to_ir(template),
          do: Braces.Liquid.FromIR.print(ir)
   end
 

@@ -56,6 +56,9 @@ defmodule Braces.Jinja.FromIR do
   defp statements(body, state), do: Enum.map(body, &statement(&1, state))
 
   # A statement's place in the source, for errors.
+  defp statement({:django_cycle, _, _, _, _, _}, _state),
+    do: unsupported("Django cycle can't be converted")
+
   defp statement({:at, loc, statement}, state) do
     statement(statement, state)
   catch
@@ -362,6 +365,16 @@ defmodule Braces.Jinja.FromIR do
       _dialect -> "{{ super() }}"
     end
   end
+
+  defp statement({:partial, name, _indent}, _state) when not is_binary(name),
+    do: unsupported("A dynamic Mustache partial can't be converted")
+
+  defp statement(instruction, _state)
+       when elem(instruction, 0) in [:mustache_parent, :mustache_block],
+       do: unsupported("Mustache inheritance through runtime partials can't be converted")
+
+  defp statement({:partial, name, _indent}, _state),
+    do: unsupported("Runtime partial #{name} can't be converted")
 
   defp statement({:include, name, bindings, scope}, state) do
     name = expression(name, state)
@@ -752,6 +765,9 @@ defmodule Braces.Jinja.FromIR do
 
   ## Expressions
 
+  defp expression({:django_library_call, name, _target, _args}, _state),
+    do: unsupported("The Django library member #{inspect(name)} can't be converted")
+
   defp expression({:literal, value}, state), do: literal(value, state)
 
   defp expression({:path, base, segments}, state) do
@@ -768,6 +784,9 @@ defmodule Braces.Jinja.FromIR do
 
         {:local, name} ->
           Map.get(state.locals, name) || name
+
+        :search when state.contexts == [nil] ->
+          nil
 
         :search ->
           unsupported(
@@ -1062,6 +1081,23 @@ defmodule Braces.Jinja.FromIR do
   defp expression({:call, "sort", [input], kwargs}, state),
     do: [group(expression(input, state), state), sort(kwargs, state)]
 
+  defp expression({:call, "force_escape", [input], []}, %{dialect: dialect} = state)
+       when dialect in [:django, :jinja, :hubl, :nunjucks] do
+    name = if dialect == :django, do: "force_escape", else: "forceescape"
+    [group(expression(input, state), state), "|", name]
+  end
+
+  defp expression({:call, "force_escape", _args, _kwargs}, state),
+    do: unsupported("#{name(state)} has no equivalent for forced HTML escaping")
+
+  defp expression({:call, name, [input], []}, %{dialect: dialect} = state)
+       when name == "liquid_escape" and dialect in [:jinja, :hubl],
+       do: expression({:call, "force_escape", [input], []}, state)
+
+  defp expression({:call, name, _args, _kwargs}, state)
+       when name in ["liquid_escape", "liquid_escape_once"],
+       do: unsupported("#{name(state)} has no equivalent for Liquid's #{name} filter")
+
   defp expression({:call, name, [input | args], kwargs}, state) do
     [group(expression(input, state), state), filter(name, args, kwargs, state)]
   end
@@ -1101,7 +1137,7 @@ defmodule Braces.Jinja.FromIR do
 
   defp inline_if(_v, _test, _f, state), do: unsupported("#{name(state)} has no inline if")
 
-  # The Braces.Filters name of a filter in each dialect, and Tera's keyword arguments.
+  # The Braces.Handlebars.ConversionHelpers name of a filter in each dialect, and Tera's keyword arguments.
   defp filter(name, args, kwargs, %{dialect: :tera} = state) do
     {name, keys} =
       case name do
@@ -1207,6 +1243,7 @@ defmodule Braces.Jinja.FromIR do
   end
 
   defp filter_name("urlencode", %{dialect: :twig}), do: "url_encode"
+  defp filter_name("safe", %{dialect: :twig}), do: "raw"
 
   defp filter_name("strftime", %{dialect: dialect}) when dialect != :tera,
     do: unsupported_filter("strftime", dialect)
@@ -1217,7 +1254,10 @@ defmodule Braces.Jinja.FromIR do
   defp filter_name(name, _state), do: name
 
   defp unsupported_filter(name, dialect),
-    do: unsupported("#{name(%{dialect: dialect})} has no filter like Braces.Filters' #{name}")
+    do:
+      unsupported(
+        "#{name(%{dialect: dialect})} has no filter like Braces.Handlebars.ConversionHelpers' #{name}"
+      )
 
   defp test_name("none", %{dialect: :twig}), do: "null"
   defp test_name("js_iterable", %{dialect: :nunjucks}), do: "iterable"

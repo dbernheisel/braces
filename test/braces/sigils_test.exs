@@ -41,6 +41,8 @@ defmodule Braces.SigilsTest do
 
   test "each language's sigil compiles a template that Braces.render/3 renders" do
     for {language, template} <- Templates.all() do
+      assert %Braces.Template{language: ^language, template: %Braces.IR{}} = template
+
       expected =
         if language in [:handlebars, :mustache, :mustachio], do: "&lt;a&gt;", else: "&lt;A&gt;"
 
@@ -73,7 +75,7 @@ defmodule Braces.SigilsTest do
     assert {:ok, "A [&#34;echo&#34;" <> _} =
              Braces.render_to_string(template, %{"x" => "a"}, helpers: Braces.EchoHelpers)
 
-    assert {:error, %Braces.ConversionError{}} =
+    assert {:error, %Braces.ParseError{}} =
              Braces.HubL.compile("{% trans %}{% endtrans %}")
 
     assert {:ok, "1"} =

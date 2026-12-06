@@ -10,10 +10,9 @@ if Code.ensure_loaded?(Phoenix.Template) do
     Then `embed_templates "emails/*"` turns `emails/welcome.html.jinja` into a `welcome/1`
     function, whose assigns are the template's data: `{{ first_name }}` reads `@first_name`.
 
-    The file is converted with `Braces.Jinja.convert/2` and compiled with your module, with the
-    `Braces.Filters` helpers, so a template that doesn't convert, or that uses a filter
-    `Braces.Filters` doesn't have, raises a `CompileError`. A missing value renders nothing, as
-    in Jinja.
+    The file is compiled with your module. Filters can use the built-in `Braces.Jinja.Helpers`,
+    functions imported into the module, and local functions defined with `def` or `defp`.
+    A missing value renders nothing, as in Jinja.
 
     In an HTML format, values are HTML-escaped, except with `|safe`, and the result is safe HTML
     that Phoenix doesn't escape again. In other formats, such as `welcome.text.jinja`, values
@@ -24,6 +23,6 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     @impl true
     def compile(path, name),
-      do: Braces.Phoenix.compile(path, name, Braces.Jinja, "Jinja", [Braces.Filters])
+      do: Braces.Phoenix.compile(path, name, Braces.Jinja, "Jinja")
   end
 end

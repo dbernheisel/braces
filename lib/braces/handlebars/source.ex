@@ -1,14 +1,15 @@
 defmodule Braces.Handlebars.Source do
   @moduledoc false
 
-  alias Braces.Handlebars.{AST, Printer}
+  alias Braces.Handlebars.Renderer
+  alias Braces.IR
 
   @literal_words ~w(true false null undefined this)
 
-  def print(%AST.Program{} = program), do: IO.iodata_to_binary(body(program.body, :eof))
+  def print(%IR{} = program), do: IO.iodata_to_binary(body(program.body, :eof))
 
   defp body(statements, ending) do
-    statements = Enum.reject(statements, &match?(%AST.ContentStatement{value: ""}, &1))
+    statements = Enum.reject(statements, &empty_text?/1)
 
     {printed, _previous} =
       statements
@@ -21,9 +22,20 @@ defmodule Braces.Handlebars.Source do
     printed
   end
 
-  defp statement(%AST.ContentStatement{value: value} = content, previous, following) do
+  defp empty_text?({:text, ""}), do: true
+  defp empty_text?({:text, "", _source}), do: true
+  defp empty_text?(_), do: false
+
+  defp statement({:text, value, _source}, previous, following),
+    do: statement({:text, value}, previous, following)
+
+  defp statement({:comment, value, strip, original, _loc}, previous, following),
+    do: statement({:comment, value, strip, original}, previous, following)
+
+  defp statement({:text, value} = content, previous, following) do
     if String.starts_with?(value, "}") and previous != nil and
-         not match?(%AST.CommentStatement{}, previous) do
+         not match?({:comment, _, _, _}, previous) and
+         not match?({:comment, _, _, _, _}, previous) do
       unprintable(content, "text starting with } right after a tag")
     end
 
@@ -40,8 +52,12 @@ defmodule Braces.Handlebars.Source do
     [escaped, ending(content, last, following)]
   end
 
+  defp statement({:comment, _value, _strip, original}, _previous, _following)
+       when is_binary(original),
+       do: original
+
   defp statement(
-         %AST.CommentStatement{value: value, strip: strip} = comment,
+         {:comment, value, strip, nil} = comment,
          _previous,
          _following
        ) do
@@ -62,41 +78,41 @@ defmodule Braces.Handlebars.Source do
   end
 
   defp statement(
-         %AST.MustacheStatement{escaped: true, strip: strip} = mustache,
+         {:output, %{strip: strip} = mustache, true},
          _previous,
          _following
        ),
        do: [open(strip), call(mustache), close(strip)]
 
-  defp statement(%AST.MustacheStatement{strip: strip} = mustache, _previous, _following),
+  defp statement({:output, %{strip: strip} = mustache, false}, _previous, _following),
     do: [open(strip), "{", call(mustache), "}", close(strip)]
 
-  defp statement(%AST.Decorator{strip: strip} = decorator, _previous, _following),
+  defp statement({:decorator, %{strip: strip} = decorator}, _previous, _following),
     do: [open(strip), "*", call(decorator), close(strip)]
 
-  defp statement(%AST.PartialStatement{strip: strip} = partial, _previous, _following),
-    do: [open(strip), "> ", partial_call(partial), close(strip)]
+  defp statement({:partial_call, %{strip: strip} = partial, _indent}, _previous, _following),
+    do: [open(strip), "> ", call(partial), close(strip)]
 
-  defp statement(%AST.PartialBlockStatement{} = partial, _previous, _following) do
+  defp statement({:partial_block_call, partial, program, _inlines}, _previous, _following) do
     [
       open(partial.open_strip),
       "#> ",
-      partial_call(partial),
+      call(partial),
       close(partial.open_strip),
-      program(partial.program),
+      program(program),
       open(partial.close_strip),
       "/",
-      expression(partial.name),
+      expression(partial.original),
       close(partial.close_strip)
     ]
   end
 
   defp statement(
-         %AST.BlockStatement{inverse: nil, inverse_strip: %{}, program: program} = block,
+         {:block_call, %{raw?: true} = block, program, :noop},
          _previous,
          _following
        ) do
-    text = Enum.map_join(program.body, & &1.value)
+    text = Enum.map_join(program.body, &elem(&1, 1))
 
     depth =
       ~r/\{\{\{\{(\/?)/
@@ -110,17 +126,17 @@ defmodule Braces.Handlebars.Source do
     if depth != 0,
       do: unprintable(block, "a raw block with an unbalanced {{{{")
 
-    ["{{{{", call(block), "}}}}", text, "{{{{/", expression(block.path), "}}}}"]
+    ["{{{{", call(block), "}}}}", text, "{{{{/", expression(block.original), "}}}}"]
   end
 
-  defp statement(%struct{} = block, _previous, _following)
-       when struct in [AST.BlockStatement, AST.DecoratorBlock] do
-    sigil = if struct == AST.DecoratorBlock, do: "#*", else: "#"
+  defp statement({tag, block, program, inverse}, _previous, _following)
+       when tag in [:block_call, :decorator_block] do
+    sigil = if tag == :decorator_block, do: "#*", else: "#"
 
     {opening, program, inverse_strip, inverse} =
-      case block do
-        %{program: nil, inverse: inverse} -> {"^", inverse, nil, nil}
-        %{program: program, inverse: inverse} -> {sigil, program, block.inverse_strip, inverse}
+      case program do
+        :noop -> {"^", inverse, nil, :noop}
+        program -> {sigil, program, block.inverse_strip, inverse}
       end
 
     [
@@ -133,31 +149,31 @@ defmodule Braces.Handlebars.Source do
       inverse(inverse_strip, inverse),
       open(block.close_strip),
       "/",
-      expression(block.path),
+      expression(block.original),
       close(block.close_strip)
     ]
   end
 
-  defp inverse(_strip, nil), do: []
+  defp inverse(_strip, :noop), do: []
 
-  defp inverse(_strip, %AST.Program{chained: true, body: [chained]}) do
+  defp inverse(_strip, %{chained?: true, body: [{:block_call, chained, program, inverse}]}) do
     [
       open(chained.open_strip),
       "else ",
       call(chained),
-      block_params(chained.program),
+      block_params(program),
       close(chained.open_strip),
-      program(chained.program),
-      inverse(chained.inverse_strip, chained.inverse)
+      program(program),
+      inverse(chained.inverse_strip, inverse)
     ]
   end
 
   defp inverse(strip, program), do: [open(strip), "else", close(strip), program(program)]
 
-  defp program(nil), do: []
-  defp program(%AST.Program{body: statements}), do: body(statements, :tag)
+  defp program(:noop), do: []
+  defp program(%{body: statements}), do: body(statements, :tag)
 
-  defp block_params(%AST.Program{block_params: [_ | _] = params}),
+  defp block_params(%{params: [_ | _] = params}),
     do: [" as |", Enum.join(params, " "), "|"]
 
   defp block_params(_program), do: []
@@ -174,9 +190,7 @@ defmodule Braces.Handlebars.Source do
   defp open(strip), do: if(strip[:open], do: "{{~", else: "{{")
   defp close(strip), do: if(strip[:close], do: "~}}", else: "}}")
 
-  defp call(%{path: path} = call), do: [expression(path), arguments(call)]
-
-  defp partial_call(partial), do: [expression(partial.name), arguments(partial)]
+  defp call(%{original: original} = call), do: [expression(original), arguments(call)]
 
   defp arguments(call) do
     params = Enum.map(call.params, &[" ", expression(&1)])
@@ -184,27 +198,33 @@ defmodule Braces.Handlebars.Source do
   end
 
   defp hash(nil), do: []
-  defp hash(%{pairs: pairs}), do: Enum.map(pairs, &[" ", &1.key, "=", expression(&1.value)])
 
-  defp expression(%AST.SubExpression{} = sexpr), do: ["(", call(sexpr), ")"]
-  defp expression(%AST.PathExpression{} = path), do: path(path)
-  defp expression(%AST.StringLiteral{value: value}), do: string(value)
-  defp expression(%AST.NumberLiteral{value: :infinity}), do: ["1", String.duplicate("0", 400)]
+  defp hash(%{pairs: pairs}),
+    do: Enum.map(pairs, fn {key, value, _loc} -> [" ", key, "=", expression(value)] end)
 
-  defp expression(%AST.NumberLiteral{value: :negative_infinity}),
-    do: ["-1", String.duplicate("0", 400)]
+  defp hash(pairs), do: Enum.map(pairs, fn {key, value} -> [" ", key, "=", expression(value)] end)
 
-  defp expression(%AST.NumberLiteral{value: value}), do: Printer.js_number(value)
-  defp expression(%AST.BooleanLiteral{value: value}), do: to_string(value)
-  defp expression(%AST.UndefinedLiteral{}), do: "undefined"
-  defp expression(%AST.NullLiteral{}), do: "null"
+  defp expression({:at, _loc, expression}), do: expression(expression)
+  defp expression({:handlebars_call, call}), do: ["(", call(call), ")"]
+  defp expression({:handlebars_path, path}), do: path(path)
 
-  defp path(%AST.PathExpression{} = path) do
+  defp expression({:hash_literal, pairs}),
+    do: pairs |> hash() |> IO.iodata_to_binary() |> String.trim_leading()
+
+  defp expression({:literal, value}) when is_binary(value), do: string(value)
+  defp expression({:literal, :infinity}), do: ["1", String.duplicate("0", 400)]
+  defp expression({:literal, :negative_infinity}), do: ["-1", String.duplicate("0", 400)]
+  defp expression({:literal, value}) when is_number(value), do: Renderer.js_string(value)
+  defp expression({:literal, nil}), do: "null"
+  defp expression({:literal, boolean}) when is_boolean(boolean), do: to_string(boolean)
+  defp expression(:undefined), do: "undefined"
+
+  defp path(path) do
     prefix = [if(path.data, do: "@", else: ""), String.duplicate("../", path.depth)]
 
     segments =
       case path do
-        %{head: %AST.SubExpression{} = head, tail: tail} ->
+        %{dynamic?: true, head: head, tail: tail} ->
           [expression(head) | Enum.map(tail, &segment/1)]
 
         %{this: true, parts: parts} ->

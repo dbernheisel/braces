@@ -1,18 +1,19 @@
 defmodule Braces.FormatterTest do
   use ExUnit.Case, async: true
 
-  alias Braces.Handlebars.Formatter
+  alias Braces.Formatter
   alias Braces.ASTCase
-
-  doctest Formatter
 
   @corpus "test/fixtures/handlebars_js_corpus.json"
   @external_resource @corpus
 
-  defp format(source), do: Formatter.format(source, [])
+  defp format(source), do: Formatter.format(source, language: :handlebars)
 
   test "features: .hbs and .handlebars files and the ~HBS sigil" do
-    assert Formatter.features([]) == [sigils: [:HBS], extensions: [".hbs", ".handlebars"]]
+    features = Formatter.features([])
+    assert :HBS in features[:sigils]
+    assert ".hbs" in features[:extensions]
+    assert ".handlebars" in features[:extensions]
   end
 
   test "formats the inside of tags" do
@@ -45,17 +46,17 @@ defmodule Braces.FormatterTest do
   end
 
   test "a template that doesn't parse raises its ParseError" do
-    assert_raise Braces.Handlebars.ParseError, ~r/Parse error/, fn -> format("{{#if a}}") end
+    assert_raise Braces.ParseError, ~r/Parse error/, fn -> format("{{#if a}}") end
   end
 
   test "every template of the Handlebars.js corpus formats to the same template, once" do
     for %{"template" => template} <-
           @corpus |> File.read!() |> JSON.decode!() |> Map.fetch!("parses"),
-        match?({:ok, _ast}, Braces.Handlebars.parse_without_processing(template)) do
+        match?({:ok, _ast}, Braces.HandlebarsParserFixture.parse(template)) do
       formatted = format(template)
 
-      assert ASTCase.comparable(Braces.Handlebars.parse!(formatted)) ==
-               ASTCase.comparable(Braces.Handlebars.parse!(template)),
+      assert ASTCase.comparable(Braces.HandlebarsParserFixture.processed!(formatted)) ==
+               ASTCase.comparable(Braces.HandlebarsParserFixture.processed!(template)),
              "#{inspect(template)} formats to #{inspect(formatted)}"
 
       assert format(formatted) == formatted, "#{inspect(template)} isn't formatted in one pass"

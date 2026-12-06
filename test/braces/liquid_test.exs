@@ -302,12 +302,12 @@ defmodule Braces.LiquidTest do
   end
 
   describe "tags Braces doesn't render" do
-    test "are a ConversionError at their line and column" do
+    test "are a ParseError at their line and column" do
       for {liquid, tag, line, column} <- [
             {"{% for item in items %}{% ifchanged %}x{% endifchanged %}{% endfor %}", "ifchanged",
              1, 23}
           ] do
-        assert {:error, %Braces.ConversionError{} = error} = Liquid.render(liquid, %{})
+        assert {:error, %Braces.ParseError{} = error} = Liquid.render(liquid, %{})
 
         assert {error.description, error.line, error.column} ==
                  {"{% #{tag} %} isn't supported", line, column}
@@ -562,7 +562,7 @@ defmodule Braces.LiquidTest do
             {"{{ x | }}", "Expected a filter's name", 1, 0},
             {"a\n{% liquid\n  assign x = 1\n  frobnicate\n%}", "Unknown tag 'frobnicate'", 2, 0}
           ] do
-        assert {:error, %Braces.ConversionError{} = error} = Liquid.convert(liquid)
+        assert {:error, %Braces.ParseError{} = error} = Liquid.convert(liquid)
         assert {error.description, error.line, error.column} == {description, line, column}
       end
     end
@@ -577,7 +577,7 @@ defmodule Braces.LiquidTest do
     end
 
     test "convert! raises" do
-      assert_raise Braces.ConversionError, "Unknown tag 'x' on line 1, column 0", fn ->
+      assert_raise Braces.ParseError, "Unknown tag 'x' on line 1, column 0", fn ->
         Liquid.convert!("{% x %}")
       end
     end

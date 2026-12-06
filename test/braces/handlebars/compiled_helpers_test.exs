@@ -82,7 +82,7 @@ defmodule Braces.CompiledHelpersTest do
 
     test "strict mode reaches partials, with the partial's name and line" do
       data = %{@data | "items" => [%{"name" => "Tea"}, %{}]}
-      error = assert_raise Braces.Handlebars.RenderError, fn -> newsletter(data) end
+      error = assert_raise Braces.RenderError, fn -> newsletter(data) end
 
       assert {error.description, error.line, error.column, error.partial} ==
                {~s("name" not defined in data), 1, 18, "item"}
@@ -90,7 +90,7 @@ defmodule Braces.CompiledHelpersTest do
       assert error.message =~ "in partial item\n\n    <li>{{@index}}: {{name}}"
 
       error =
-        assert_raise Braces.Handlebars.RenderError, fn ->
+        assert_raise Braces.RenderError, fn ->
           newsletter(Map.delete(@data, "site"))
         end
 
@@ -111,8 +111,7 @@ defmodule Braces.CompiledHelpersTest do
                {:ok,
                 ~s(ADA [&quot;echo&quot;,[1],[[&quot;a&quot;,2]],&quot;undefined&quot;,true]|<h1>T</h1>\n)}
 
-      assert {:error,
-              %Braces.Handlebars.RenderError{description: "The partial nope could not be found"}} =
+      assert {:error, %Braces.RenderError{description: "The partial nope could not be found"}} =
                Braces.Handlebars.render(template, %{name: "a", which: "nope"})
     end
 
@@ -245,9 +244,9 @@ defmodule Braces.CompiledHelpersTest do
 
     test "a module that isn't helpers" do
       assert_raise ArgumentError,
-                   ~r/Braces.Handlebars.Template doesn't use Braces.Handlebars.Helpers/,
+                   ~r/Braces.Template doesn't use Braces.Handlebars.Helpers/,
                    fn ->
-                     compile("x", "helpers: Braces.Handlebars.Template")
+                     compile("x", "helpers: Braces.Template")
                    end
     end
 

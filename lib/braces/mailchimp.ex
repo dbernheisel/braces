@@ -16,8 +16,17 @@ defmodule Braces.Mailchimp do
       7
 
   Use `to_iodata/2` when writing to an API that accepts iodata, such as `File.write/2`.
-  Call `compile!/1` once to reuse a template with different data.
+  Call `compile!/1` to get a `Braces.Template` that you can render with different data.
   Import `Braces.Mailchimp` with `only: :sigils` to compile templates with your code using `~MAILCHIMP`.
+
+  ## Merge tags and HTML values
+
+  Merge fields use uppercase names in `*|…|*` tags. Use `HTML:` when the
+  field contains markup your application has prepared for the email.
+
+      iex> source = "*|NAME|* | *|HTML:NAME|*"
+      iex> Braces.Mailchimp.render_to_string(source, %{"NAME" => "<b>Ada</b>"})
+      {:ok, "&lt;b&gt;Ada&lt;/b&gt; | <b>Ada</b>"}
 
   ## Formatting merge fields
 
@@ -34,43 +43,75 @@ defmodule Braces.Mailchimp do
       iex> Braces.Mailchimp.render_to_string(source, %{"FNAME" => "Ada", "AGE" => 36})
       {:ok, "Hi Ada! Welcome."}
 
-  `Braces.Mailchimp.Phoenix.Engine` renders `.mailchimp` files in Phoenix.
+  ## Chaining conditions
+
+  Use `ELSEIF` for another condition before the final `ELSE`. The first
+  matching branch supplies the output.
+
+      iex> source = "*|IF:COUNT > 1|*Many*|ELSEIF:COUNT = 1|*One*|ELSE:|*None*|END:IF|*"
+      iex> Braces.Mailchimp.render_to_string(source, %{"COUNT" => 1})
+      {:ok, "One"}
+
+  ## Merge-field modifiers
+
+  Mailchimp uses tag prefixes to transform values. Prefixes apply from the
+  field outward. In `*|TITLE:UPPER:FNAME|*`, `UPPER` runs before `TITLE`.
+
+  | Modifier | Effect |
+  | --- | --- |
+  | `UPPER:` | Uppercases the field. |
+  | `LOWER:` | Lowercases the field. |
+  | `TITLE:` | Title-cases the field. |
+  | `URL:` | URL-encodes the field. |
+  | `HTML:` | Interpolates the field as HTML. |
+
+  ## Preparing merge fields in Elixir
+
+  Merge tags read named fields and can apply built-in modifiers such as `UPPER:`.
+  Compute application-specific values before rendering and pass them as fields.
+  For example, pass `%{"GREETING" => greeting_for(recipient)}` for `*|GREETING|*`.
+
+  ## More rendering examples
+
+  ### Use provider fields from the model
+
+  Pass provider values such as `UNSUB` in the render data. A `LIST:` field uses its full tag as the key.
+
+      iex> source = "*|LIST:COMPANY|* · *|UNSUB|*"
+      iex> Braces.Mailchimp.render_to_string(source, %{"LIST:COMPANY" => "Tea & Cake", "UNSUB" => "https://example.com/unsubscribe"})
+      {:ok, "Tea &amp; Cake · https://example.com/unsubscribe"}
+
+  ### Format an automation position
+
+  The automation position can be rendered in words or as an ordinal.
+
+      iex> source = "*|AUTOMATION:CURRENTPOSITION(TEXTORDINAL)|*"
+      iex> Braces.Mailchimp.render_to_string(source, %{"AUTOMATION:CURRENTPOSITION" => 2})
+      {:ok, "second"}
+
+  ## Compatibility notes
+
+  Pass `escape: false` for plain text. Groups, RSS blocks, polls, and tags
+  with `[$…]` parameters are parse errors. Unknown text inside tag delimiters
+  can remain literal.
+
+  ## Phoenix template files
+
+  For templates stored as files in a Phoenix app, register the Mailchimp engine in
+  `config/config.exs`:
+
+      config :phoenix_template, :template_engines, mailchimp: Braces.Mailchimp.Phoenix.Engine
+
+  With Phoenix's `embed_templates "pages/*"`, `pages/welcome.html.mailchimp` becomes
+  `welcome/1`. Pass the template data as assigns. See the [Phoenix guide](phoenix.md).
   See `Braces.convert/2` for supported conversions.
-
-  ## What renders
-
-    * Merge fields: `*|FNAME|*`, `*|LIST:COMPANY|*`, and `*|HTML:BIO|*`, written without
-      escaping.
-    * `*|UPPER:FNAME|*`, `*|LOWER:…|*`, `*|TITLE:…|*` and `*|URL:…|*`.
-    * `*|DATE:d/m/y|*` and `*|CURRENT_YEAR|*`; `*|DATE:|*` with no format writes `F j, Y`,
-      "January 5, 2026".
-    * `*|AUTOMATION:CURRENTPOSITION(TEXTORDINAL)|*`, `(DIGITORDINAL)` and `(TEXT)`.
-    * `*|IF:VIP|*`, `*|ELSEIF:AGE>18|*`, `*|ELSE:|*`, `*|IFNOT:VIP|*` and `*|END:IF|*`, comparing
-      with `=`, `!=`, `>`, `<`, `>=` and `<=`. A merge field that's a number, or text that is
-      one, is compared as a number. `*|IF:NAME|*` is true when the field has a value: the
-      number `0` is false and the text `"0"` is true.
-
-  The tags Mailchimp fills in itself, such as `*|UNSUB|*`, `*|ARCHIVE|*`, `*|LIST:ADDRESS|*`,
-  `*|MC:SUBJECT|*`, `*|REWARDS|*` or `*|AUTOMATION:WORKFLOWADDURL(id)|*`, are values too: give
-  them in the data by their tags, `%{"UNSUB" => unsubscribe_url}`. `*|HTML:LIST_ADDRESS_HTML|*`
-  reads `LIST_ADDRESS_HTML`, written as it is. `*|MC:DATE|*` is a value too, since its format
-  is an account setting.
-
-  A tag that isn't a merge tag's name, such as `*|not a tag|*`, is kept as text, as Mailchimp
-  sends it. Groups (`*|INTERESTED:…|*`), RSS and feed blocks, polls, `*|UNSUB:url|*`, and the
-  tags that take `[$…]` parameters, such as `*|DISCOUNT_CODE:[…]|*` and
-  `*|TWITTER:TWEET [$text=…]|*`, are a `Braces.ConversionError`: they need Mailchimp's own
-  content.
-
-  Mailchimp doesn't document its escaping: values are HTML-escaped, except in `*|HTML:…|*`.
-  Pass `escape: false` to write them as they are, for a plain-text email.
   """
 
   use Braces.Template,
     language: :mailchimp,
     name: "Mailchimp",
     sigil: "MAILCHIMP",
-    helpers: [Braces.Filters]
+    runtime: Braces.Handlebars.Runtime
 
   alias Braces.Dialect
 
@@ -90,8 +131,10 @@ defmodule Braces.Mailchimp do
   }
 
   @doc """
-  Converts merge tags to Handlebars source, or gives a `Braces.ConversionError` with the
-  tag's line and column. Takes `escape: false` to write values without HTML escaping.
+  Converts merge tags to Handlebars source.
+  Returns a `Braces.ParseError` for source that fails to parse or a
+  `Braces.ConversionError` when Handlebars cannot express the template.
+  Takes `escape: false` to write values without HTML escaping.
   """
   def convert(source, opts \\ []) when is_binary(source) do
     with {:ok, ir} <- to_ir(source, opts), do: Braces.Handlebars.FromIR.print(ir)
@@ -111,22 +154,27 @@ defmodule Braces.Mailchimp do
       {:ok, _body, [{:tag, tag, offset} | _rest]} ->
         {:error, Dialect.error("*|#{tag}|* has no *|IF|* to belong to", source, offset)}
 
-      {:error, %Braces.ConversionError{} = error} ->
+      {:error, %Braces.ParseError{} = error} ->
         {:error, error}
 
       {:error, description} ->
-        {:error, Braces.ConversionError.exception(description: description, loc: nil)}
+        {:error, Braces.ParseError.exception(description: description, loc: nil)}
     end
   end
 
   @doc """
-  Like `convert/2`, raising `Braces.ConversionError` when the merge tags can't be converted.
+  Like `convert/2`, raising the error.
   """
   def convert!(source, opts \\ []) do
     case convert(source, opts) do
       {:ok, converted} -> converted
       {:error, error} -> raise error
     end
+  end
+
+  @doc false
+  def format_spans(source) do
+    for [{start, length}, _inner] <- Regex.scan(@tag, source, return: :index), do: {start, length}
   end
 
   defp tokenize(source) do

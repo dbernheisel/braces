@@ -23,7 +23,7 @@ defmodule Braces.JinjaTest do
 
     {:ok, rendered} =
       Braces.Handlebars.render_to_string(Braces.Handlebars.compile!(converted), @data,
-        helpers: Braces.Filters
+        helpers: Braces.Handlebars.ConversionHelpers
       )
 
     rendered

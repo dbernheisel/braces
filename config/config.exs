@@ -6,6 +6,7 @@ if config_env() == :test do
     mustache: Braces.Mustache.Phoenix.Engine,
     jinja: Braces.Jinja.Phoenix.Engine,
     django: Braces.Django.Phoenix.Engine,
+    djhtml: Braces.Django.Phoenix.Engine,
     njk: Braces.Nunjucks.Phoenix.Engine,
     twig: Braces.Twig.Phoenix.Engine,
     tera: Braces.Tera.Phoenix.Engine,

@@ -1,8 +1,51 @@
 # Compiled templates
 
-A template written in your code, or kept in a file next to it, is compiled into Elixir code
-when your module compiles, as HEEx compiles `~H`. Mistakes are caught at compile time, and
-rendering skips reading the AST.
+Use a sigil for template source that ships with your Elixir code. Every Braces
+language has one. The sigil checks the source as the module compiles and
+returns a `Braces.Template` for `Braces.to_iodata/3` or
+`Braces.render_to_string/3`.
+
+```elixir
+defmodule MyApp.Welcome do
+  import Braces.Jinja, only: :sigils
+  import Braces.Liquid, only: :sigils
+
+  @subject ~LIQUID"Welcome, {{ name | upcase }}!"
+  @body ~JINJA"<p>Welcome, {{ name }}!</p>"
+
+  def subject(data), do: Braces.render_to_string(@subject, data)
+  def body(data), do: Braces.to_iodata(@body, data)
+end
+```
+
+For templates read from a database or uploaded at runtime, compile their source
+with `Braces.compile/2` and pass `language:`. In Phoenix, register the
+[engine for your language](phoenix.md) and use Phoenix's `embed_templates`
+for template files. Outside Phoenix, Handlebars also provides its own file
+embedding API.
+
+## Formatting
+
+`Braces.Formatter` is a `mix format` plugin for all Braces template languages.
+Include the file extensions your project uses in `:inputs`.
+
+```elixir
+# .formatter.exs
+[
+  plugins: [Braces.Formatter],
+  inputs: ["{lib,test}/**/*.{ex,exs}", "templates/**/*.{hbs,liquid,jinja,djhtml}", "*.exs"]
+]
+```
+
+The formatter uses the sigil or final file extension to select the language.
+Both `welcome.djhtml` and `welcome.html.django` select Django. In Handlebars it
+formats `{{ first_name }}` as `{{first_name}}`. In Jinja it formats
+`{{first_name}}` as `{{ first_name }}`. Text between tags is preserved.
+
+## Handlebars code generation and embedding
+
+Handlebars can generate Elixir render functions for templates declared in your
+module or embedded from a file.
 
 ```elixir
 defmodule MyApp.Emails do
@@ -18,31 +61,31 @@ MyApp.Emails.welcome(%{first_name: "Ana", items: [%{name: "Tea & cake"}]})
 #=> iodata
 
 MyApp.Emails.welcome(%{})
-#=> ** (Braces.Handlebars.RenderError) "first_name" not defined in data - 1:5 …
+#=> ** (Braces.RenderError) "first_name" not defined in data - 1:5 …
 
 MyApp.Emails.welcome(%{}, strict: false)
 #=> iodata, with "" for first_name
 ```
 
-`use Braces.Handlebars` imports `Braces.Handlebars.embed_templates/2` and `~HBS` (`Braces.Handlebars.Sigil`).
+`use Braces.Handlebars` imports `Braces.Handlebars.embed_templates/2` and `~HBS` (`Braces.Handlebars.sigil_HBS/2`).
 
-## `~HBS`
+### `~HBS`
 
-`~HBS` gives a `Braces.Handlebars.Template`, as `Braces.Handlebars.compile/2` does, with a `render`
-function generated from it, which `Braces.Handlebars.render/3` runs. In a module the function is a
+`~HBS` gives a `Braces.Template`, as `Braces.Handlebars.compile/2` does. Its compiled data
+includes a generated function that `Braces.Handlebars.render/3` runs. In a module the function is a
 hidden function of the module, named after a hash of its code, so the template can be kept in a
-module attribute. While the module compiles, before that function exists, `render/3` reads the
-template's AST instead, even with an earlier version of the module loaded, as after IEx's
+module attribute. While the module compiles, before that function exists, `render/3` interprets
+the template's IR, even with an earlier version of the module loaded, as after IEx's
 `r/1`.
 
-## `embed_templates`
+### `embed_templates`
 
 `embed_templates "emails/*.hbs"` turns each file that matches into a function named after the
 file up to its first dot: `welcome.hbs` and `welcome.html.hbs` are `welcome/1` and
 `welcome/2`. So `welcome.html.hbs` and `welcome.text.hbs` can't share a module: embed each
 format in its own (see [the Swoosh guide](swoosh.md) for an example).
 
-- They render to iodata and raise a `Braces.Handlebars.RenderError` for what can't be rendered, as
+- They render to iodata and raise a `Braces.RenderError` for what can't be rendered, as
   `Braces.Handlebars.render!/3` does, the signature of the functions Phoenix's `embed_templates`
   defines.
 - They render in strict mode unless you pass `strict: false`, so a missing value is an error,
@@ -51,14 +94,14 @@ format in its own (see [the Swoosh guide](swoosh.md) for an example).
 - Each file is an `@external_resource`, so editing one recompiles the module, as does adding or
   removing a file that matches.
 
-## How compiled code renders
+### How compiled code renders
 
-Compiled code renders exactly as `render/3` renders the AST, data, options, errors and carets
+Compiled code renders exactly as `render/3` interprets the IR, data, options, errors and carets
 included. A path's segments are compiled to atoms, so `{{user.name}}` finds `:user` and `:name`
 in atom-keyed data without looking atoms up at render time. A segment longer than an atom can
 be (255 characters) is looked up as a string only, as at runtime.
 
-## Compile errors
+### Compile errors
 
 A template that doesn't parse, or that can't render whatever its data, is a `CompileError` at
 its line in your file, or in the `.hbs` file, with the line and a caret under the error: a
@@ -72,21 +115,6 @@ partials that aren't defined (below).
       {{#if}}x{{/if}}
       ^
 ```
-
-## Formatting
-
-`Braces.Handlebars.Formatter` is a `mix format` plugin for `.hbs` files and `~HBS` sigils:
-
-```elixir
-# .formatter.exs
-[
-  plugins: [Braces.Handlebars.Formatter],
-  inputs: ["{lib,test}/**/*.{ex,exs,hbs}", "*.exs"]
-]
-```
-
-It formats the inside of each tag, `{{ first_name }}` to `{{first_name}}`, and leaves the
-text between tags as it is, since that text is what the template renders.
 
 ## Helpers and partials
 

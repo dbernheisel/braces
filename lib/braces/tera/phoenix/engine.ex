@@ -17,6 +17,6 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     @impl true
     def compile(path, name),
-      do: Braces.Phoenix.compile(path, name, Braces.Tera, "Tera", [Braces.Filters])
+      do: Braces.Phoenix.compile(path, name, Braces.Tera, "Tera")
   end
 end

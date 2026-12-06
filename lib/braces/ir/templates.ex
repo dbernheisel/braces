@@ -39,7 +39,7 @@ defmodule Braces.IR.Templates do
     catch
       {:template_error, description, loc} ->
         loc = if loc, do: %{start: loc}
-        {:error, Braces.ConversionError.exception(description: description, loc: loc)}
+        {:error, Braces.ParseError.exception(description: description, loc: loc)}
     end
   end
 

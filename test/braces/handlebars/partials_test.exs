@@ -106,14 +106,14 @@ defmodule Braces.PartialsTest do
     ])
   end
 
-  test "partials can be source, compiled templates or ASTs, under string or atom names" do
+  test "partials can be source, compiled templates or parsed IR, under string or atom names" do
     partials = %{
       source: "1{{n}}",
       template: Braces.Handlebars.compile!("2{{n}}"),
-      ast: Braces.Handlebars.parse!("3{{n}}")
+      ir: Braces.Handlebars.parse!("3{{n}}")
     }
 
-    assert render("{{> source}}{{> template}}{{> ast}}", %{"n" => "."}, partials: partials) ==
+    assert render("{{> source}}{{> template}}{{> ir}}", %{"n" => "."}, partials: partials) ==
              {:ok, "1.2.3."}
   end
 

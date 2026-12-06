@@ -14,9 +14,9 @@ if Code.ensure_loaded?(Phoenix.Template) do
     The file is compiled into Elixir code with your module, as `Braces.Handlebars.embed_templates/2`
     compiles it, and renders as `Braces.Handlebars.render!/3` renders it. A template that doesn't
     parse, or that can't render whatever its data, raises a `CompileError` at its line, with
-    the line and a caret under the error. The engine has no custom helpers or partials, so a
-    partial, or a helper that isn't built in, fails compilation too. It renders in strict mode,
-    as embedded templates do, so a missing value raises a `Braces.Handlebars.RenderError`.
+    the line and a caret under the error. Helper calls can use local functions defined
+    with `def` or `defp`, or functions imported into the module. An unresolved helper or partial raises a
+    compile error. In strict mode, a missing value raises a `Braces.RenderError`.
 
     In an HTML format, as Phoenix decides for `.eex` templates, values are escaped as
     Handlebars.js escapes them, and the result is safe HTML that Phoenix doesn't escape again.
@@ -29,14 +29,17 @@ if Code.ensure_loaded?(Phoenix.Template) do
     def compile(path, name) do
       output = Braces.Phoenix.output(path, name)
       source = File.read!(path)
-      {_ast, {args, body}} = Braces.Handlebars.Compiler.compile!(source, path, & &1)
 
       quote do
-        Braces.Handlebars.Phoenix.Engine.__render__(
-          fn unquote_splicing(args) -> unquote(body) end,
+        require Braces.Phoenix
+
+        Braces.Phoenix.render_handlebars(
           unquote(source),
-          var!(assigns),
-          unquote(output)
+          unquote(path),
+          [],
+          unquote(output),
+          true,
+          var!(assigns)
         )
       end
     end

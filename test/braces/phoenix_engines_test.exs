@@ -36,7 +36,7 @@ defmodule Braces.PhoenixEnginesTest do
   end
 
   describe "Braces.Jinja.Phoenix.Engine" do
-    test "renders .html.jinja with Braces.Filters, escaped except |safe" do
+    test "renders .html.jinja with Braces.Handlebars.ConversionHelpers, escaped except |safe" do
       assigns = %{first_name: "<ada>", items: @items, site: "S", bio: "<b>bio</b>"}
 
       assert Phoenix.Template.render_to_string(Templates, "jinja_welcome", "html", assigns) ==
@@ -85,6 +85,30 @@ defmodule Braces.PhoenixEnginesTest do
     assert render.("django_list") == "1&lt;a&gt;2\n"
     assert render.("njk_list") == "2&lt;a&gt;2\n"
     assert render.("tera_list") == "&lt;A&gt;\n"
+  end
+
+  @tag :tmp_dir
+  test "Django embeds .djhtml as HTML and keeps explicit .django formats", %{tmp_dir: dir} do
+    for filename <- ["short.djhtml", "standard.html.django", "plain.text.django"] do
+      File.write!(Path.join(dir, filename), "<p>{{ name }}</p>")
+    end
+
+    module =
+      defmodule Module.concat(__MODULE__, "DjangoFormats#{System.unique_integer([:positive])}") do
+        use Phoenix.Component
+        embed_templates "*", root: dir
+      end
+      |> elem(1)
+
+    assigns = %{name: "<Ada>"}
+
+    assert Phoenix.Template.render_to_string(module, "short", "html", assigns) ==
+             "<p>&lt;Ada&gt;</p>"
+
+    assert Phoenix.Template.render_to_string(module, "standard", "html", assigns) ==
+             "<p>&lt;Ada&gt;</p>"
+
+    assert Phoenix.Template.render_to_string(module, "plain", "text", assigns) == "<p><Ada></p>"
   end
 
   test "HubL, Mailchimp and Mustachio engines" do

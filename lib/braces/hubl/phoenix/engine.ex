@@ -9,7 +9,7 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     `emails/welcome.html.hubl` becomes a `welcome/1` function whose assigns are the
     template's data: `{{ contact.firstname }}` reads `@contact`. It's compiled with your module, so a template that can't be
-    rendered fails the build at its line. It renders as `Braces.HubL.render/3` does, with the `Braces.Filters` helpers.
+    rendered fails the build at its line. It renders as `Braces.HubL.render/3` does, with the `Braces.Jinja.Helpers` helpers.
     Values are HTML-escaped in HTML formats, and written as they are in others.
     """
 
@@ -17,6 +17,6 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     @impl true
     def compile(path, name),
-      do: Braces.Phoenix.compile(path, name, Braces.HubL, "HubL", [Braces.Filters])
+      do: Braces.Phoenix.compile(path, name, Braces.HubL, "HubL")
   end
 end

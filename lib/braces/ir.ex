@@ -1,8 +1,7 @@
 defmodule Braces.IR do
   @moduledoc """
-  The template that every language converts to and from: each language's parser reads its
-  source into a `Braces.IR`, and each language's printer writes one out, so
-  `Braces.convert/2` converts from any language to any other.
+  The intermediate representation that Braces renders and converts. Each language lowers its
+  source into IR. Conversion projects that IR onto constructs the target language can write.
 
   It holds what the languages have between them: output, conditions, loops, context changes,
   variables, and expressions of paths, literals, operators and filters. A printer writes what
@@ -19,6 +18,10 @@ defmodule Braces.IR do
 
   ## Statements
 
+  Handlebars also uses dialect-specific instructions for helper calls, dynamic partials,
+  and inline partials. Its conversion pass projects those instructions into the portable forms
+  below where the semantics can be preserved.
+
     * `{:text, text}`: text, written as it is.
     * `{:output, expression, escape?}`: a value, HTML-escaped when `escape?` is true.
     * `{:if, [{condition, body}], else_body}`: the body of the first condition that's true,
@@ -34,6 +37,8 @@ defmodule Braces.IR do
     * `{:section, value, inverted?, body}`: a Mustache section: the body once for each element
       of a list, once with a true value as the context, or, inverted, once when it's false.
     * `{:assign, name, expression}` and `{:capture, name, body}`: set a variable.
+    * `{:django_cycle, key, values, name, silent?, escape?}`: advances a cycle in the
+      current render and optionally binds or outputs the selected value.
     * `:break` and `:continue`, in a loop.
     * `{:let, [{name, value}], body}`: `body` with variables set to the values, which have
       what they had before after it, as Jinja's and Django's `{% with %}`.
@@ -52,6 +57,12 @@ defmodule Braces.IR do
       the including template's variables, setting its own, as Jinja's include; `:shared`,
       setting them for the including template too, as Liquid's include; or `:isolated`, only
       its bindings, as Liquid's render.
+    * `{:partial, name, indent}`: a runtime partial from the renderer's partial loader.
+      Mustache allows a path expression in place of a literal name. `indent` is the
+      indentation on a standalone partial tag.
+    * `{:mustache_parent, name, overrides, indent}`: loads a Mustache parent at runtime
+      and supplies its block overrides. `{:mustache_block, name, body, source}` renders
+      the override or its default body, using the source metadata for indentation.
     * `{:at, %{line: line, column: column}, statement}`: where a statement is in the source,
       for errors.
 
@@ -73,9 +84,11 @@ defmodule Braces.IR do
       `:falsy` (false by the template's `truth`), or `:empty` (`nil`, `false`, `""`, `[]` or
       `%{}`).
     * `{:call, name, arguments, keyword_arguments}`: a filter, function or operator, by its
-      name in `Braces.Filters`: `{{ a + b }}` is `{:call, "add", [a, b], []}`. `"range"` is
-      Python's range, which stops before its end, and `"liquid_range"` Liquid's, which ends
-      with it.
+      shared operation name. For example, `{{ a + b }}` is `{:call, "add", [a, b], []}`.
+      The renderer resolves the name through its helper modules and runtime. `"range"`
+      stops before its end, as in Python. `"liquid_range"` includes its end.
+    * `{:django_library_call, name, target, arguments}`: invokes a filter or tag loaded
+      from a configured Django library.
     * `{:cond, test, a, b}`: `a` when `test` is true, otherwise `b`.
     * `{:list, items}` and `{:map, [{key, value}]}`: a list and a map of expressions.
     * `{:macro_call, name, arguments, keyword_arguments, caller}`: what the macro `name`
@@ -83,7 +96,7 @@ defmodule Braces.IR do
       writes for `{:caller, arguments}`, with its params set from those arguments.
   """
 
-  defstruct body: [], truth: :handlebars, language: nil
+  defstruct body: [], truth: :handlebars, language: nil, render: nil, validation: :ok, source: nil
 
   @typedoc """
   Which values a language takes as false:
@@ -98,6 +111,19 @@ defmodule Braces.IR do
   @type truth :: :handlebars | :python | :javascript | :php | :liquid | :mustache
 
   @type t :: %__MODULE__{body: [term()], truth: truth(), language: atom()}
+
+  @doc false
+  def output_escaping(%__MODULE__{} = ir, true), do: ir
+  def output_escaping(%__MODULE__{} = ir, false), do: %{ir | body: unescaped(ir.body)}
+
+  defp unescaped({:output, expression, _escaped?}), do: {:output, unescaped(expression), false}
+  defp unescaped({:literal, _value} = literal), do: literal
+
+  defp unescaped(tuple) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> Enum.map(&unescaped/1) |> List.to_tuple()
+
+  defp unescaped(list) when is_list(list), do: Enum.map(list, &unescaped/1)
+  defp unescaped(other), do: other
 
   @doc """
   Whether `value` is true by `truth`.

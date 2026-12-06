@@ -12,7 +12,8 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     The file is parsed when your module compiles, so a template that doesn't parse raises a
     `CompileError` at its line. It renders as `Braces.Mustache.render/3` renders it: a missing
-    value renders nothing, as Mustache says. There are no partials.
+    value renders nothing, as Mustache says. To supply partials or parent templates,
+    use `Braces.render/3` with `partials:`.
 
     In an HTML format, values are HTML-escaped and the result is safe HTML that Phoenix doesn't
     escape again. In other formats, such as `welcome.text.mustache`, values are written as they
