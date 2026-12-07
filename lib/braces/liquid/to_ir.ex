@@ -76,6 +76,7 @@ defmodule Braces.Liquid.ToIR do
     state = %{
       source: source,
       escape: Keyword.get(opts, :escape, true),
+      operators: Keyword.get(opts, :operators, %{}),
       locals: MapSet.new(),
       captured: MapSet.new(),
       loops: 0,
@@ -546,7 +547,7 @@ defmodule Braces.Liquid.ToIR do
   defp block(kind, [{_tag, markup, offset, body} | branches], _start)
        when kind in ["if", "unless"] do
     {elsifs, else_body} = if_branches(kind, branches)
-    {:if, kind, [{parse_condition(markup, offset), body} | elsifs], else_body, offset}
+    {:if, kind, [{markup, offset, body} | elsifs], else_body, offset}
   end
 
   defp block("case", [{_tag, markup, offset, _body} | branches], _start) do
@@ -602,7 +603,7 @@ defmodule Braces.Liquid.ToIR do
 
     elsifs =
       Enum.map(elsifs, fn {_tag, markup, offset, body} ->
-        {parse_condition(markup, offset), body}
+        {markup, offset, body}
       end)
 
     case elses do
@@ -631,7 +632,7 @@ defmodule Braces.Liquid.ToIR do
   end
 
   defp simple_tag("assign", markup, offset) do
-    case Regex.run(~r/\A\s*([A-Za-z_][\w-]*\??)\s*=\s*(.*)\z/s, markup) do
+    case Regex.run(~r/\A\s*([\w-]+\??)\s*=\s*(.*)\z/s, markup) do
       [_, name, value] -> {:assign, name, parse_output(value, offset), offset}
       nil -> error("Syntax Error in 'assign' - Valid syntax: assign [var] = [source]", offset)
     end
@@ -716,14 +717,14 @@ defmodule Braces.Liquid.ToIR do
   defp statement({:output, expression, offset}, state),
     do: {[at(offset, output(expression, offset, state), state)], state}
 
-  defp statement({:if, kind, [{condition, body} | elsifs], else_body, offset}, state) do
-    condition = condition(condition, offset, state)
+  defp statement({:if, kind, [{markup, offset, body} | elsifs], else_body, offset}, state) do
+    condition = condition(parse_condition(markup, offset, state.operators), offset, state)
     condition = if kind == "unless", do: {:not, condition}, else: condition
     {body, state} = statements(body, state)
 
     {elsifs, state} =
-      Enum.map_reduce(elsifs, state, fn {condition, body}, state ->
-        condition = condition(condition, offset, state)
+      Enum.map_reduce(elsifs, state, fn {markup, at, body}, state ->
+        condition = condition(parse_condition(markup, at, state.operators), at, state)
         {body, state} = statements(body, state)
         {{condition, body}, state}
       end)
@@ -968,7 +969,7 @@ defmodule Braces.Liquid.ToIR do
     else
       # where_exp keeps the items the expression is true for, and reject_exp those it's false
       # for, exactly; the others take any value JavaScript takes as true.
-      test = condition(parse_condition(expression, offset), offset, inner)
+      test = condition(parse_condition(expression, offset, inner.operators), offset, inner)
 
       test =
         case name do
@@ -991,9 +992,6 @@ defmodule Braces.Liquid.ToIR do
   defp filter({name, _args, _named}, _value, offset, _state) when name in @expression_filters,
     do: unsupported("The #{name} filter takes a name and an expression in strings", offset)
 
-  defp filter({name, _args, named}, _value, offset, _state) when named != [],
-    do: unsupported("The #{name} filter's named arguments aren't supported", offset)
-
   defp filter({"default", [fallback], []}, value, offset, state),
     do: {:default, value, value(fallback, offset, state), :empty}
 
@@ -1005,10 +1003,14 @@ defmodule Braces.Liquid.ToIR do
      [{"null", {:literal, true}}]}
   end
 
-  defp filter({name, args, []}, value, offset, state),
+  defp filter({name, [property, :empty], []}, value, offset, state)
+       when name in ~w(where reject has find find_index),
+       do: {:call, name, [value, value(property, offset, state), {:literal, :empty}], []}
+
+  defp filter({name, args, named}, value, offset, state),
     do:
       {:call, Map.get(@filters, name, name), [value | Enum.map(args, &value(&1, offset, state))],
-       []}
+       Enum.map(named, fn {key, argument} -> {key, value(argument, offset, state)} end)}
 
   defp value({:literal, value}, _offset, _state), do: {:literal, value}
   defp value({:continue, key}, _offset, _state), do: {:path, {:local, key}, []}
@@ -1069,6 +1071,13 @@ defmodule Braces.Liquid.ToIR do
 
   defp condition({:compare, left, nil, nil, child}, offset, state),
     do: child(filtered(left, offset, state), child, offset, state)
+
+  defp condition({:compare, left, {:custom, name}, right, tail}, offset, state) do
+    expression =
+      {:liquid_operator, name, filtered(left, offset, state), filtered(right, offset, state)}
+
+    child(expression, tail, offset, state)
+  end
 
   defp condition({:compare, left, op, right, child}, offset, state) do
     left = operand(left, offset, state)
@@ -1152,8 +1161,8 @@ defmodule Braces.Liquid.ToIR do
     end
   end
 
-  defp parse_condition(markup, offset) do
-    case markup |> lex(offset) |> condition_tokens(offset) do
+  defp parse_condition(markup, offset, operators) do
+    case markup |> lex(offset) |> condition_tokens(offset, operators) do
       {condition, []} ->
         condition
 
@@ -1162,9 +1171,9 @@ defmodule Braces.Liquid.ToIR do
     end
   end
 
-  defp condition_tokens([], offset), do: error("Expected a condition", offset)
+  defp condition_tokens([], offset, _operators), do: error("Expected a condition", offset)
 
-  defp condition_tokens(tokens, offset) do
+  defp condition_tokens(tokens, offset, operators) do
     {left, rest} = filtered_expression(tokens, offset)
 
     {op, right, rest} =
@@ -1177,13 +1186,17 @@ defmodule Braces.Liquid.ToIR do
           {right, rest} = filtered_expression(rest, offset)
           {"contains", right, rest}
 
+        [{:word, name} | rest] when is_map_key(operators, name) ->
+          {right, rest} = filtered_expression(rest, offset)
+          {{:custom, name}, right, rest}
+
         rest ->
           {nil, nil, rest}
       end
 
     case rest do
       [{:word, logic} | rest] when logic in ["and", "or"] ->
-        {child, rest} = condition_tokens(rest, offset)
+        {child, rest} = condition_tokens(rest, offset, operators)
         {{:compare, left, op, right, {String.to_atom(logic), child}}, rest}
 
       rest ->

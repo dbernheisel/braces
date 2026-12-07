@@ -93,6 +93,19 @@ defmodule Braces.Jinja.FromIR do
     ["{{ ", value, " }}"]
   end
 
+  defp statement({:autoescape, value, body}, %{dialect: :jinja} = state) do
+    [
+      "{% autoescape ",
+      expression(value, state),
+      " %}",
+      statements(body, %{state | escape: :dynamic}),
+      "{% endautoescape %}"
+    ]
+  end
+
+  defp statement({:autoescape, _value, _body}, state),
+    do: unsupported("#{name(state)} can't preserve runtime autoescaping")
+
   # Django's {% if %} has no parentheses: a condition it can't write in one tag is written as
   # ifs inside ifs, each body and else written where the condition leads to it.
   defp statement({:if, branches, else_body} = statement, %{dialect: :django} = state) do
@@ -341,6 +354,28 @@ defmodule Braces.Jinja.FromIR do
 
   defp statement({:tablerow, _list, _bind, _cols, _body}, state),
     do: unsupported("#{name(state)} has no tablerow")
+
+  defp statement({:macro_import, path, bindings, context?}, %{dialect: :jinja} = state) do
+    path = expression(path, state)
+    context = if context?, do: " with context", else: ""
+
+    case bindings do
+      {:namespace, alias_name} ->
+        tag(["import ", path, " as ", alias_name, context])
+
+      {:names, names} ->
+        imports =
+          Enum.map_intersperse(names, ", ", fn
+            {name, name} -> name
+            {name, alias_name} -> [name, " as ", alias_name]
+          end)
+
+        tag(["from ", path, " import ", imports, context])
+    end
+  end
+
+  defp statement({:macro_import, _, _, _}, state),
+    do: unsupported("#{name(state)} can't preserve Jinja macro imports")
 
   defp statement({:macro, name, params, body}, state) do
     unless state.dialect in [:jinja, :hubl, :nunjucks, :twig],
@@ -768,6 +803,15 @@ defmodule Braces.Jinja.FromIR do
   defp expression({:django_library_call, name, _target, _args}, _state),
     do: unsupported("The Django library member #{inspect(name)} can't be converted")
 
+  defp expression({:jinja_list_pop, receiver, index}, %{dialect: :jinja} = state),
+    do: ["(", expression(receiver, state), ").pop(", expression(index, state), ")"]
+
+  defp expression({:jinja_list_pop, _receiver, _index}, state),
+    do: unsupported("#{name(state)} can't preserve Jinja list mutation")
+
+  defp expression({:liquid_operator, operator, _left, _right}, _state),
+    do: unsupported("Custom Liquid operator #{operator} can't be converted")
+
   defp expression({:literal, value}, state), do: literal(value, state)
 
   defp expression({:path, base, segments}, state) do
@@ -937,6 +981,11 @@ defmodule Braces.Jinja.FromIR do
     [group(expression(value, state), state), " is ", test, args]
   end
 
+  defp expression({:cond, test, value, {:literal, :undefined}}, %{dialect: dialect} = state)
+       when dialect in [:jinja, :hubl, :nunjucks] do
+    ["(", expression(value, state), " if ", condition(test, state), ")"]
+  end
+
   defp expression({:cond, test, a, b}, state) do
     test = IO.iodata_to_binary(condition(test, state))
     inline_if(expression(a, state), test, expression(b, state), state)
@@ -1080,6 +1129,12 @@ defmodule Braces.Jinja.FromIR do
 
   defp expression({:call, "sort", [input], kwargs}, state),
     do: [group(expression(input, state), state), sort(kwargs, state)]
+
+  defp expression({:call, "twig_escape", [input, strategy], []}, %{dialect: :twig} = state),
+    do: [group(expression(input, state), state), "|escape(", expression(strategy, state), ")"]
+
+  defp expression({:call, "twig_escape", _args, _kwargs}, state),
+    do: unsupported("#{name(state)} can't preserve Twig's escaping strategy")
 
   defp expression({:call, "force_escape", [input], []}, %{dialect: dialect} = state)
        when dialect in [:django, :jinja, :hubl, :nunjucks] do

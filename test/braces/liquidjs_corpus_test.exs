@@ -7,5 +7,5 @@ defmodule Braces.LiquidJSCorpusTest do
   use Braces.ReferenceCorpus,
     fixtures: "test/fixtures/liquidjs",
     reference: Braces.LiquidJS,
-    render: &Braces.Liquid.render_to_string(&1, &2, escape: false)
+    render: &Braces.ReferenceCorpus.render_liquid/3
 end

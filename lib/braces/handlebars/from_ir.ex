@@ -43,6 +43,12 @@ defmodule Braces.Handlebars.FromIR do
 
   defp statement({:text, text}, _state), do: text(text)
 
+  defp statement({:autoescape, _value, _body}, _state),
+    do: unsupported("Handlebars can't preserve runtime autoescaping")
+
+  defp statement({:macro_import, _, _, _}, _state),
+    do: unsupported("Handlebars can't preserve Jinja macro imports")
+
   defp statement({:output, expression, escape}, state) do
     case expression(expression, state) do
       {:handlebars_call, call} ->
@@ -237,6 +243,12 @@ defmodule Braces.Handlebars.FromIR do
   # Handlebars has no literal for [] or {}: Braces.Handlebars.ConversionHelpers' empty_list and empty_map give them.
   defp expression({:literal, []}, _state), do: sub("empty_list", [])
   defp expression({:literal, map}, _state) when map == %{}, do: sub("empty_map", [])
+
+  defp expression({:jinja_list_pop, _receiver, _index}, _state),
+    do: unsupported("Handlebars can't preserve Jinja list mutation")
+
+  defp expression({:liquid_operator, operator, _left, _right}, _state),
+    do: unsupported("Custom Liquid operator #{operator} can't be converted")
 
   # a[key] is (lookup a key): the path up to the first computed key, then a lookup for each key.
   defp expression({:path, base, segments}, state) do

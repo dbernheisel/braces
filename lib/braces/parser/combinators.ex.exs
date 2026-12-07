@@ -80,10 +80,22 @@ defmodule Braces.Parser.Combinators do
     |> optional(string("?"))
     |> then(combine)
 
+  liquid_hyphenated_word =
+    choice([
+      string("-") |> concat(liquid_word) |> then(combine),
+      optional(string("-"))
+      |> concat(digits)
+      |> string("-")
+      |> ascii_string([?- | word_char], min: 1)
+      |> optional(string("?"))
+      |> then(combine)
+    ])
+
   liquid_token =
     choice([
       ignore(ascii_string(~c" \t\r\n\f\v", min: 1)),
       unwrap_and_tag(liquid_quoted, :string),
+      unwrap_and_tag(liquid_hyphenated_word, :word),
       unwrap_and_tag(liquid_number, :number),
       unwrap_and_tag(symbols.(~w(== != <> <= >= < >)), :op),
       unwrap_and_tag(symbols.(~w(.. . [ ] | : ,) ++ ["(", ")"]), :punct),

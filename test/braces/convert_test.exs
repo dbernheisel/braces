@@ -147,9 +147,8 @@ defmodule Braces.ConvertTest do
 
   test "languages lists what's read and written" do
     assert %{read: read, write: write} = Braces.languages()
-    assert :mailchimp in read and :mailchimp not in write
-    assert :mustache in read
-    assert :liquid in write
+    assert :mailchimp in read
+    assert read == write
   end
 
   test "converts Mustache output from the same IR it renders" do
@@ -164,10 +163,30 @@ defmodule Braces.ConvertTest do
              Braces.Mustache.render_to_string(source, data)
   end
 
-  test "writing a language Braces only reads raises" do
-    assert_raise ArgumentError, ~r/doesn't write/, fn ->
-      Braces.convert("x", from: :liquid, to: :mailchimp)
+  test "Mustache, Mustachio, and Mailchimp can be conversion targets" do
+    input = "{{name}} {{{badge}}}"
+    data = %{"name" => "A & B", "badge" => "<strong>VIP</strong>"}
+
+    for {target, output} <- [
+          mustache: "{{name}} {{&badge}}",
+          mustachio: "{{name}} {{&badge}}",
+          mailchimp: "*|name|* *|HTML:badge|*"
+        ] do
+      assert {:ok, ^output} = Braces.convert(input, from: :handlebars, to: target)
+      template = Braces.convert!(input, from: :handlebars, to: target, as: :template)
+      assert {:ok, "A &amp; B <strong>VIP</strong>"} = Braces.render_to_string(template, data)
+
+      assert {:error, %Braces.ConversionError{}} =
+               Braces.convert("{{ name | upper }}", from: :jinja, to: target)
     end
+  end
+
+  test "conversion into Mailchimp rejects reserved tags and literal merge syntax" do
+    assert {:error, %Braces.ConversionError{}} =
+             Braces.convert("{{CURRENT_YEAR}}", from: :handlebars, to: :mailchimp)
+
+    assert {:error, %Braces.ConversionError{}} =
+             Braces.convert("*{# comment #}|NAME|*", from: :jinja, to: :mailchimp)
   end
 
   test "compiled Handlebars conversions carry helpers and allow explicit overrides" do

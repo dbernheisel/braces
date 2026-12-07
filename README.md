@@ -284,4 +284,5 @@ languages. See [Formatting](guides/compiled-templates.md#formatting).
 - [Conversions](guides/conversions.md) and [Templates from email providers](guides/email-providers.md)
 - [Phoenix](guides/phoenix.md) and [Swoosh](guides/swoosh.md)
 - [Security](guides/security.md)
+- [Language compatibility](guides/compatibility.md)
 - [Liquid to Handlebars](guides/liquid-to-handlebars.md) and [Handlebars to Liquid](guides/handlebars-to-liquid.md)

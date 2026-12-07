@@ -6,7 +6,7 @@ defmodule Braces do
   | Language | Module | Sigil | `convert/2` reads | `convert/2` writes |
   | --- | --- | --- | --- | --- |
   | Handlebars | `Braces.Handlebars` | `~HBS` | `:handlebars` | `:handlebars` |
-  | Mustache | `Braces.Mustache` | `~MUSTACHE` | `:mustache` | |
+  | Mustache | `Braces.Mustache` | `~MUSTACHE` | `:mustache` | `:mustache` |
   | Liquid | `Braces.Liquid` | `~LIQUID` | `:liquid` | `:liquid` |
   | Jinja | `Braces.Jinja` | `~JINJA` | `:jinja` | `:jinja` |
   | Django | `Braces.Django` | `~DJANGO` | `:django` | `:django` |
@@ -14,8 +14,8 @@ defmodule Braces do
   | Twig | `Braces.Twig` | `~TWIG` | `:twig` | `:twig` |
   | Tera | `Braces.Tera` | `~TERA` | `:tera` | `:tera` |
   | HubSpot's HubL | `Braces.HubL` | `~HUBL` | `:hubl` | `:hubl` |
-  | Mailchimp merge tags | `Braces.Mailchimp` | `~MAILCHIMP` | `:mailchimp` | |
-  | Mustachio, Postmark's language | `Braces.Mustachio` | `~MUSTACHIO` | `:mustachio` | |
+  | Mailchimp merge tags | `Braces.Mailchimp` | `~MAILCHIMP` | `:mailchimp` | `:mailchimp` |
+  | Mustachio, Postmark's language | `Braces.Mustachio` | `~MUSTACHIO` | `:mustachio` | `:mustachio` |
 
   Use `parse/2` to inspect a template's IR, `compile/2` to reuse a compiled template, and
   `render/3` or `to_iodata/3` to render it. Give `language:` when passing source to
@@ -182,7 +182,7 @@ defmodule Braces do
 
   @doc """
   Converts `source` from one language to another: `from:` and `to:` name them. Mustache,
-  Mailchimp and Mustachio can be source languages. Takes `escape: false` for a template whose values
+  Mailchimp and Mustachio can write portable text and interpolation. Takes `escape: false` for a template whose values
   aren't HTML-escaped, and, from Handlebars, `helpers:`, the names of the helpers the template
   calls without arguments.
 
@@ -244,6 +244,8 @@ defmodule Braces do
       {:ok, %{template | render_options: defaults}}
     end
   end
+
+  defp compile_conversion(Braces.Mustache, source, _opts), do: Braces.Mustache.compile(source)
 
   defp compile_conversion(target, source, opts) do
     # Liquid source emitted by the converter uses explicit filters for escaped output.

@@ -671,7 +671,7 @@ defmodule Braces.Jinja.Helpers do
   def xmlattr(value, autospace, _options) do
     attributes =
       value
-      |> pairs()
+      |> xmlattr_pairs()
       |> Enum.reject(fn {_key, value} -> value in [nil, :undefined] end)
       |> tap(
         &Enum.each(&1, fn {key, _value} ->
@@ -688,6 +688,12 @@ defmodule Braces.Jinja.Helpers do
 
     Braces.HTML.safe(attributes)
   end
+
+  defp xmlattr_pairs(pairs) when is_list(pairs) do
+    if Enum.all?(pairs, &match?({_, _}, &1)), do: pairs, else: []
+  end
+
+  defp xmlattr_pairs(value), do: pairs(value)
 
   # Jinja's list filters. Their keyword arguments come in the options' hash; `attribute` is a
   # key, a path, "a.b", or an index of each item.
@@ -710,6 +716,14 @@ defmodule Braces.Jinja.Helpers do
       {:ok, "12"}
   """
   def string(value, _options), do: __text__(value)
+
+  @doc """
+  Displays a value in Python-style notation, wrapping long lists across lines.
+
+      iex> Braces.Jinja.render_to_string("{{ value | pprint }}", %{"value" => ["tea", true]}, escape: false)
+      {:ok, "['tea', True]"}
+  """
+  def pprint(value, _options), do: Braces.Jinja.Runtime.pretty(value)
 
   @doc ~S"""
   A list of the value's items: a map's keys, or a string's characters.
@@ -736,6 +750,19 @@ defmodule Braces.Jinja.Helpers do
       {:ok, "t-e-a"}
   """
   def list(value, _options), do: items(value)
+
+  @doc """
+  Selects a random item from a sequence. An empty sequence renders as an undefined value.
+
+      iex> Braces.Jinja.render_to_string("{{ value | random }}", %{"value" => ["tea"]})
+      {:ok, "tea"}
+      iex> Braces.Jinja.render_to_string("{{ value | random | default('none') }}", %{"value" => []})
+      {:ok, "none"}
+  """
+  def random(value, options) when is_binary(value), do: random(String.codepoints(value), options)
+  def random(value, options) when is_tuple(value), do: random(Tuple.to_list(value), options)
+  def random([_ | _] = values, _options), do: Enum.random(values)
+  def random(_value, _options), do: nil
 
   @doc ~S"""
   The items without repeats, the first of each kept, as Jinja's `unique`: `case_sensitive`,

@@ -1,5 +1,5 @@
 # Generated from lib/braces/parser/combinators.ex.exs, do not edit.
-# Generated at 2026-12-07 00:47:43Z.
+# Generated at 2026-12-07 01:26:24Z.
 
 defmodule Braces.Parser.Combinators do
   @moduledoc false
@@ -6187,7 +6187,7 @@ defmodule Braces.Parser.Combinators do
   end
 
   defp liquid_expression__2(rest, acc, stack, context, line, offset) do
-    liquid_expression__96(
+    liquid_expression__128(
       rest,
       [],
       [{rest, context, line, offset}, acc | stack],
@@ -6713,7 +6713,7 @@ defmodule Braces.Parser.Combinators do
   end
 
   defp liquid_expression__57(rest, acc, stack, context, line, offset) do
-    liquid_expression__77(
+    liquid_expression__76(
       rest,
       [],
       [{rest, context, line, offset}, acc | stack],
@@ -6727,168 +6727,133 @@ defmodule Braces.Parser.Combinators do
     liquid_expression__60(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp liquid_expression__60(
-         <<"\"", rest::binary>>,
-         acc,
-         stack,
-         context,
-         comb__line,
-         comb__offset
-       ) do
-    liquid_expression__61(rest, ["\""] ++ acc, stack, context, comb__line, comb__offset + 1)
+  defp liquid_expression__60(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    liquid_expression__61(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp liquid_expression__60(rest, _acc, stack, context, line, offset) do
-    [_, _, _, acc | stack] = stack
-    liquid_expression__55(rest, acc, stack, context, line, offset)
+  defp liquid_expression__60(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    liquid_expression__61(rest, [] ++ acc, stack, context, comb__line, comb__offset)
   end
 
   defp liquid_expression__61(rest, acc, stack, context, line, offset) do
+    liquid_expression__62(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp liquid_expression__62(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 >= 48 and x0 <= 57 do
     liquid_expression__63(
       rest,
-      [],
-      [{rest, acc, context, line, offset} | stack],
+      [<<x0::integer>>] ++ acc,
+      stack,
       context,
-      line,
-      offset
+      comb__line,
+      comb__offset + 1
     )
+  end
+
+  defp liquid_expression__62(rest, _acc, stack, context, line, offset) do
+    [_, _, _, _, acc | stack] = stack
+    liquid_expression__55(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__63(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 >= 48 and x0 <= 57 do
+    liquid_expression__65(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
   defp liquid_expression__63(rest, acc, stack, context, line, offset) do
-    liquid_expression__69(
+    liquid_expression__64(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__65(rest, acc, stack, context, line, offset) do
+    liquid_expression__63(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__64(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+
+    liquid_expression__66(
       rest,
-      [],
-      [{rest, context, line, offset}, acc | stack],
+      [List.to_string(:lists.reverse(user_acc))] ++ acc,
+      stack,
       context,
       line,
       offset
     )
   end
 
-  defp liquid_expression__65(<<"\"", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    liquid_expression__62(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__65(<<"\\", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    liquid_expression__62(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__65(rest, acc, stack, context, line, offset) do
-    liquid_expression__66(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__66(
-         <<x0::binary-size(1), rest::binary>>,
-         acc,
-         stack,
-         context,
-         comb__line,
-         comb__offset
-       ) do
-    liquid_expression__67(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
+  defp liquid_expression__66(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    liquid_expression__67(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
   defp liquid_expression__66(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    liquid_expression__62(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__67(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    liquid_expression__64(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__68(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    liquid_expression__65(rest, [], stack, context, line, offset)
-  end
-
-  defp liquid_expression__69(
-         <<"\\", rest::binary>>,
-         acc,
-         stack,
-         context,
-         comb__line,
-         comb__offset
-       ) do
-    liquid_expression__70(rest, ["\\"] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp liquid_expression__69(rest, acc, stack, context, line, offset) do
-    liquid_expression__68(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__70(<<"\n", _::binary>> = rest, acc, stack, context, line, offset) do
-    liquid_expression__68(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__70(rest, acc, stack, context, line, offset) do
-    liquid_expression__71(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__71(
-         <<x0::binary-size(1), rest::binary>>,
-         acc,
-         stack,
-         context,
-         comb__line,
-         comb__offset
-       ) do
-    liquid_expression__72(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp liquid_expression__71(rest, acc, stack, context, line, offset) do
-    liquid_expression__68(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__72(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    liquid_expression__64(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__62(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    liquid_expression__73(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__64(
-         inner_rest,
-         inner_acc,
-         [{rest, acc, context, line, offset} | stack],
-         inner_context,
-         inner_line,
-         inner_offset
-       ) do
-    _ = {rest, acc, context, line, offset}
-
-    liquid_expression__63(
-      inner_rest,
-      [],
-      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
-      inner_context,
-      inner_line,
-      inner_offset
-    )
-  end
-
-  defp liquid_expression__73(
-         <<"\"", rest::binary>>,
-         acc,
-         stack,
-         context,
-         comb__line,
-         comb__offset
-       ) do
-    liquid_expression__74(rest, ["\""] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp liquid_expression__73(rest, _acc, stack, context, line, offset) do
     [_, _, _, acc | stack] = stack
     liquid_expression__55(rest, acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__74(rest, user_acc, [acc | stack], context, line, offset) do
+  defp liquid_expression__67(rest, acc, stack, context, line, offset) do
+    liquid_expression__68(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp liquid_expression__68(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 or (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or
+              (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    liquid_expression__69(
+      rest,
+      [<<x0::integer>>] ++ acc,
+      stack,
+      context,
+      comb__line,
+      comb__offset + 1
+    )
+  end
+
+  defp liquid_expression__68(rest, _acc, stack, context, line, offset) do
+    [_, _, _, _, acc | stack] = stack
+    liquid_expression__55(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__69(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 or (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or
+              (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    liquid_expression__71(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__69(rest, acc, stack, context, line, offset) do
+    liquid_expression__70(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__71(rest, acc, stack, context, line, offset) do
+    liquid_expression__69(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__70(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
 
-    liquid_expression__75(
+    liquid_expression__72(
+      rest,
+      [List.to_string(:lists.reverse(user_acc))] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__72(<<"?", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    liquid_expression__73(rest, ["?"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__72(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    liquid_expression__73(rest, [] ++ acc, stack, context, comb__line, comb__offset)
+  end
+
+  defp liquid_expression__73(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+
+    liquid_expression__74(
       rest,
       [IO.iodata_to_binary(:lists.reverse(user_acc))] ++ acc,
       stack,
@@ -6898,166 +6863,68 @@ defmodule Braces.Parser.Combinators do
     )
   end
 
-  defp liquid_expression__75(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp liquid_expression__74(rest, acc, [_, previous_acc | stack], context, line, offset) do
     liquid_expression__58(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__76(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+  defp liquid_expression__75(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
     liquid_expression__59(rest, [], stack, context, line, offset)
   end
 
-  defp liquid_expression__77(rest, acc, stack, context, line, offset) do
-    liquid_expression__78(rest, [], [acc | stack], context, line, offset)
+  defp liquid_expression__76(rest, acc, stack, context, line, offset) do
+    liquid_expression__77(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp liquid_expression__78(<<"'", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    liquid_expression__79(rest, ["'"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  defp liquid_expression__77(<<"-", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    liquid_expression__78(rest, ["-"] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp liquid_expression__78(rest, _acc, stack, context, line, offset) do
+  defp liquid_expression__77(rest, _acc, stack, context, line, offset) do
     [acc | stack] = stack
-    liquid_expression__76(rest, acc, stack, context, line, offset)
+    liquid_expression__75(rest, acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__79(rest, acc, stack, context, line, offset) do
-    liquid_expression__81(
-      rest,
-      [],
-      [{rest, acc, context, line, offset} | stack],
-      context,
-      line,
-      offset
-    )
+  defp liquid_expression__78(rest, acc, stack, context, line, offset) do
+    liquid_expression__79(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp liquid_expression__81(rest, acc, stack, context, line, offset) do
-    liquid_expression__87(
-      rest,
-      [],
-      [{rest, context, line, offset}, acc | stack],
-      context,
-      line,
-      offset
-    )
+  defp liquid_expression__79(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or x0 === 95 do
+    liquid_expression__80(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp liquid_expression__83(<<"'", _::binary>> = rest, _acc, stack, context, line, offset) do
+  defp liquid_expression__79(rest, _acc, stack, context, line, offset) do
     [_, acc | stack] = stack
+    liquid_expression__75(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__80(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+       when x0 === 45 or (x0 >= 97 and x0 <= 122) or (x0 >= 65 and x0 <= 90) or
+              (x0 >= 48 and x0 <= 57) or
+              x0 === 95 do
+    liquid_expression__82(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__80(rest, acc, stack, context, line, offset) do
+    liquid_expression__81(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__82(rest, acc, stack, context, line, offset) do
     liquid_expression__80(rest, acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__83(<<"\\", _::binary>> = rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    liquid_expression__80(rest, acc, stack, context, line, offset)
+  defp liquid_expression__81(<<"?", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    liquid_expression__83(rest, ["?"] ++ acc, stack, context, comb__line, comb__offset + 1)
   end
 
-  defp liquid_expression__83(rest, acc, stack, context, line, offset) do
-    liquid_expression__84(rest, acc, stack, context, line, offset)
+  defp liquid_expression__81(<<rest::binary>>, acc, stack, context, comb__line, comb__offset) do
+    liquid_expression__83(rest, [] ++ acc, stack, context, comb__line, comb__offset)
   end
 
-  defp liquid_expression__84(
-         <<x0::binary-size(1), rest::binary>>,
-         acc,
-         stack,
-         context,
-         comb__line,
-         comb__offset
-       ) do
-    liquid_expression__85(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp liquid_expression__84(rest, _acc, stack, context, line, offset) do
-    [_, acc | stack] = stack
-    liquid_expression__80(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__85(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    liquid_expression__82(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__86(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    liquid_expression__83(rest, [], stack, context, line, offset)
-  end
-
-  defp liquid_expression__87(
-         <<"\\", rest::binary>>,
-         acc,
-         stack,
-         context,
-         comb__line,
-         comb__offset
-       ) do
-    liquid_expression__88(rest, ["\\"] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp liquid_expression__87(rest, acc, stack, context, line, offset) do
-    liquid_expression__86(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__88(<<"\n", _::binary>> = rest, acc, stack, context, line, offset) do
-    liquid_expression__86(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__88(rest, acc, stack, context, line, offset) do
-    liquid_expression__89(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__89(
-         <<x0::binary-size(1), rest::binary>>,
-         acc,
-         stack,
-         context,
-         comb__line,
-         comb__offset
-       ) do
-    liquid_expression__90(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp liquid_expression__89(rest, acc, stack, context, line, offset) do
-    liquid_expression__86(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__90(rest, acc, [_, previous_acc | stack], context, line, offset) do
-    liquid_expression__82(rest, acc ++ previous_acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__80(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    liquid_expression__91(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__82(
-         inner_rest,
-         inner_acc,
-         [{rest, acc, context, line, offset} | stack],
-         inner_context,
-         inner_line,
-         inner_offset
-       ) do
-    _ = {rest, acc, context, line, offset}
-
-    liquid_expression__81(
-      inner_rest,
-      [],
-      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
-      inner_context,
-      inner_line,
-      inner_offset
-    )
-  end
-
-  defp liquid_expression__91(<<"'", rest::binary>>, acc, stack, context, comb__line, comb__offset) do
-    liquid_expression__92(rest, ["'"] ++ acc, stack, context, comb__line, comb__offset + 1)
-  end
-
-  defp liquid_expression__91(rest, _acc, stack, context, line, offset) do
-    [acc | stack] = stack
-    liquid_expression__76(rest, acc, stack, context, line, offset)
-  end
-
-  defp liquid_expression__92(rest, user_acc, [acc | stack], context, line, offset) do
+  defp liquid_expression__83(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
 
-    liquid_expression__93(
+    liquid_expression__84(
       rest,
       [IO.iodata_to_binary(:lists.reverse(user_acc))] ++ acc,
       stack,
@@ -7067,14 +6934,431 @@ defmodule Braces.Parser.Combinators do
     )
   end
 
-  defp liquid_expression__93(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp liquid_expression__84(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+
+    liquid_expression__85(
+      rest,
+      [IO.iodata_to_binary(:lists.reverse(user_acc))] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__85(rest, acc, [_, previous_acc | stack], context, line, offset) do
     liquid_expression__58(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
   defp liquid_expression__58(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
 
-    liquid_expression__94(
+    liquid_expression__86(
+      rest,
+      [
+        word:
+          case :lists.reverse(user_acc) do
+            [one] -> one
+            many -> raise "unwrap_and_tag/3 expected a single token, got: #{inspect(many)}"
+          end
+      ] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__86(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    liquid_expression__3(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__87(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    liquid_expression__56(rest, [], stack, context, line, offset)
+  end
+
+  defp liquid_expression__88(rest, acc, stack, context, line, offset) do
+    liquid_expression__89(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp liquid_expression__89(rest, acc, stack, context, line, offset) do
+    liquid_expression__109(
+      rest,
+      [],
+      [{rest, context, line, offset}, acc | stack],
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__91(rest, acc, stack, context, line, offset) do
+    liquid_expression__92(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp liquid_expression__92(
+         <<"\"", rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__93(rest, ["\""] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__92(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    liquid_expression__87(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__93(rest, acc, stack, context, line, offset) do
+    liquid_expression__95(
+      rest,
+      [],
+      [{rest, acc, context, line, offset} | stack],
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__95(rest, acc, stack, context, line, offset) do
+    liquid_expression__101(
+      rest,
+      [],
+      [{rest, context, line, offset}, acc | stack],
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__97(<<"\"", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    liquid_expression__94(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__97(<<"\\", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    liquid_expression__94(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__97(rest, acc, stack, context, line, offset) do
+    liquid_expression__98(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__98(
+         <<x0::binary-size(1), rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__99(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__98(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    liquid_expression__94(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__99(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    liquid_expression__96(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__100(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    liquid_expression__97(rest, [], stack, context, line, offset)
+  end
+
+  defp liquid_expression__101(
+         <<"\\", rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__102(rest, ["\\"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__101(rest, acc, stack, context, line, offset) do
+    liquid_expression__100(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__102(<<"\n", _::binary>> = rest, acc, stack, context, line, offset) do
+    liquid_expression__100(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__102(rest, acc, stack, context, line, offset) do
+    liquid_expression__103(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__103(
+         <<x0::binary-size(1), rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__104(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__103(rest, acc, stack, context, line, offset) do
+    liquid_expression__100(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__104(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    liquid_expression__96(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__94(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    liquid_expression__105(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__96(
+         inner_rest,
+         inner_acc,
+         [{rest, acc, context, line, offset} | stack],
+         inner_context,
+         inner_line,
+         inner_offset
+       ) do
+    _ = {rest, acc, context, line, offset}
+
+    liquid_expression__95(
+      inner_rest,
+      [],
+      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
+      inner_context,
+      inner_line,
+      inner_offset
+    )
+  end
+
+  defp liquid_expression__105(
+         <<"\"", rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__106(rest, ["\""] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__105(rest, _acc, stack, context, line, offset) do
+    [_, _, _, acc | stack] = stack
+    liquid_expression__87(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__106(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+
+    liquid_expression__107(
+      rest,
+      [IO.iodata_to_binary(:lists.reverse(user_acc))] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__107(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    liquid_expression__90(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__108(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    liquid_expression__91(rest, [], stack, context, line, offset)
+  end
+
+  defp liquid_expression__109(rest, acc, stack, context, line, offset) do
+    liquid_expression__110(rest, [], [acc | stack], context, line, offset)
+  end
+
+  defp liquid_expression__110(
+         <<"'", rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__111(rest, ["'"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__110(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    liquid_expression__108(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__111(rest, acc, stack, context, line, offset) do
+    liquid_expression__113(
+      rest,
+      [],
+      [{rest, acc, context, line, offset} | stack],
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__113(rest, acc, stack, context, line, offset) do
+    liquid_expression__119(
+      rest,
+      [],
+      [{rest, context, line, offset}, acc | stack],
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__115(<<"'", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    liquid_expression__112(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__115(<<"\\", _::binary>> = rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    liquid_expression__112(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__115(rest, acc, stack, context, line, offset) do
+    liquid_expression__116(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__116(
+         <<x0::binary-size(1), rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__117(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__116(rest, _acc, stack, context, line, offset) do
+    [_, acc | stack] = stack
+    liquid_expression__112(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__117(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    liquid_expression__114(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__118(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    liquid_expression__115(rest, [], stack, context, line, offset)
+  end
+
+  defp liquid_expression__119(
+         <<"\\", rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__120(rest, ["\\"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__119(rest, acc, stack, context, line, offset) do
+    liquid_expression__118(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__120(<<"\n", _::binary>> = rest, acc, stack, context, line, offset) do
+    liquid_expression__118(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__120(rest, acc, stack, context, line, offset) do
+    liquid_expression__121(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__121(
+         <<x0::binary-size(1), rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__122(rest, [x0] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__121(rest, acc, stack, context, line, offset) do
+    liquid_expression__118(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__122(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    liquid_expression__114(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__112(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
+    liquid_expression__123(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__114(
+         inner_rest,
+         inner_acc,
+         [{rest, acc, context, line, offset} | stack],
+         inner_context,
+         inner_line,
+         inner_offset
+       ) do
+    _ = {rest, acc, context, line, offset}
+
+    liquid_expression__113(
+      inner_rest,
+      [],
+      [{inner_rest, inner_acc ++ acc, inner_context, inner_line, inner_offset} | stack],
+      inner_context,
+      inner_line,
+      inner_offset
+    )
+  end
+
+  defp liquid_expression__123(
+         <<"'", rest::binary>>,
+         acc,
+         stack,
+         context,
+         comb__line,
+         comb__offset
+       ) do
+    liquid_expression__124(rest, ["'"] ++ acc, stack, context, comb__line, comb__offset + 1)
+  end
+
+  defp liquid_expression__123(rest, _acc, stack, context, line, offset) do
+    [acc | stack] = stack
+    liquid_expression__108(rest, acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__124(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+
+    liquid_expression__125(
+      rest,
+      [IO.iodata_to_binary(:lists.reverse(user_acc))] ++ acc,
+      stack,
+      context,
+      line,
+      offset
+    )
+  end
+
+  defp liquid_expression__125(rest, acc, [_, previous_acc | stack], context, line, offset) do
+    liquid_expression__90(rest, acc ++ previous_acc, stack, context, line, offset)
+  end
+
+  defp liquid_expression__90(rest, user_acc, [acc | stack], context, line, offset) do
+    _ = user_acc
+
+    liquid_expression__126(
       rest,
       [
         string:
@@ -7090,25 +7374,25 @@ defmodule Braces.Parser.Combinators do
     )
   end
 
-  defp liquid_expression__94(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp liquid_expression__126(rest, acc, [_, previous_acc | stack], context, line, offset) do
     liquid_expression__3(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__95(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
-    liquid_expression__56(rest, [], stack, context, line, offset)
+  defp liquid_expression__127(_, _, [{rest, context, line, offset} | _] = stack, _, _, _) do
+    liquid_expression__88(rest, [], stack, context, line, offset)
   end
 
-  defp liquid_expression__96(rest, acc, stack, context, line, offset) do
-    liquid_expression__97(rest, [], [acc | stack], context, line, offset)
+  defp liquid_expression__128(rest, acc, stack, context, line, offset) do
+    liquid_expression__129(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp liquid_expression__97(rest, acc, stack, context, line, offset) do
-    liquid_expression__98(rest, [], [acc | stack], context, line, offset)
+  defp liquid_expression__129(rest, acc, stack, context, line, offset) do
+    liquid_expression__130(rest, [], [acc | stack], context, line, offset)
   end
 
-  defp liquid_expression__98(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+  defp liquid_expression__130(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
        when x0 === 32 or x0 === 9 or x0 === 13 or x0 === 10 or x0 === 12 or x0 === 11 do
-    liquid_expression__99(
+    liquid_expression__131(
       rest,
       acc,
       stack,
@@ -7125,14 +7409,14 @@ defmodule Braces.Parser.Combinators do
     )
   end
 
-  defp liquid_expression__98(rest, _acc, stack, context, line, offset) do
+  defp liquid_expression__130(rest, _acc, stack, context, line, offset) do
     [_, acc | stack] = stack
-    liquid_expression__95(rest, acc, stack, context, line, offset)
+    liquid_expression__127(rest, acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__99(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
+  defp liquid_expression__131(<<x0, rest::binary>>, acc, stack, context, comb__line, comb__offset)
        when x0 === 32 or x0 === 9 or x0 === 13 or x0 === 10 or x0 === 12 or x0 === 11 do
-    liquid_expression__101(
+    liquid_expression__133(
       rest,
       acc,
       stack,
@@ -7149,30 +7433,30 @@ defmodule Braces.Parser.Combinators do
     )
   end
 
-  defp liquid_expression__99(rest, acc, stack, context, line, offset) do
-    liquid_expression__100(rest, acc, stack, context, line, offset)
+  defp liquid_expression__131(rest, acc, stack, context, line, offset) do
+    liquid_expression__132(rest, acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__101(rest, acc, stack, context, line, offset) do
-    liquid_expression__99(rest, acc, stack, context, line, offset)
+  defp liquid_expression__133(rest, acc, stack, context, line, offset) do
+    liquid_expression__131(rest, acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__100(rest, user_acc, [acc | stack], context, line, offset) do
+  defp liquid_expression__132(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    liquid_expression__102(rest, acc, stack, context, line, offset)
+    liquid_expression__134(rest, acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__102(rest, user_acc, [acc | stack], context, line, offset) do
+  defp liquid_expression__134(rest, user_acc, [acc | stack], context, line, offset) do
     _ = user_acc
-    liquid_expression__103(rest, [] ++ acc, stack, context, line, offset)
+    liquid_expression__135(rest, [] ++ acc, stack, context, line, offset)
   end
 
-  defp liquid_expression__103(rest, acc, [_, previous_acc | stack], context, line, offset) do
+  defp liquid_expression__135(rest, acc, [_, previous_acc | stack], context, line, offset) do
     liquid_expression__3(rest, acc ++ previous_acc, stack, context, line, offset)
   end
 
   defp liquid_expression__1(_, _, [{rest, acc, context, line, offset} | stack], _, _, _) do
-    liquid_expression__104(rest, acc, stack, context, line, offset)
+    liquid_expression__136(rest, acc, stack, context, line, offset)
   end
 
   defp liquid_expression__3(
@@ -7195,7 +7479,7 @@ defmodule Braces.Parser.Combinators do
     )
   end
 
-  defp liquid_expression__104(rest, acc, _stack, context, line, offset) do
+  defp liquid_expression__136(rest, acc, _stack, context, line, offset) do
     {:ok, acc, rest, context, line, offset}
   end
 

@@ -46,6 +46,7 @@ defmodule Braces.MixProject do
       {:phoenix_live_view, "~> 1.0", optional: true},
       {:phoenix_template, "~> 1.0", optional: true},
       {:stream_data, "~> 1.1", only: :test},
+      {:tz, "~> 0.28", only: :test},
       {:ex_doc, "~> 0.40", runtime: false, warn_if_outdated: true, only: :dev}
     ]
   end
@@ -89,6 +90,7 @@ defmodule Braces.MixProject do
         "guides/helpers-and-partials.md",
         "guides/compiled-templates.md",
         "guides/parser.md",
+        "guides/compatibility.md",
         "guides/security.md"
       ],
       groups_for_extras: [
@@ -104,7 +106,8 @@ defmodule Braces.MixProject do
           "guides/layouts.md",
           "guides/helpers-and-partials.md",
           "guides/compiled-templates.md",
-          "guides/parser.md"
+          "guides/parser.md",
+          "guides/compatibility.md"
         ],
         Security: ["guides/security.md"]
       ],

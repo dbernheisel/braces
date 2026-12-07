@@ -17,6 +17,123 @@ defmodule Braces.JinjaExpressionsTest do
   end
 
   describe "Jinja" do
+    test "imports a namespace or selected macros with the requested context" do
+      source =
+        "{% set suffix = '!' %}{% import 'labels' as labels %}" <>
+          "{% from 'labels' import badge as show with context %}" <>
+          "{{ labels.badge('tea') }}|{{ show('cake') }}"
+
+      templates = %{
+        "labels" =>
+          "imported template text{% set start = '[' %}" <>
+            "{% macro _label(name) %}{{ start }}{{ name }}{{ suffix|default('?') }}]{% endmacro %}" <>
+            "{% macro badge(name) %}{{ _label(name) }}{% endmacro %}"
+      }
+
+      assert Braces.JinjaPy.render(source, %{}, templates) == {:ok, "[tea?]|[cake!]"}
+
+      assert Braces.Jinja.render_to_string(source, %{}, templates: templates, escape: false) ==
+               {:ok, "[tea?]|[cake!]"}
+
+      assert {:ok, compiled} =
+               Braces.convert(source,
+                 from: :jinja,
+                 to: :jinja,
+                 as: :template,
+                 templates: templates
+               )
+
+      assert {:ok, "[tea?]|[cake!]"} = Braces.render_to_string(compiled, %{})
+    end
+
+    test "a conditional parent receives the template's block overrides" do
+      source =
+        "before{% if use_parent %}{% extends 'parent' %}{% endif %}" <>
+          "[{% block body %}{{ name }}{% endblock %}]after"
+
+      template =
+        Braces.Jinja.compile!(source,
+          templates: %{"parent" => "<main>{% block body %}{% endblock %}</main>"}
+        )
+
+      assert {:ok, "before<main>Ada</main>"} =
+               Braces.Jinja.render_to_string(template, %{"use_parent" => true, "name" => "Ada"})
+
+      assert {:ok, "before[Ada]after"} =
+               Braces.Jinja.render_to_string(template, %{"use_parent" => false, "name" => "Ada"})
+    end
+
+    test "list pop updates aliases for one render and accepts an index" do
+      source =
+        "{% set alias = values %}{{ alias.pop(0) }}|{{ values|join(',') }}|{{ [7,8].pop() }}"
+
+      template = Braces.Jinja.compile!(source)
+      data = %{"values" => [1, 2, 3]}
+
+      assert {:ok, "1|2,3|8"} = Braces.Jinja.render_to_string(template, data)
+      assert {:ok, "1|2,3|8"} = Braces.Jinja.render_to_string(template, data)
+
+      assert {:error, %Braces.RenderError{description: "List pop index is out of range"}} =
+               Braces.Jinja.render_to_string(template, %{"values" => []})
+    end
+
+    test "dynamic autoescape is scoped and explicit escape filters still run" do
+      template =
+        "{% autoescape flag %}{{ x }}|{{ x|escape }}|" <>
+          "{% autoescape false %}{{ x }}{% endautoescape %}|{{ x }}{% endautoescape %}|{{ x }}"
+
+      assert {:ok, "&lt;b&gt;|&lt;b&gt;|<b>|&lt;b&gt;|<b>"} =
+               Braces.Jinja.render_to_string(template, %{"flag" => true, "x" => "<b>"},
+                 escape: false
+               )
+
+      assert {:ok, "<b>|&lt;b&gt;|<b>|<b>|<b>"} =
+               Braces.Jinja.render_to_string(template, %{"flag" => false, "x" => "<b>"},
+                 escape: false
+               )
+
+      source = "{% autoescape flag %}{{ x }}{% endautoescape %}"
+      assert [%{name: "x"}] = Braces.unescaped_outputs(Braces.Jinja.compile!(source))
+
+      assert {:ok, compiled} = Braces.convert(source, from: :jinja, to: :jinja, as: :template)
+
+      assert {:ok, "&lt;b&gt;"} =
+               Braces.render_to_string(compiled, %{"flag" => true, "x" => "<b>"})
+
+      assert {:error, %Braces.ConversionError{}} =
+               Braces.convert(source, from: :jinja, to: :handlebars)
+    end
+
+    test "xmlattr keeps literal key order and uses the last value for duplicate keys" do
+      template = ~s({{ {'z': 'old', 'a': '<&', 'z': 'new'} | xmlattr }})
+
+      assert Braces.Jinja.render_to_string(template, %{}) ==
+               {:ok, ~s( z="new" a="&lt;&amp;")}
+    end
+
+    test "a loop over explicit none errors while a missing value is empty" do
+      assert {:error, %Braces.RenderError{description: "None is not iterable"}} =
+               Braces.Jinja.render_to_string("{% for item in none %}x{% endfor %}", %{})
+
+      assert {:ok, "empty"} =
+               Braces.Jinja.render_to_string(
+                 "{% for item in missing %}x{% else %}empty{% endfor %}",
+                 %{}
+               )
+    end
+
+    test "undefined values interpolate as empty but error on lookup or arithmetic" do
+      assert {:ok, "|fallback|"} =
+               Braces.Jinja.render_to_string(
+                 "{{ missing }}|{{ missing | default('fallback') }}|{{ 1 if false }}",
+                 %{}
+               )
+
+      for source <- ["{{ missing.attribute }}", "{{ (1 if false).bar }}", "{{ missing - 1 }}"] do
+        assert {:error, %Braces.RenderError{}} = Braces.Jinja.render_to_string(source, %{})
+      end
+    end
+
     test "macros: arguments, defaults, keywords, the template's variables, and their own" do
       assert_jinja([
         "{% set g = 1 %}{% macro m(a, b=2) %}{{ a }}{{ b }}{{ g }}{{ x }}{% endmacro %}{{ m(1) }}{{ m(1, b=3) }}{{ m(a=5) }}",

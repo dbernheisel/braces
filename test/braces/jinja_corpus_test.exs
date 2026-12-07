@@ -7,8 +7,5 @@ defmodule Braces.JinjaCorpusTest do
   use Braces.ReferenceCorpus,
     fixtures: "test/fixtures/jinja",
     reference: Braces.JinjaPy,
-    render: fn template, data ->
-      with {:ok, template} <- Braces.Jinja.compile(template, escape: false),
-           do: Braces.Jinja.render_to_string(template, data)
-    end
+    render: &Braces.ReferenceCorpus.render_jinja/3
 end

@@ -115,6 +115,12 @@ defmodule Braces.Liquid.FromIR do
 
   defp statement({:text, text}, state), do: {[{:text, text}], state}
 
+  defp statement({:autoescape, _value, _body}, _state),
+    do: unsupported("Liquid can't preserve runtime autoescaping")
+
+  defp statement({:macro_import, _, _, _}, _state),
+    do: unsupported("Liquid can't preserve Jinja macro imports")
+
   defp statement({:output, expression, escape}, state) do
     {pre, value, state} = value(expression, state)
     js = if state.language == :handlebars, do: ~s( | join: ","), else: ""
@@ -502,6 +508,12 @@ defmodule Braces.Liquid.FromIR do
 
   defp value({:literal, value}, state), do: {[], literal(value), state}
 
+  defp value({:jinja_list_pop, _receiver, _index}, _state),
+    do: unsupported("Liquid can't preserve Jinja list mutation")
+
+  defp value({:liquid_operator, operator, _left, _right}, _state),
+    do: unsupported("Custom Liquid operator #{operator} can't be converted")
+
   defp value({:path, base, segments}, state) do
     head =
       case base do
@@ -743,6 +755,7 @@ defmodule Braces.Liquid.FromIR do
 
   defp literal(value) when is_binary(value), do: string(value)
   defp literal(nil), do: "nil"
+  defp literal(:empty), do: "empty"
   defp literal(value) when is_boolean(value), do: to_string(value)
   defp literal(value) when is_number(value), do: to_string(value)
   defp literal(_empty), do: unsupported("Liquid has no literal for [] or {}")

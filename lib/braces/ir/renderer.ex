@@ -11,10 +11,25 @@ defmodule Braces.IR.Renderer do
 
   alias Braces.IR
   alias Braces.Handlebars.Helpers.Options
+  alias Braces.Jinja.MutableList
   alias Braces.RenderError
   alias Braces.SafeString
 
-  def render(%IR{body: body, truth: truth, language: language}, data, runtime, opts \\ []) do
+  def render(ir, data, runtime, opts \\ [])
+
+  def render(%IR{mutable_lists: true} = ir, data, runtime, opts) do
+    table = :ets.new(__MODULE__, [:private])
+
+    try do
+      render_body(ir, MutableList.wrap(data, table), runtime, opts, table)
+    after
+      :ets.delete(table)
+    end
+  end
+
+  def render(%IR{} = ir, data, runtime, opts), do: render_body(ir, data, runtime, opts, nil)
+
+  defp render_body(%IR{body: body, truth: truth, language: language}, data, runtime, opts, table) do
     # Loaded, so that function_exported?/3 sees the runtime's optional functions.
     Code.ensure_loaded!(runtime)
 
@@ -23,8 +38,11 @@ defmodule Braces.IR.Renderer do
       runtime: runtime,
       helpers: Braces.Handlebars.Renderer.helpers(opts[:helpers]),
       builtins: language |> Braces.Helpers.__modules__() |> Braces.Handlebars.Renderer.helpers(),
+      operators: Keyword.get(opts, :operators, %{}),
+      mutable_lists: table,
       imports: Keyword.get(opts, :imports, %{}),
       escape: Keyword.get(opts, :escape, true),
+      autoescape: nil,
       syntax_data: opts[:data],
       write: function_exported?(runtime, :write, 3),
       strict: opts[:strict],
@@ -146,6 +164,14 @@ defmodule Braces.IR.Renderer do
     end
   end
 
+  defp statement(
+         {:for, {:literal, nil}, _bind, _body, _else, _context},
+         %{
+           runtime: Braces.Jinja.Runtime.Jinja
+         } = state
+       ),
+       do: error("None is not iterable", state)
+
   defp statement({:for, list, bind, body, else_body, context?}, state) do
     items = state.runtime.items(value(list, state), bind)
 
@@ -187,6 +213,15 @@ defmodule Braces.IR.Renderer do
   defp statement({:assign, name, expression}, state),
     do: {[], put_local(state, name, value(expression, state))}
 
+  defp statement({:autoescape, expression, body}, state) do
+    inner = %{state | autoescape: truthy?(value(expression, state), state)}
+    {iodata, inner} = statements(body, inner)
+    {iodata, restore_autoescape(inner, state)}
+  catch
+    {control, iodata, inner} when control in [:break, :continue] ->
+      throw({control, iodata, restore_autoescape(inner, state)})
+  end
+
   defp statement({:capture, name, body}, state) do
     {iodata, state} =
       try do
@@ -207,6 +242,36 @@ defmodule Braces.IR.Renderer do
 
   defp statement({:macro, name, params, body}, state),
     do: {[], %{state | macros: Map.put(state.macros, name, {params, body})}}
+
+  defp statement({:macro_module, body, bindings, context?}, state) do
+    root = if context?, do: state.root, else: %{}
+    locals = if context?, do: state.locals, else: %{}
+    inner = %{state | root: root, contexts: [root], locals: locals, macros: %{}}
+    {_iodata, inner} = statements(body, inner)
+    environment = Map.take(inner, [:root, :contexts, :locals, :macros])
+
+    exports =
+      for {name, {params, body}} <- inner.macros,
+          not String.starts_with?(name, "_"),
+          into: %{},
+          do: {name, {params, body, environment}}
+
+    imported =
+      case bindings do
+        {:namespace, prefix} ->
+          Map.new(exports, fn {name, target} -> {prefix <> "." <> name, target} end)
+
+        {:names, names} ->
+          Map.new(names, fn {name, alias_name} ->
+            case Map.fetch(exports, name) do
+              {:ok, target} -> {alias_name, target}
+              :error -> error("Imported macro #{name} is undefined", state)
+            end
+          end)
+      end
+
+    {[], %{state | macros: Map.merge(state.macros, imported)}}
+  end
 
   # Liquid's cycle: the next of its values, each time it's written. A group shared by cycles of
   # different lengths goes on from its turn, and writes nothing past the end, then starts over.
@@ -470,12 +535,15 @@ defmodule Braces.IR.Renderer do
   defp write_value(value, escape, %{write: true} = state),
     do: state.runtime.write(value, escape, state)
 
+  defp write_value(value, :dynamic, state),
+    do: write_value(value, state.autoescape == true, state)
+
   defp write_value(value, escape, state) do
     text =
       if state.mustache_lambdas and is_function(value, 0) do
         value.() |> mustache_expand("{{", "}}", true, state) |> IO.iodata_to_binary()
       else
-        state.runtime.text(value)
+        state.runtime.text(plain_value(value, state))
       end
 
     if escape and state.escape, do: state.runtime.escape(text), else: text
@@ -483,7 +551,7 @@ defmodule Braces.IR.Renderer do
 
   ## Values
 
-  defp value({:literal, value}, _state), do: value
+  defp value({:literal, value}, state), do: MutableList.wrap(value, state.mutable_lists)
 
   defp value({:path, base, segments}, state),
     do: get(base(base, segments, state), segments, state)
@@ -517,7 +585,15 @@ defmodule Braces.IR.Renderer do
   defp value({:cond, test, a, b}, state),
     do: if(truthy?(value(test, state), state), do: value(a, state), else: value(b, state))
 
-  defp value({:list, items}, state), do: Enum.map(items, &value(&1, state))
+  defp value({:list, items}, state),
+    do: items |> Enum.map(&value(&1, state)) |> MutableList.wrap(state.mutable_lists)
+
+  defp value({:jinja_list_pop, receiver, index}, state) do
+    case MutableList.pop(value(receiver, state), value(index, state)) do
+      {:ok, item} -> item
+      {:error, description} -> error(description, state)
+    end
+  end
 
   # The items of a list for which a condition is true, with the loop's names set to each.
   defp value({:select, list, bind, condition}, state) do
@@ -551,19 +627,20 @@ defmodule Braces.IR.Renderer do
   # the variables where it's called. What it writes isn't escaped again.
   defp value({:macro_call, name, args, kwargs, caller}, state) do
     case state.macros do
-      %{^name => {params, body}} ->
+      %{^name => macro} ->
+        {params, body, scope} = macro_scope(macro, state)
         args = Enum.map(args, &value(&1, state))
         kwargs = Map.new(kwargs, fn {key, value} -> {key, value(value, state)} end)
 
         locals =
           params
           |> Enum.with_index()
-          |> Enum.reduce(state.locals, fn {{param, default}, index}, locals ->
+          |> Enum.reduce(scope.locals, fn {{param, default}, index}, locals ->
             value =
               cond do
                 index < length(args) -> Enum.at(args, index)
                 is_map_key(kwargs, param) -> kwargs[param]
-                default != nil -> value(default, %{state | locals: locals})
+                default != nil -> value(default, %{scope | locals: locals})
                 true -> nil
               end
 
@@ -576,7 +653,7 @@ defmodule Braces.IR.Renderer do
             do: Map.put(locals, "caller", true),
             else: locals
 
-        inner = %{state | locals: locals, loops: [], caller: caller && {caller, state}}
+        inner = %{scope | locals: locals, loops: [], caller: caller && {caller, state}}
         rendered(body, inner)
 
       _macros ->
@@ -615,7 +692,7 @@ defmodule Braces.IR.Renderer do
 
     fallback? =
       case mode do
-        :missing -> value == nil
+        :missing -> value in [nil, :undefined]
         :falsy -> not truthy?(value, state)
         :empty -> value in [nil, false, "", []] or value == %{}
       end
@@ -626,26 +703,65 @@ defmodule Braces.IR.Renderer do
   defp value({:django_library_call, name, target, args}, state),
     do: helper(name, target, Enum.map(args, &value(&1, state)), %{}, state)
 
-  defp value({:call, name, args, kwargs}, state) do
-    args = Enum.map(args, &value(&1, state))
-    kwargs = Map.new(kwargs, fn {key, value} -> {key, value(value, state)} end)
+  defp value({:liquid_operator, name, left, right}, state) do
+    case state.operators do
+      %{^name => operator} ->
+        call_helper(operator, [value(left, state), value(right, state)], state)
 
+      _ ->
+        error("Liquid operator #{name} isn't configured", state)
+    end
+  end
+
+  defp value({:call, name, args, kwargs}, state) do
     arity = length(args) + 1
     imported = Map.get(state.imports, name, %{})
+    custom = Map.get(imported, arity) || Map.get(state.helpers, name)
+    target = custom || Map.get(state.builtins, name)
+    args = filter_args(target, args, state)
+    kwargs = Map.new(kwargs, fn {key, arg} -> {key, plain_value(value(arg, state), state)} end)
 
-    case Map.get(imported, arity) || Map.get(state.helpers, name) do
-      nil ->
-        builtin_filter(name, args, kwargs, state)
+    result =
+      if custom,
+        do: helper(name, custom, args, kwargs, state),
+        else: builtin_filter(name, args, kwargs, state)
 
-      helper ->
-        helper(name, helper, args, kwargs, state)
-    end
+    MutableList.wrap(result, state.mutable_lists)
   end
 
   defp value({:data, name}, %{write: true} = state),
     do: state.runtime.lookup(state.syntax_data, name)
 
   defp value({:data, name}, state), do: error("@#{name} can't be rendered", state)
+
+  defp macro_scope({params, body}, state), do: {params, body, state}
+
+  defp macro_scope({params, body, environment}, state),
+    do: {params, body, Map.merge(state, environment)}
+
+  # Python dictionaries keep the insertion order of their keys, even when a later
+  # entry replaces a value. Preserve that order when a literal feeds xmlattr.
+  defp filter_args({Braces.Jinja.Helpers, :xmlattr}, [{:map, pairs} | rest], state) do
+    entries =
+      Enum.map(pairs, fn {key, item} ->
+        {value(key, state), plain_value(value(item, state), state)}
+      end)
+
+    values = Map.new(entries)
+
+    ordered =
+      entries
+      |> Enum.uniq_by(&elem(&1, 0))
+      |> Enum.map(fn {key, _item} -> {key, Map.fetch!(values, key)} end)
+
+    [ordered | filter_args(nil, rest, state)]
+  end
+
+  defp filter_args(_target, args, state),
+    do: Enum.map(args, &plain_value(value(&1, state), state))
+
+  defp plain_value(value, %{mutable_lists: nil}), do: value
+  defp plain_value(value, _state), do: MutableList.unwrap(value)
 
   defp builtin_filter(name, args, kwargs, state) do
     case Map.fetch(state.builtins, name) do
@@ -662,6 +778,28 @@ defmodule Braces.IR.Renderer do
     end
   end
 
+  defp get(:undefined, [_key | _rest], %{runtime: Braces.Jinja.Runtime.Jinja} = state),
+    do: error("Cannot look up a property of an undefined value", state)
+
+  defp get(%SafeString{}, ["__class__", "__name__"], %{runtime: Braces.Jinja.Runtime.Jinja}),
+    do: "Markup"
+
+  defp get(text, ["__class__", "__name__"], %{runtime: Braces.Jinja.Runtime.Jinja})
+       when is_binary(text),
+       do: "str"
+
+  defp get(value, [segment | rest], %{runtime: Braces.Jinja.Runtime.Jinja} = state) do
+    key = if is_binary(segment), do: segment, else: value(segment, state)
+
+    next =
+      case Braces.Jinja.Runtime.fetch(value, key) do
+        {:ok, item} -> item
+        :error -> :undefined
+      end
+
+    get(next, rest, state)
+  end
+
   defp get(value, segments, state) do
     Enum.reduce(segments, value, fn segment, value ->
       key = if is_binary(segment), do: segment, else: value(segment, state)
@@ -671,8 +809,11 @@ defmodule Braces.IR.Renderer do
 
   defp rendered(body, state) do
     {iodata, _state} = statements(body, state)
-    Braces.HTML.safe(iodata)
+    if state.autoescape == false, do: IO.iodata_to_binary(iodata), else: Braces.HTML.safe(iodata)
   end
+
+  defp restore_autoescape(inner, state),
+    do: %{inner | autoescape: state.autoescape, locals: state.locals, macros: state.macros}
 
   defp runtime_filter(name, args, kwargs, %{runtime: runtime}) do
     if function_exported?(runtime, :filter, 3),
@@ -691,8 +832,8 @@ defmodule Braces.IR.Renderer do
     options = %Options{
       name: name,
       hash: kwargs,
-      data: %{"root" => state.root},
-      this: hd(state.contexts),
+      data: %{"root" => plain_value(state.root, state)},
+      this: plain_value(hd(state.contexts), state),
       loc: state.loc && %{start: state.loc},
       render: fn _kind, _value, _opts -> "" end
     }
@@ -777,6 +918,7 @@ defmodule Braces.IR.Renderer do
 
   defp loop_field(_field, _loop), do: nil
 
+  defp truthy?(%MutableList{} = list, state), do: truthy?(MutableList.items(list), state)
   defp truthy?(value, state), do: state.runtime.truthy?(value, state.truth)
 
   defp error(description, state), do: throw({:render_error, description, state.loc})

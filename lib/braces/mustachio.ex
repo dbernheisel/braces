@@ -143,6 +143,10 @@ defmodule Braces.Mustachio do
     end
   end
 
+  @doc "Writes portable text and interpolations in Mustachio syntax."
+  def from_ir(%Braces.IR{} = ir, _opts \\ []),
+    do: Braces.InterpolationTarget.print(ir, :mustachio)
+
   @doc """
   Like `convert/2`, raising the error.
   """

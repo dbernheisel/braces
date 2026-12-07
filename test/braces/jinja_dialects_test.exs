@@ -69,6 +69,17 @@ defmodule Braces.JinjaDialectsTest do
   end
 
   describe "Twig" do
+    test "JavaScript escaping handles quotes, markup, and supplementary Unicode" do
+      template = "{{ value | escape('js') }}|{{ value | e('js') }}"
+      data = %{"value" => ~s(</script>"😀)}
+      escaped = "\\u003C\\/script\\u003E\\u0022\\uD83D\\uDE00"
+
+      assert Braces.Twig.render_to_string(template, data) == {:ok, escaped <> "|" <> escaped}
+
+      assert {:ok, compiled} = Braces.convert(template, from: :twig, to: :twig, as: :template)
+      assert Braces.render_to_string(compiled, data) == {:ok, escaped <> "|" <> escaped}
+    end
+
     test "?? and default" do
       assert render(Braces.Twig, "{{ missing ?? 'f' }} {{ zero ?? 'f' }} {{ a.b ?? n ?? 1 }}") ==
                "f 0 7"

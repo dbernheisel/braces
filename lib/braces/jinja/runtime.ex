@@ -103,6 +103,23 @@ defmodule Braces.Jinja.Runtime do
   defp repr(:undefined), do: "Undefined"
   defp repr(value), do: python(value)
 
+  @doc false
+  def pretty(value), do: pretty(value, 0, 0)
+
+  defp pretty([_ | _] = list, indent, allowance) do
+    compact = repr(list)
+
+    if String.length(compact) + indent + allowance <= 80 do
+      compact
+    else
+      inner = indent + 1
+      separator = ",\n" <> String.duplicate(" ", inner)
+      "[" <> Enum.map_join(list, separator, &pretty(&1, inner, 1)) <> "]"
+    end
+  end
+
+  defp pretty(value, _indent, _allowance), do: repr(value)
+
   # Python's repr of a float: the shortest digits that read back as it, with an exponent when
   # its point is more than 16 places after the first digit or 4 before it.
   defp python_float(float) when float == 0,
@@ -217,6 +234,27 @@ defmodule Braces.Jinja.Runtime do
 
   def lookup(value, key), do: Renderer.__property__(value, key)
 
+  def fetch({grouper, _list}, "grouper"), do: {:ok, grouper}
+  def fetch({_grouper, list}, "list"), do: {:ok, list}
+
+  def fetch(%Braces.Jinja.MutableList{} = list, key),
+    do: list |> Braces.Jinja.MutableList.items() |> fetch(key)
+
+  def fetch(list, index) when is_list(list) and is_integer(index) and index < 0,
+    do: Enum.fetch(list, index)
+
+  def fetch(text, index) when is_binary(text) and is_integer(index) and index < 0 do
+    case String.at(text, index) do
+      nil -> :error
+      char -> {:ok, char}
+    end
+  end
+
+  def fetch(tuple, key) when is_tuple(tuple),
+    do: Renderer.__fetch_property__(Tuple.to_list(tuple), key)
+
+  def fetch(value, key), do: Renderer.__fetch_property__(value, key)
+
   @doc "The items of a loop: a map's values, or its keys and values for a loop that names both."
   def items(value, bind \\ nil, dialect \\ nil)
 
@@ -227,6 +265,7 @@ defmodule Braces.Jinja.Runtime do
   def items(value, bind, _dialect), do: values(value, bind)
 
   defp values(list, _bind) when is_list(list), do: list
+  defp values(%Braces.Jinja.MutableList{} = list, _bind), do: Braces.Jinja.MutableList.items(list)
   defp values(tuple, _bind) when is_tuple(tuple), do: Tuple.to_list(tuple)
   defp values(%SafeString{}, _bind), do: []
   defp values(%_{} = struct, bind), do: struct |> Map.from_struct() |> values(bind)
@@ -259,6 +298,11 @@ defmodule Braces.Jinja.Runtime do
   end
 
   # + joins strings and lists in Python, and strings in JavaScript.
+  def filter(name, [a, b], _kwargs, :jinja)
+      when name in ["add", "subtract", "multiply", "divide", "floordiv", "modulo", "power"] and
+             (a == :undefined or b == :undefined),
+      do: {:error, "Undefined value in arithmetic"}
+
   def filter("add", [a, b], _kwargs, dialect)
       when dialect in [:jinja, :django, :hubl] and is_binary(a) and is_binary(b),
       do: {:ok, a <> b}

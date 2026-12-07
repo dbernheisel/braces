@@ -17,7 +17,7 @@ syntax when they can preserve its meaning.
 | Language | `from:` | `to:` |
 | --- | --- | --- |
 | Handlebars | `:handlebars` | `:handlebars` |
-| Mustache | `:mustache` | |
+| Mustache | `:mustache` | `:mustache` |
 | Liquid | `:liquid` | `:liquid` |
 | Jinja | `:jinja` | `:jinja` |
 | Django | `:django` | `:django` |
@@ -25,11 +25,18 @@ syntax when they can preserve its meaning.
 | Twig | `:twig` | `:twig` |
 | Tera | `:tera` | `:tera` |
 | HubL | `:hubl` | `:hubl` |
-| Mailchimp merge tags | `:mailchimp` | |
-| Mustachio (Postmark) | `:mustachio` | |
+| Mailchimp merge tags | `:mailchimp` | `:mailchimp` |
+| Mustachio (Postmark) | `:mustachio` | `:mustachio` |
 
 `Braces.languages/0` gives the same lists. Each language module has `to_ir/2` and, when Braces
 writes it, `from_ir/2`, such as `Braces.Twig.to_ir/2` and `Braces.Liquid.from_ir/2`.
+
+Mustache, Mustachio, and Mailchimp write literal text and escaped or raw
+variable interpolation. Mustache and Mustachio also support dotted paths in
+this conversion. Mailchimp requires a flat merge-field name. Conversions
+to these targets return an error for blocks, computed expressions, and
+filters. The target applies its own value coercion and escaping entities.
+See [Language compatibility](compatibility.md) for rendering differences.
 
 ## Rendering a converted template
 

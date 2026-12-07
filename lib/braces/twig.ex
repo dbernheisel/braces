@@ -132,8 +132,9 @@ defmodule Braces.Twig do
   is escaped by default. Macros from other files, `embed`, `starts with`,
   and `matches` are parse errors.
 
-  Braces supports HTML escaping with `escape` and `e`. Twig's named
-  strategies, such as `escape('js')`, are unsupported.
+  Braces supports the `html` and `js` strategies with `escape` and `e`.
+  See `Braces.Twig.Helpers.twig_escape/3` for a JavaScript string example.
+  Other named strategies and alternate character sets are unsupported.
 
   ## Phoenix template files
 

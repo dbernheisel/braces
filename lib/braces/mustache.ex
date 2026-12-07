@@ -145,6 +145,10 @@ defmodule Braces.Mustache do
     parse_ir(source, "{{", "}}", opts[:escape])
   end
 
+  @doc "Writes portable text and interpolations in Mustache syntax."
+  def from_ir(%Braces.IR{} = ir, _opts \\ []),
+    do: Braces.InterpolationTarget.print(ir, :mustache)
+
   @doc false
   def parse_ir(source, open, close, escape) do
     with {:ok, tokens} <- tokenize(source, open, close, 0, []),

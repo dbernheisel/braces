@@ -1,7 +1,7 @@
 defmodule Braces.LiquidJS do
   @moduledoc """
   Renders Liquid with LiquidJS, the liquidjs package pinned in test/js/package.json, with its
-  default options. Install it with `npm ci --prefix test/js`.
+  default options in UTC. Install it with `npm ci --prefix test/js`.
 
   A case is `{template, data}` or `{template, data, opts}`, where `opts` takes `filters:`, a
   map of filter names to JavaScript function sources (see test/js/liquid.js), and
@@ -23,7 +23,7 @@ defmodule Braces.LiquidJS do
     File.write!(path, JSON.encode!(Enum.map(cases, &encode_case/1)), [:exclusive])
 
     try do
-      {output, 0} = System.cmd("node", [@script, path])
+      {output, 0} = System.cmd("node", [@script, path], env: [{"TZ", "UTC"}])
 
       for result <- JSON.decode!(output) do
         case result do
@@ -45,6 +45,7 @@ defmodule Braces.LiquidJS do
       template: template,
       data: data,
       options: %{
+        operators: opts[:operators],
         filters: Map.new(opts[:filters] || %{}),
         templates: if(opts[:templates], do: Map.new(opts[:templates]))
       }

@@ -576,6 +576,19 @@ defmodule Braces.LiquidTest do
                )
     end
 
+    test "custom filters receive named arguments separately from positional ones" do
+      source = ~s({{ x | echo: "positional", first: label, second: 2 }})
+
+      assert {:ok, result} =
+               Liquid.render_to_string(source, %{"x" => "input", "label" => "resolved"},
+                 helpers: Braces.EchoHelpers,
+                 escape: false
+               )
+
+      assert ["echo", ["input", "positional"], [["first", "resolved"], ["second", 2]], _, _] =
+               JSON.decode!(result)
+    end
+
     test "convert! raises" do
       assert_raise Braces.ParseError, "Unknown tag 'x' on line 1, column 0", fn ->
         Liquid.convert!("{% x %}")

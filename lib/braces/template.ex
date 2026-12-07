@@ -90,7 +90,12 @@ defmodule Braces.Template do
         do: Braces.Template.__render__(template, data, opts)
 
       def render(source, data, opts) when is_binary(source) do
-        {compile_opts, opts} = Keyword.split(opts, [:escape, :templates])
+        keys =
+          if unquote(language) == :liquid,
+            do: [:escape, :templates, :operators],
+            else: [:escape, :templates]
+
+        {compile_opts, opts} = Keyword.split(opts, keys)
         with {:ok, template} <- compile(source, compile_opts), do: render(template, data, opts)
       end
 
@@ -141,7 +146,8 @@ defmodule Braces.Template do
        %__MODULE__{
          language: module.__language__(),
          source: source,
-         template: template
+         template: template,
+         render_options: Keyword.take(opts, [:operators])
        }}
     end
   end
@@ -193,7 +199,7 @@ defmodule Braces.Template do
   @doc false
   def __render__(%__MODULE__{template: %IR{} = ir} = template, data, opts) do
     runtime = apply(Braces.__module__(template.language), :__runtime__, [])
-    render_opts = Keyword.take(opts, [:helpers])
+    render_opts = Keyword.merge(template.render_options, Keyword.take(opts, [:helpers]))
 
     render_opts =
       if template.language in [:mailchimp, :mustachio] do

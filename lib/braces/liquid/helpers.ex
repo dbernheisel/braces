@@ -1781,6 +1781,9 @@ defmodule Braces.Liquid.Helpers do
   @doc ~S"""
   Format a date using strftime tokens.
 
+  The optional third argument is an offset in minutes or a time-zone name.
+  Named zones use the time-zone database configured in the calling Elixir app.
+
   ### Liquid `date`
 
       iex> template = "{{ value | date: \"%Y/%m/%d\" }}"

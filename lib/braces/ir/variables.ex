@@ -63,7 +63,7 @@ defmodule Braces.IR.Variables do
       ) ->
         {acc, state}
 
-      escape? and not marked_safe?(expression, state) ->
+      escape? == true and not marked_safe?(expression, state) ->
         {acc, state}
 
       true ->
@@ -73,6 +73,14 @@ defmodule Braces.IR.Variables do
         end
     end
   end
+
+  defp statement({:autoescape, value, body}, state, acc) do
+    acc = expression(value, state, acc)
+    {body(body, state, acc), state}
+  end
+
+  defp statement({:macro_module, body, _bindings, _context}, state, acc),
+    do: {body(body, state, acc), state}
 
   defp statement({:if, branches, else_body}, state, acc) do
     acc =

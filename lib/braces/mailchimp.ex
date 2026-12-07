@@ -161,6 +161,18 @@ defmodule Braces.Mailchimp do
     end
   end
 
+  @doc "Writes portable text and interpolations in Mailchimp syntax."
+  def from_ir(%Braces.IR{} = ir, _opts \\ []),
+    do: Braces.InterpolationTarget.print(ir, :mailchimp)
+
+  @doc false
+  def __plain_field__?(name) do
+    case classify(name) do
+      {:out, statement} -> statement.(true) == Dialect.out(Dialect.path([name]), true)
+      _other -> false
+    end
+  end
+
   @doc """
   Like `convert/2`, raising the error.
   """

@@ -869,6 +869,10 @@ defmodule Braces.Handlebars.Renderer do
   def __property__(container, key), do: property_value(container, key_string(key))
 
   @doc false
+  def __fetch_property__(container, key) when is_binary(key), do: property(container, key)
+  def __fetch_property__(container, key), do: property(container, key_string(key))
+
+  @doc false
   # The keys and values of a map, in the order #each takes them.
   def __entries__(map), do: entries(map)
 

@@ -153,7 +153,7 @@ defmodule Braces.ToLiquidTest do
     ]
     @values [
       "{{a}}",
-      "{{{a}}}",
+      "{{{raw}}}",
       "{{b}}",
       "{{m.a}}",
       "{{m.[b]}}",
@@ -246,6 +246,8 @@ defmodule Braces.ToLiquidTest do
       fixed_map(%{
         "a" => value,
         "b" => value,
+        # Handlebars.js can add adjacent raw numbers. Braces and Liquid join them as text.
+        "raw" => one_of([string(:utf8, max_length: 8), member_of(["<b>&", "", "0"])]),
         "m" => one_of([item, constant(%{}), constant(nil), constant(0)]),
         "l" => one_of([list_of(item, max_length: 3), constant(nil)]),
         "s" => one_of([list_of(scalar, max_length: 3), constant(nil)])

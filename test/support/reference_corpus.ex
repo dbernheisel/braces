@@ -27,11 +27,11 @@ defmodule Braces.ReferenceCorpus do
 
       setup_all do
         cases = Braces.ReferenceCorpus.cases(unquote(fixtures))
-        expected = unquote(reference).render_many(Enum.map(cases, &{&1["template"], &1["data"]}))
+        expected = Braces.ReferenceCorpus.render_reference(unquote(reference), cases)
         %{expected: Map.new(Enum.zip(Enum.map(cases, & &1["key"]), expected))}
       end
 
-      def __render__(template, data), do: unquote(render).(template, data)
+      def __render__(template, data, opts), do: unquote(render).(template, data, opts)
 
       for %{"key" => key, "name" => name, "template" => template} = c <- cases do
         @case c
@@ -39,7 +39,7 @@ defmodule Braces.ReferenceCorpus do
 
         test "#{key} #{Braces.ReferenceCorpus.title(name)}: #{inspect(String.slice(template, 0, 40))}",
              %{expected: expected} do
-          Braces.ReferenceCorpus.assert_same(@case, expected[@case["key"]], &__render__/2)
+          Braces.ReferenceCorpus.assert_same(@case, expected[@case["key"]], &__render__/3)
         end
       end
     end
@@ -72,7 +72,28 @@ defmodule Braces.ReferenceCorpus do
   end
 
   @doc "Whether Braces renders the case as the reference did."
-  def same?(expected, actual) do
+  # The LiquidJS sample case draws one of these values independently in each engine.
+  def same?(%{"key" => "e8bf4317cd"}, {:ok, expected}, {:ok, actual}),
+    do: expected in ["hello", "world"] and actual in ["hello", "world"]
+
+  def same?(%{"key" => "a59198e7eb"}, {:ok, expected}, {:ok, actual}) do
+    digits = String.codepoints("1234567890")
+    expected in digits and actual in digits
+  end
+
+  def same?(%{"key" => "c8c38c2071"}, {:clock, first_minute, {:ok, expected}}, {:ok, actual}) do
+    last_minute = div(System.system_time(:second), 60)
+    format = "%A, %B %-d, %Y at %-I:%M %P %z"
+
+    valid =
+      MapSet.new(first_minute..last_minute, fn minute ->
+        Calendar.strftime(DateTime.from_unix!(minute * 60), format)
+      end)
+
+    MapSet.member?(valid, expected) and MapSet.member?(valid, actual)
+  end
+
+  def same?(_case, expected, actual) do
     case {expected, actual} do
       {{:ok, output}, {:ok, output}} -> true
       {{:error, _}, {:error, _}} -> true
@@ -80,16 +101,58 @@ defmodule Braces.ReferenceCorpus do
     end
   end
 
-  def render(render, %{"template" => template, "data" => data}) do
-    render.(template, data)
+  def render_reference(reference, cases) do
+    first_minute = div(System.system_time(:second), 60)
+    expected = reference.render_many(Enum.map(cases, &reference_case(reference, &1)))
+
+    Enum.zip_with(cases, expected, fn
+      %{"key" => "c8c38c2071"}, output -> {:clock, first_minute, output}
+      _case, output -> output
+    end)
+  end
+
+  def render(render, %{"template" => template, "data" => data} = c) do
+    render.(template, data, test_options(c))
   rescue
     error -> {:error, error}
   end
 
+  def render_jinja(template, data, opts) do
+    Braces.Jinja.render_to_string(template, data, [escape: false] ++ opts)
+  end
+
+  def render_liquid(template, data, opts) do
+    Braces.Liquid.render_to_string(template, data, [escape: false] ++ opts)
+  end
+
+  defp test_options(%{"file" => "test/integration/liquid/operators-option.spec.ts"}) do
+    [operators: %{"isFooBar" => fn a, b -> a == "foo" and b == "bar" end}]
+  end
+
+  defp test_options(%{"name" => "tests/test_regression.py::TestBug::test_extends_output_bugs"}) do
+    [templates: %{"parent.html" => "(({% block title %}{% endblock %}))"}]
+  end
+
+  defp test_options(_case), do: []
+
+  defp reference_case(Braces.LiquidJS, %{
+         "template" => template,
+         "data" => data,
+         "file" => "test/integration/liquid/operators-option.spec.ts"
+       }) do
+    {template, data, operators: %{"isFooBar" => "(a, b) => a === 'foo' && b === 'bar'"}}
+  end
+
+  defp reference_case(Braces.JinjaPy, %{"template" => template, "data" => data} = c) do
+    {template, data, test_options(c)[:templates] || %{}}
+  end
+
+  defp reference_case(_reference, %{"template" => template, "data" => data}), do: {template, data}
+
   def assert_same(c, expected, render) do
     actual = render(render, c)
 
-    unless same?(expected, actual) do
+    unless same?(c, expected, actual) do
       ExUnit.Assertions.flunk("""
       template: #{inspect(c["template"])}
       data:     #{inspect(c["data"])}

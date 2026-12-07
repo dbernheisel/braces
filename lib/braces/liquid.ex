@@ -133,6 +133,17 @@ defmodule Braces.Liquid do
 
   ## Custom filters
 
+  Liquid named arguments such as `{{ value | decorate: prefix: "Hi" }}`
+  are passed in the helper's final `options.hash` map with string keys.
+
+  Custom comparison operators can be supplied as a map from names to two-argument
+  functions. They bind before `and` and `or`.
+
+      iex> operators = %{"startsWith" => &String.starts_with?/2}
+      iex> source = ~s/{% if name startsWith "A" %}Yes{% endif %}/
+      iex> Braces.Liquid.render_to_string(source, %{"name" => "Ada"}, operators: operators)
+      {:ok, "Yes"}
+
   Pass custom filters as a module in `helpers:`. Use `Braces.Handlebars.Helpers` in that
   module and define a public function that takes the piped value, any filter arguments,
   and a final `Braces.Handlebars.Helpers.Options` argument.
@@ -258,7 +269,19 @@ defmodule Braces.Liquid do
   `escape: false` is given. Filters become named calls in the IR.
   """
   def to_ir(liquid, opts \\ []) when is_binary(liquid) do
-    opts = Keyword.validate!(opts, escape: true)
+    opts = Keyword.validate!(opts, escape: true, operators: %{})
+
+    unless is_map(opts[:operators]) and
+             Enum.all?(opts[:operators], fn {name, fun} ->
+               is_binary(name) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, name) and
+                 name not in ["and", "or", "contains"] and is_function(fun, 2)
+             end),
+           do:
+             raise(
+               ArgumentError,
+               "operators: must map custom operator names to two-argument functions"
+             )
+
     Braces.Liquid.ToIR.convert(liquid, opts)
   end
 

@@ -23,7 +23,9 @@ defmodule Braces.IR do
   below where the semantics can be preserved.
 
     * `{:text, text}`: text, written as it is.
-    * `{:output, expression, escape?}`: a value, HTML-escaped when `escape?` is true.
+    * `{:output, expression, escape?}`: a value, HTML-escaped when `escape?` is true
+      or, with `:dynamic`, when the enclosing autoescape block enables escaping.
+    * `{:autoescape, expression, body}`: a scope that evaluates its escaping mode at render time.
     * `{:if, [{condition, body}], else_body}`: the body of the first condition that's true,
       or `else_body`, which may be `nil`.
     * `{:for, list, bind, body, else_body, context?}`: the body once for each element of
@@ -44,6 +46,8 @@ defmodule Braces.IR do
       what they had before after it, as Jinja's and Django's `{% with %}`.
     * `{:macro, name, params, body}`: defines the macro `name`, whose `params` are
       `[{name, default}]`, with `nil` for no default. It's called with `:macro_call`.
+    * `{:macro_import, name, bindings, context?}`: imports a Jinja macro namespace or
+      selected names from a literal template name. Template resolution loads its body.
     * `{:block, name, body}`: a layout's block, which a template that extends the layout
       replaces with its own block of that name, or `body`. `name` is `nil` for the block a
       template's content outside its blocks goes in, as LiquidJS's `{% block %}` and
@@ -67,6 +71,9 @@ defmodule Braces.IR do
       for errors.
 
   ## Expressions
+
+    * `{:jinja_list_pop, receiver, index}`: removes and returns a list item within a render.
+    * `{:liquid_operator, name, left, right}`: applies a registered Liquid comparison operator.
 
     * `{:literal, value}`: a string, number, boolean or `nil`.
     * `{:path, base, segments}`: a value read from `base` through `segments`, each a string or
@@ -96,7 +103,13 @@ defmodule Braces.IR do
       writes for `{:caller, arguments}`, with its params set from those arguments.
   """
 
-  defstruct body: [], truth: :handlebars, language: nil, render: nil, validation: :ok, source: nil
+  defstruct body: [],
+            truth: :handlebars,
+            language: nil,
+            render: nil,
+            validation: :ok,
+            source: nil,
+            mutable_lists: false
 
   @typedoc """
   Which values a language takes as false:

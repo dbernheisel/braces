@@ -1,6 +1,8 @@
 import Config
 
 if config_env() == :test do
+  config :elixir, :time_zone_database, Tz.TimeZoneDatabase
+
   config :phoenix_template, :template_engines,
     hbs: Braces.Handlebars.Phoenix.Engine,
     mustache: Braces.Mustache.Phoenix.Engine,

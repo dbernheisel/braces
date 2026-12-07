@@ -35,7 +35,8 @@ defmodule Braces.IR.Templates do
 
     try do
       {body, _env, _state} = statements(ir.body, %{visible: %{}, isolated: false}, state)
-      {:ok, %{ir | body: body}}
+      mutable_lists = ir.language == :jinja and Braces.Jinja.MutableList.used?(body)
+      {:ok, %{ir | body: body, mutable_lists: mutable_lists}}
     catch
       {:template_error, description, loc} ->
         loc = if loc, do: %{start: loc}
@@ -46,6 +47,7 @@ defmodule Braces.IR.Templates do
   @doc "Whether a template extends a layout, includes one, or has blocks."
   def templates?(%IR{body: body}), do: templates?(body)
   def templates?({:extends, _name, _body, _rest}), do: true
+  def templates?({:macro_import, _name, _bindings, _context}), do: true
   def templates?({:include, _name, _bindings, _scope}), do: true
   def templates?({:block, _name, _body}), do: true
   def templates?(:super), do: true
@@ -123,6 +125,20 @@ defmodule Braces.IR.Templates do
      state}
   end
 
+  defp statement({:macro_import, path, bindings, context?}, env, state) do
+    name = template_name(path, "imports", state)
+    {ir, state} = load(name, state)
+    inner = %{visible: if(context?, do: env.visible, else: %{}), isolated: false}
+    {body, _inner, state} = statements(ir.body, inner, %{state | stack: [name | state.stack]})
+    {[{:macro_module, body, bindings, context?}], env, %{state | stack: tl(state.stack)}}
+  end
+
+  defp statement({:macro, name, params, body}, env, state) do
+    inner = Enum.reduce(params, env, fn {param, _default}, env -> set(env, param) end)
+    {body, _inner, state} = statements(body, inner, state)
+    {[{:macro, name, params, body}], env, state}
+  end
+
   defp statement(:super, _env, state),
     do: throw({:template_error, "super() is outside a block that replaces another", state.loc})
 
@@ -160,6 +176,11 @@ defmodule Braces.IR.Templates do
   defp statement({:capture, name, body}, env, state) do
     {body, _env, state} = statements(body, env, state)
     {[{:capture, name, body}], set(env, name), state}
+  end
+
+  defp statement({:autoescape, value, body}, env, state) do
+    {body, _env, state} = statements(body, env, state)
+    {[{:autoescape, visible(value, env), body}], env, state}
   end
 
   defp statement({:output, value, escape}, env, state),

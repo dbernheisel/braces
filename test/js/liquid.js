@@ -4,13 +4,20 @@
 // name.
 
 const fs = require('fs')
-const { Liquid } = require('liquidjs')
+const { Liquid, defaultOperators } = require('liquidjs')
 
 const cases = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
 
 const results = cases.map(({ template, data, options = {} }) => {
   try {
-    const engine = new Liquid(options.templates ? { templates: options.templates } : {})
+    const config = options.templates ? { templates: options.templates } : {}
+    if (options.operators) {
+      config.operators = { ...defaultOperators }
+      for (const [name, source] of Object.entries(options.operators)) {
+        config.operators[name] = new Function('return (' + source + ');')()
+      }
+    }
+    const engine = new Liquid(config)
     for (const [name, source] of Object.entries(options.filters || {})) {
       engine.registerFilter(name, new Function('return (' + source + ');')())
     }
