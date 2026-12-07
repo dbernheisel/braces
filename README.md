@@ -26,7 +26,7 @@ Each language renders as its own engine does. Every language has a Phoenix engin
 ```elixir
 def deps do
   [
-    {:braces, "~> 0.1"}
+    {:braces, "~> 0.2"}
   ]
 end
 ```
