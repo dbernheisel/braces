@@ -28,7 +28,7 @@ defmodule Braces.IR.Templates do
   @doc """
   The template with its layout and includes resolved, each template named by a literal
   string loaded with `load`, a function of a name giving `{:ok, %Braces.IR{}}` or
-  `{:error, description}`.
+  `{:error, description}`, or `:missing`.
   """
   def resolve(%IR{} = ir, load) do
     state = %{load: load, truth: ir.truth, stack: [], count: 0, loc: nil}
@@ -48,7 +48,11 @@ defmodule Braces.IR.Templates do
   def templates?(%IR{body: body}), do: templates?(body)
   def templates?({:extends, _name, _body, _rest}), do: true
   def templates?({:macro_import, _name, _bindings, _context}), do: true
+  def templates?({:twig_embed, _include, _body}), do: true
+  def templates?({:hubl_module, _name, _path, _fields}), do: true
   def templates?({:include, _name, _bindings, _scope}), do: true
+  def templates?({:include, _name, _bindings, _scope, :ignore_missing}), do: true
+  def templates?({:liquid_render_for, _name, _collection, _alias, _bindings}), do: true
   def templates?({:block, _name, _body}), do: true
   def templates?(:super), do: true
   def templates?(list) when is_list(list), do: Enum.any?(list, &templates?/1)
@@ -95,34 +99,39 @@ defmodule Braces.IR.Templates do
     {before ++ layout, env, state}
   end
 
+  defp statement({:twig_embed, {:include, name, bindings, scope}, body}, env, state) do
+    name = template_name(name, "embeds", state)
+    {ir, state} = load(name, state)
+    embed(ir, name, bindings, scope, body, env, state)
+  end
+
+  defp statement(
+         {:twig_embed, {:include, names, bindings, scope, :ignore_missing}, body},
+         env,
+         state
+       ) do
+    case load_optional(names, state) do
+      :missing -> {[], env, state}
+      {ir, name, state} -> embed(ir, name, bindings, scope, body, env, state)
+    end
+  end
+
+  defp statement({:hubl_module, _name, path, fields}, env, state) do
+    fields = Enum.map(fields, fn {name, expression} -> {{:literal, name}, expression} end)
+    statement({:include, {:literal, path}, [{"module", {:map, fields}}], :context}, env, state)
+  end
+
   defp statement({:include, name, bindings, scope}, env, state) do
     name = template_name(name, "includes", state)
     {ir, state} = load(name, state)
-    count = state.count + 1
-    state = %{state | count: count}
+    include(ir, name, bindings, scope, env, state)
+  end
 
-    assigns =
-      for {{binding, value}, i} <- Enum.with_index(bindings),
-          do: {binding, "#{binding}_with#{count}_#{i}", visible(value, env)}
-
-    renames = if scope == :shared, do: %{}, else: renames(ir.body, "_include#{count}")
-    body = ir.body |> rename(renames) |> relocate(state.loc)
-
-    visible =
-      if(scope == :isolated, do: %{}, else: env.visible)
-      |> Map.merge(Map.new(assigns, fn {binding, local, _value} -> {binding, local} end))
-
-    inner = %{visible: visible, isolated: scope == :isolated}
-    {body, inner, state} = statements(body, inner, %{state | stack: [name | state.stack]})
-    state = %{state | stack: tl(state.stack)}
-
-    env =
-      if scope == :shared,
-        do: %{env | visible: Map.merge(env.visible, Map.take(inner.visible, set_names(ir.body)))},
-        else: env
-
-    {Enum.map(assigns, fn {_binding, local, value} -> {:assign, local, value} end) ++ body, env,
-     state}
+  defp statement({:include, names, bindings, scope, :ignore_missing}, env, state) do
+    case load_optional(names, state) do
+      :missing -> {[], env, state}
+      {ir, name, state} -> include(ir, name, bindings, scope, env, state)
+    end
   end
 
   defp statement({:macro_import, path, bindings, context?}, env, state) do
@@ -131,6 +140,43 @@ defmodule Braces.IR.Templates do
     inner = %{visible: if(context?, do: env.visible, else: %{}), isolated: false}
     {body, _inner, state} = statements(ir.body, inner, %{state | stack: [name | state.stack]})
     {[{:macro_module, body, bindings, context?}], env, %{state | stack: tl(state.stack)}}
+  end
+
+  defp statement({:liquid_render_for, path, collection, alias_name, bindings}, env, state) do
+    name = template_name(path, "renders", state)
+    {ir, state} = load(name, state)
+    count = state.count + 1
+    item = "__render_item_#{count}"
+    loop = "__render_loop_#{count}"
+
+    assigns =
+      for {{key, value}, index} <- Enum.with_index(bindings),
+          do: {key, "__render_arg_#{count}_#{index}", visible(value, env)}
+
+    inputs =
+      assigns
+      |> Map.new(fn {key, local, _value} -> {key, local} end)
+      |> Map.put(alias_name, item)
+      |> Map.put("forloop", loop)
+
+    renames = renames(ir.body, "_render#{count}")
+    visible = Map.merge(renames, inputs)
+    inner = %{visible: visible, isolated: true}
+    renames = Map.merge(renames, Map.take(inputs, Map.keys(renames)))
+    body = ir.body |> rename(renames) |> relocate(state.loc)
+
+    {body, _inner, state} =
+      statements(body, inner, %{state | count: count, stack: [name | state.stack]})
+
+    body = [{:assign, loop, {:loop, :object, 0}} | body]
+    bindings = Enum.map(assigns, fn {_key, local, value} -> {local, value} end)
+    node = {:liquid_render_loop, visible(collection, env), {:item, item}, bindings, body}
+    {[node], env, %{state | stack: tl(state.stack)}}
+  end
+
+  defp statement({:liquid_ifchanged, body}, env, state) do
+    {body, env, state} = statements(body, env, state)
+    {[{:liquid_ifchanged, body}], env, state}
   end
 
   defp statement({:macro, name, params, body}, env, state) do
@@ -187,6 +233,40 @@ defmodule Braces.IR.Templates do
     do: {[{:output, visible(value, env), escape}], env, state}
 
   defp statement(other, env, state), do: {[other], env, state}
+
+  defp embed(ir, name, bindings, scope, body, env, state) do
+    {before, blocks} = child(body, :ignore)
+    {layout, state} = layout(name, blocks, state, ir)
+    include(%{ir | body: before ++ layout}, name, bindings, scope, env, state)
+  end
+
+  defp include(ir, name, bindings, scope, env, state) do
+    count = state.count + 1
+    state = %{state | count: count}
+
+    assigns =
+      for {{binding, value}, i} <- Enum.with_index(bindings),
+          do: {binding, "#{binding}_with#{count}_#{i}", visible(value, env)}
+
+    renames = if scope == :shared, do: %{}, else: renames(ir.body, "_include#{count}")
+    body = ir.body |> rename(renames) |> relocate(state.loc)
+
+    visible =
+      if(scope == :isolated, do: %{}, else: env.visible)
+      |> Map.merge(Map.new(assigns, fn {binding, local, _value} -> {binding, local} end))
+
+    inner = %{visible: visible, isolated: scope == :isolated}
+    {body, inner, state} = statements(body, inner, %{state | stack: [name | state.stack]})
+    state = %{state | stack: tl(state.stack)}
+
+    env =
+      if scope == :shared,
+        do: %{env | visible: Map.merge(env.visible, Map.take(inner.visible, set_names(ir.body)))},
+        else: env
+
+    {Enum.map(assigns, fn {_binding, local, value} -> {:assign, local, value} end) ++ body, env,
+     state}
+  end
 
   defp optional(nil, _env, state), do: {nil, state}
 
@@ -251,6 +331,8 @@ defmodule Braces.IR.Templates do
 
   defp block_list({:at, _loc, statement}), do: block_list(statement)
 
+  defp block_list({:twig_embed, _, _}), do: []
+
   defp block_list({:block, name, body}), do: [{name, body} | Enum.flat_map(body, &block_list/1)]
 
   defp block_list(tuple) when is_tuple(tuple),
@@ -269,7 +351,10 @@ defmodule Braces.IR.Templates do
   # its blocks with these in their place, `:super` in these being its own.
   defp layout(name, blocks, state) do
     {ir, state} = load(name, state)
+    layout(name, blocks, state, ir)
+  end
 
+  defp layout(name, blocks, state, ir) do
     case Enum.split_while(ir.body, &(not extends?(&1))) do
       {before, [extends | after_extends]} ->
         {:extends, parent, body, rest} = strip_at(extends)
@@ -312,6 +397,8 @@ defmodule Braces.IR.Templates do
       :error -> [{:block, name, default}]
     end
   end
+
+  defp fill_statement({:twig_embed, _, _} = embed, _blocks), do: [embed]
 
   defp fill_statement(tuple, blocks) when is_tuple(tuple),
     do: [tuple |> Tuple.to_list() |> Enum.map(&fill_any(&1, blocks)) |> List.to_tuple()]
@@ -356,6 +443,8 @@ defmodule Braces.IR.Templates do
 
   defp super_statement({:block, _name, _body} = block, _default), do: [block]
 
+  defp super_statement({:twig_embed, _, _} = embed, _default), do: [embed]
+
   defp super_statement(tuple, default) when is_tuple(tuple),
     do: [tuple |> Tuple.to_list() |> Enum.map(&super_any(&1, default)) |> List.to_tuple()]
 
@@ -378,7 +467,23 @@ defmodule Braces.IR.Templates do
          state.loc}
       )
 
-  defp load(name, state) do
+  defp load_optional({:list, names}, state) do
+    names = Enum.map(names, &template_name(&1, "includes", state))
+    Enum.find_value(names, :missing, &load_optional_name(&1, state))
+  end
+
+  defp load_optional(name, state) do
+    load_optional_name(template_name(name, "includes", state), state) || :missing
+  end
+
+  defp load_optional_name(name, state) do
+    case load(name, state, :ignore_missing) do
+      :missing -> nil
+      {ir, state} -> {ir, name, state}
+    end
+  end
+
+  defp load(name, state, missing \\ :required) do
     if name in state.stack do
       throw({:template_error, "\"#{name}\" includes or extends itself", state.loc})
     end
@@ -392,6 +497,12 @@ defmodule Braces.IR.Templates do
           {:template_error,
            "\"#{name}\" is #{language}, whose values are true and false differently", state.loc}
         )
+
+      :missing when missing == :ignore_missing ->
+        :missing
+
+      :missing ->
+        throw({:template_error, "\"#{name}\" isn't one of the templates given", state.loc})
 
       {:error, description} ->
         throw({:template_error, description, state.loc})

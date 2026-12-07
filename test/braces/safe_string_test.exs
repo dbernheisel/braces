@@ -76,10 +76,10 @@ defmodule Braces.SafeStringTest do
     source = "{{x|escape}}|{{y|raw}}|{{y|escape|append: '!'}}"
 
     assert {:ok, "&lt;b&gt;x&lt;/b&gt;|<&|&amp;lt;&amp;amp;!"} =
-             Braces.Liquid.render_to_string(source, data)
+             Braces.Liquid.render_to_string(source, data, escape: true)
 
     assert {:ok, "&lt;b&gt;x&lt;/b&gt;|<&|&lt;&amp;!"} =
-             Braces.Liquid.render_to_string(source, data, escape: false)
+             Braces.Liquid.render_to_string(source, data)
 
     assert {:ok, template} =
              Braces.convert("{{x|escape}}", from: :liquid, to: :handlebars, as: :template)

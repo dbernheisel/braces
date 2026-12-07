@@ -124,10 +124,19 @@ defmodule Braces.Nunjucks do
       iex> Braces.Nunjucks.render_to_string(source, %{"name" => "Ada"})
       {:ok, "HI ADA"}
 
+  ### Import macros from a named template
+
+      iex> source = ~s|{% import "labels.njk" as labels %}{{ labels.badge("Tea") }}|
+      iex> templates = %{"labels.njk" => "{% macro badge(name) %}[{{ name }}]{% endmacro %}"}
+      iex> Braces.Nunjucks.render_to_string(source, %{}, templates: templates)
+      {:ok, "[Tea]"}
+
   ## Compatibility notes
 
   Nunjucks uses JavaScript truthiness, including for empty arrays and objects.
-  HTML output is escaped by default. `import` and `break` are parse errors.
+  HTML output is escaped by default. Use `import` or `from … import` with a literal
+  template name to load macros via `templates:`. Imports support macros.
+  Nunjucks has no built-in `break` or `continue` tags.
 
   `forceescape` applies another escaping pass to values already marked safe.
 

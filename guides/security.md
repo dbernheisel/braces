@@ -1,6 +1,8 @@
 # Security
 
-Braces HTML-escapes rendered values by default. Treat template authors and
+Standalone Liquid and HubL write values as-is by default. Enable autoescaping
+with `escape: true` or escape individual values with `| escape`. Phoenix
+autoescapes `.html.liquid` and `.html.hubl` files. Treat template authors and
 the data supplied to their templates as separate sources of trust. A template
 author can write literal HTML and choose language features that bypass
 escaping.
@@ -103,8 +105,8 @@ A `Braces.RenderError`'s message can contain the data's values, as in
 A conversion keeps which values are escaped: a value escaped in the source is escaped in the
 converted template, and one written as it is, such as `{{{value}}}`, `|safe` or `|raw`, is
 written as it is. Liquid and Jinja engines that don't autoescape get explicit filters:
-`| escape` in Liquid. `Braces.Liquid` and the Jinja family's modules escape by default, where
-their own engines may not; pass `escape: false` to read a template as an engine without
-autoescaping does. Explicit forced escaping remains a distinct operation.
+`| escape` in Liquid and HubL. Their source is read with autoescaping off unless
+`escape: true` is supplied. The Jinja family defaults to autoescaping. Pass
+`escape: false` to read its templates as an engine without autoescaping does. Explicit forced escaping remains a distinct operation.
 Conversion returns an error when the target cannot preserve it (see [Conversions](conversions.md) and
 [Liquid to Handlebars](liquid-to-handlebars.md#escaping)).

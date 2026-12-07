@@ -182,7 +182,8 @@ defmodule Braces.PhoenixTest do
       data = %{"name" => "<Ada>"}
 
       for {template, language} <- [
-            {Braces.Liquid.compile!("<p>{{ name }}</p>"), nil},
+            {Braces.Liquid.compile!("<p>{{ name }}</p>", escape: true), nil},
+            {"<p>{{ name }}</p>", :liquid},
             {Braces.Mustache.compile!("<p>{{name}}</p>"), nil},
             {~HBS"<p>{{name}}</p>", nil},
             {"<p>{{ name|title }}</p>", :jinja},

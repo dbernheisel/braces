@@ -46,6 +46,25 @@ defmodule Braces.Liquid do
       ...> )
       {:ok, "<b>Ada</b>"}
 
+  To render a snippet once per item, use `render … for … as …`. The snippet gets
+  the current item, its own `forloop`, and any named arguments.
+
+      iex> source = "{% render 'card' for people as person, label: 'Guest' %}"
+      iex> Braces.Liquid.render_to_string(source, %{"people" => ["Ada", "Bo"]},
+      ...>   templates: %{"card" => "{{ forloop.index }}. {{ label }} {{ person }}; "}
+      ...> )
+      {:ok, "1. Guest Ada; 2. Guest Bo; "}
+
+  ## Output a block when it changes
+
+  Use `ifchanged` to write a heading once for each group of consecutive items.
+  Liquid compares the rendered block with the last output from any `ifchanged`
+  in the same context.
+
+      iex> source = "{% for group in groups %}{% ifchanged %}{{ group }} {% endifchanged %}{% endfor %}"
+      iex> Braces.Liquid.render_to_string(source, %{"groups" => ["A", "A", "B", "A"]})
+      {:ok, "A B A "}
+
   ## Assigning and capturing values
 
   Use `assign` to store a value and `capture` to store the text produced by
@@ -211,17 +230,16 @@ defmodule Braces.Liquid do
   ## Compatibility notes
 
   Filters Braces does not recognize return their input. Liquid treats only
-  `nil` and `false` as false. Braces escapes HTML by default. Pass
-  `escape: false` for plain text. Named templates are passed as `templates:`.
-  See [Layouts and includes](layouts.md).
+  `nil` and `false` as false. Standalone Liquid writes values as-is by default.
+  Pass `escape: true` to enable HTML autoescaping or use `| escape` on individual
+  outputs. Phoenix's Liquid engine autoescapes `.html.liquid` files.
 
-  Dynamic template names, `ifchanged`, and `render … for` are parse errors.
-  Some targets cannot express Liquid loop controls, counters, or expression filters.
+  Named templates are passed as `templates:`. Dynamic template names and
+  `include … for` are unsupported. Conversion targets may reject `ifchanged`, `render … for`, loop
+  controls, counters, or expression filters. See [Layouts and includes](layouts.md).
 
-  With Braces's default autoescaping, a chain such as
-  `escape | append: '!'` can escape the result a second time. Use
-  `escape: false` when porting a template that manages all escaping with
-  explicit Liquid filters.
+  With autoescaping enabled, a chain such as `escape | append: '!'` can escape
+  the result a second time.
 
   ## Phoenix template files
 
@@ -246,7 +264,7 @@ defmodule Braces.Liquid do
   Converts Liquid to Handlebars source.
   Returns a `Braces.ParseError` for source that fails to parse or a
   `Braces.ConversionError` when Handlebars cannot express the template.
-  Takes `escape: false` to write values without HTML escaping, as Liquid does.
+  Pass `escape: true` to convert Liquid used with HTML autoescaping.
   """
   def convert(liquid, opts \\ []) when is_binary(liquid) do
     with {:ok, ir} <- to_ir(liquid, opts), do: Braces.Handlebars.FromIR.print(ir)
@@ -265,11 +283,11 @@ defmodule Braces.Liquid do
 
   @doc group: "Converting"
   @doc """
-  Reads Liquid into a `Braces.IR`, for `Braces.convert/2`: values are HTML-escaped unless
-  `escape: false` is given. Filters become named calls in the IR.
+  Reads Liquid into a `Braces.IR` for `Braces.convert/2`. Pass `escape: true` to
+  enable HTML autoescaping. Filters become named calls in the IR.
   """
   def to_ir(liquid, opts \\ []) when is_binary(liquid) do
-    opts = Keyword.validate!(opts, escape: true, operators: %{})
+    opts = Keyword.validate!(opts, escape: false, operators: %{})
 
     unless is_map(opts[:operators]) and
              Enum.all?(opts[:operators], fn {name, fun} ->

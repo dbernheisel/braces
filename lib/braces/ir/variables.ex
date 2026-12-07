@@ -82,6 +82,14 @@ defmodule Braces.IR.Variables do
   defp statement({:macro_module, body, _bindings, _context}, state, acc),
     do: {body(body, state, acc), state}
 
+  defp statement({:liquid_ifchanged, body}, state, acc), do: statements(body, state, acc)
+
+  defp statement({:liquid_render_loop, collection, bind, bindings, body}, state, acc),
+    do: statement({:let, bindings, [{:for, collection, bind, body, nil, false}]}, state, acc)
+
+  defp statement({:liquid_render_for, name, collection, _alias, bindings}, state, acc),
+    do: {expressions([name, collection | Enum.map(bindings, &elem(&1, 1))], state, acc), state}
+
   defp statement({:if, branches, else_body}, state, acc) do
     acc =
       Enum.reduce(branches, acc, fn {condition, body}, acc ->
@@ -170,6 +178,17 @@ defmodule Braces.IR.Variables do
 
   defp statement({:extends, name, body, _rest}, state, acc),
     do: statements(body, state, expression(name, state, acc))
+
+  defp statement({:twig_embed, include, children}, state, acc) do
+    {acc, _state} = statement(include, state, acc)
+    {body(children, state, acc), state}
+  end
+
+  defp statement({:hubl_module, _name, _path, fields}, state, acc),
+    do: expressions(Enum.map(fields, &elem(&1, 1)), state, acc)
+
+  defp statement({:include, name, bindings, scope, :ignore_missing}, state, acc),
+    do: statement({:include, name, bindings, scope}, state, acc)
 
   defp statement({:include, name, bindings, _scope}, state, acc) do
     acc = expression(name, state, acc)

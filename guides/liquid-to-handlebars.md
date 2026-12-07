@@ -4,7 +4,7 @@
 
 ```elixir
 Braces.convert(~s(Hi {{ first_name | default: "there" }}!), from: :liquid, to: :handlebars)
-#=> {:ok, ~s(Hi {{default first_name "there" empty=true}}!)}
+#=> {:ok, ~s(Hi {{{default first_name "there" empty=true}}}!)}
 ```
 
 Pass `as: :template` to compile the output with the conversion helpers attached:
@@ -30,7 +30,7 @@ Braces doesn't render the same yet are listed in `pending.json`.
 | Liquid | Handlebars |
 | --- | --- |
 | Text | Text, with `{{` escaped as `\{{`. |
-| `{{ x }}`, `{{ x.y \| upcase }}`, `{% echo x %}` | `{{x}}`, `{{upper x.y}}`, HTML-escaped. With `escape: false`, `{{{x}}}`, as Liquid doesn't HTML-escape output. |
+| `{{ x }}`, `{{ x.y \| upcase }}`, `{% echo x %}` | `{{{x}}}` and `{{{upper x.y}}}` by default. With `escape: true`, `{{x}}` and `{{upper x.y}}`. |
 | `{% if %}`, `{% elsif %}`, `{% else %}`, `{% unless %}` | `{{#if}}`, `{{else if}}`, `{{else}}`, with Liquid's truth: only `nil` and `false` are false. |
 | `{% case %}` / `{% when %}` / `{% else %}` | One `{{#if}}` per `when`, since Liquid renders every `when` that matches, and an `{{#unless}}` for the `else`. |
 | `{% for %}` with `limit`, `offset`, `reversed`, ranges, `forloop` and `{% else %}` | `{{#each … as \|item\|}}…{{else}}…{{/each}}`, with `@index`, `@first` and `@last`. |
@@ -43,28 +43,21 @@ Braces doesn't render the same yet are listed in `pending.json`.
 
 ## Escaping
 
-Liquid writes values as they are, so a value with HTML in it is HTML in the page. Braces
-escapes them, as Handlebars escapes `{{value}}`, unless given `escape: false`:
+Liquid writes values as-is by default. Conversion preserves that behavior
+with Handlebars triple braces. Pass `escape: true` when the Liquid source
+relies on autoescaping.
 
 ```elixir
 Braces.convert("Hi {{ name }}", from: :liquid, to: :handlebars)
-#=> {:ok, "Hi {{name}}"}
-
-Braces.convert("Hi {{ name }}", from: :liquid, to: :handlebars, escape: false)
 #=> {:ok, "Hi {{{name}}}"}
+
+Braces.convert("Hi {{ name }}", from: :liquid, to: :handlebars, escape: true)
+#=> {:ok, "Hi {{name}}"}
 ```
 
-- **Outputs the Liquid escapes** with a last `escape` filter aren't escaped again.
-- **Captured variables** keep their markup. A variable the template `capture`s, and never
-  `assign`s or loops over, is written as it is when it's output with no filters, and the
-  outputs inside the capture are escaped. So a button built with `capture` keeps its link:
-
-  ```liquid
-  {% capture button %}<a href="{{ url }}">{{ label }}</a>{% endcapture %}{{ button }}
-  ```
-
-  A captured variable that's also assigned or looped over, or output with filters, is escaped
-  where it's output, its markup included.
+An explicit Liquid `escape` filter still escapes its value. With autoescaping
+enabled, an unfiltered captured variable keeps its markup and interpolations
+inside the capture are escaped.
 
 ## Not converted
 
@@ -74,6 +67,4 @@ like them. `Braces.Liquid` renders them.
 - `{% cycle %}`, `{% increment %}`, `{% decrement %}` and `{% tablerow %}`
 - `{% break %}` and `{% continue %}`
 - a variable whose value depends on which way an `if` or a loop went, read after it
-
-`{% ifchanged %}` and `{% render … for %}` are an error in Liquid too, as Braces doesn't
-render them.
+- `{% ifchanged %}` and `{% render … for %}`

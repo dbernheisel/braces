@@ -9,8 +9,9 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     `emails/welcome.html.hubl` becomes a `welcome/1` function whose assigns are the
     template's data: `{{ contact.firstname }}` reads `@contact`. It's compiled with your module, so a template that can't be
-    rendered fails the build at its line. It renders as `Braces.HubL.render/3` does, with the `Braces.Jinja.Helpers` helpers.
+    rendered fails the build at its line. It renders as `Braces.HubL.render/3` does, with its built-in filters.
     Values are HTML-escaped in HTML formats, and written as they are in others.
+    A module's relative path can point to a file or a directory containing `module.html`.
     """
 
     @behaviour Phoenix.Template.Engine

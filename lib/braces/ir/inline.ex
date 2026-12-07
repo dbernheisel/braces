@@ -111,6 +111,11 @@ defmodule Braces.IR.Inline do
     {[{:extends, name, body, rest}], state}
   end
 
+  defp statement({:include, name, bindings, scope, :ignore_missing}, state) do
+    bindings = Enum.map(bindings, fn {key, value} -> {key, expression(value, state)} end)
+    {[{:include, name, bindings, scope, :ignore_missing}], state}
+  end
+
   defp statement({:include, name, bindings, scope}, state) do
     bindings = Enum.map(bindings, fn {key, value} -> {key, expression(value, state)} end)
     {[{:include, name, bindings, scope}], state}

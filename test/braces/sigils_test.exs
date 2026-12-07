@@ -44,7 +44,11 @@ defmodule Braces.SigilsTest do
       assert %Braces.Template{language: ^language, template: %Braces.IR{}} = template
 
       expected =
-        if language in [:handlebars, :mustache, :mustachio], do: "&lt;a&gt;", else: "&lt;A&gt;"
+        case language do
+          language when language in [:liquid, :hubl] -> "<A>"
+          language when language in [:handlebars, :mustache, :mustachio] -> "&lt;a&gt;"
+          _ -> "&lt;A&gt;"
+        end
 
       assert Braces.render_to_string(template, %{"name" => "<a>"}) == {:ok, expected},
              inspect(language)

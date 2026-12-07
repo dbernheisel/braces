@@ -26,21 +26,81 @@ embedding API.
 
 ## Formatting
 
-`Braces.Formatter` is a `mix format` plugin for all Braces template languages.
-Include the file extensions your project uses in `:inputs`.
+Register `Braces.Formatter` in `.formatter.exs` and include the extensions your
+project uses. Leave Elixir files in `:inputs` to format template sigils in them.
 
 ```elixir
-# .formatter.exs
 [
   plugins: [Braces.Formatter],
-  inputs: ["{lib,test}/**/*.{ex,exs}", "templates/**/*.{hbs,liquid,jinja,djhtml}", "*.exs"]
+  inputs: [
+    "*.exs",
+    "{lib,test}/**/*.{ex,exs}",
+    "templates/**/*.{hbs,mustache,liquid,jinja,djhtml,njk,twig,tera,hubl,mailchimp,mustachio}"
+  ]
 ]
 ```
 
-The formatter uses the sigil or final file extension to select the language.
-Both `welcome.djhtml` and `welcome.html.django` select Django. In Handlebars it
-formats `{{ first_name }}` as `{{first_name}}`. In Jinja it formats
-`{{first_name}}` as `{{ first_name }}`. Text between tags is preserved.
+Run `mix format` for all matching files, `mix format templates/card.html.twig`
+for one template, or `mix format --check-formatted` in CI. Mix chooses the
+language from the sigil or final file extension. Both `welcome.djhtml` and
+`welcome.html.django` select Django.
+
+### Before and after
+
+Outer tag padding and helper arguments follow these formatting rules.
+Whitespace inside a Liquid or Jinja-family expression stays as written,
+including spacing around pipes.
+
+| Language | Before | After |
+| --- | --- | --- |
+| Handlebars | `{{#if   ready}}Hi {{ name }}{{/if}}` | `{{#if ready}}Hi {{name}}{{/if}}` |
+| Mustache | `Hi {{ name }}!` | `Hi {{name}}!` |
+| Liquid | `{%-if active-%}{{name\|upcase}}{%-endif-%}` | `{%- if active -%}{{ name\|upcase }}{%- endif -%}` |
+| Jinja | `{%for p in people%}{{p.name}}{%endfor%}` | `{% for p in people %}{{ p.name }}{% endfor %}` |
+| Django | `{{name\|default:"Guest"}}` | `{{ name\|default:"Guest" }}` |
+| Nunjucks | `{%if ready%}{{name}}{%endif%}` | `{% if ready %}{{ name }}{% endif %}` |
+| Twig | `{{~name~}}` | `{{~ name ~}}` |
+| Tera | `{{name\|default(value="Guest")}}` | `{{ name\|default(value="Guest") }}` |
+| HubL | `{{contact.firstname\|upper}}` | `{{ contact.firstname\|upper }}` |
+| Mailchimp | `*\|IF: VIP \|*Hello *\|FNAME\|**\|END:IF\|*` | `*\|IF:VIP\|*Hello *\|FNAME\|**\|END:IF\|*` |
+| Mustachio | `Hi {{ name }}!` | `Hi {{name}}!` |
+
+In an Elixir file, `~JINJA"Hi {{name}}"` becomes `~JINJA"Hi {{ name }}"`
+when you run `mix format`.
+
+### Newlines and indentation
+
+The formatter preserves whitespace between tags, including indentation,
+blank lines, and whether the file ends in a newline. It keeps whitespace
+control markers such as Liquid's `{%-` and Twig's `{{~`. Those markers can
+still trim whitespace when the template renders.
+
+For example, the two spaces before `<li>` and the line breaks in this
+Liquid template survive formatting:
+
+```liquid
+{%- for person in people -%}
+  <li>{{ person.name }}</li>
+{%- endfor -%}
+```
+
+The formatter can change **source** line breaks inside a Handlebars tag.
+For example, this tag spans three lines:
+
+```handlebars
+A {{lookup
+    person
+    "name" }} B
+```
+
+It becomes `A {{lookup person "name"}} B`. The spaces around the tag
+remain, so both versions render the same output. Liquid, the Jinja family,
+Mustache, Mustachio, and Mailchimp keep multiline tags intact. For example,
+the statements inside a multiline Liquid `{% liquid %}` tag retain their
+indentation and line breaks.
+
+Braces reparses the formatted source and keeps the original when a rewrite
+would change the template's IR. This can leave some tags as written.
 
 ## Handlebars code generation and embedding
 

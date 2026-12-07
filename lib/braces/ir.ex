@@ -41,6 +41,11 @@ defmodule Braces.IR do
     * `{:assign, name, expression}` and `{:capture, name, body}`: set a variable.
     * `{:django_cycle, key, values, name, silent?, escape?}`: advances a cycle in the
       current render and optionally binds or outputs the selected value.
+    * `{:liquid_ifchanged, body}`: renders a block and emits it when its output differs
+      from the last `ifchanged` output in the current render context.
+    * `{:liquid_render_for, name, collection, alias, bindings}`: renders a named snippet
+      for each item. Template resolution produces a `{:liquid_render_loop, collection,
+      bind, bindings, body}` that runs the snippet in its own scope.
     * `:break` and `:continue`, in a loop.
     * `{:let, [{name, value}], body}`: `body` with variables set to the values, which have
       what they had before after it, as Jinja's and Django's `{% with %}`.
@@ -61,6 +66,10 @@ defmodule Braces.IR do
       the including template's variables, setting its own, as Jinja's include; `:shared`,
       setting them for the including template too, as Liquid's include; or `:isolated`, only
       its bindings, as Liquid's render.
+    * `{:include, name, bindings, scope, :ignore_missing}`: includes the first available
+      named template and emits no output if none of the literal names exist.
+    * `{:twig_embed, include, body}`: includes a template with local block overrides.
+      The include supplies its name, bindings, and context options.
     * `{:partial, name, indent}`: a runtime partial from the renderer's partial loader.
       Mustache allows a path expression in place of a literal name. `indent` is the
       indentation on a standalone partial tag.

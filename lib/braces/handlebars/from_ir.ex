@@ -46,6 +46,12 @@ defmodule Braces.Handlebars.FromIR do
   defp statement({:autoescape, _value, _body}, _state),
     do: unsupported("Handlebars can't preserve runtime autoescaping")
 
+  defp statement({:liquid_ifchanged, _body}, _state),
+    do: unsupported("Handlebars can't preserve Liquid ifchanged")
+
+  defp statement({:liquid_render_for, _, _, _, _}, _state),
+    do: unsupported("Handlebars can't preserve Liquid render … for")
+
   defp statement({:macro_import, _, _, _}, _state),
     do: unsupported("Handlebars can't preserve Jinja macro imports")
 
@@ -145,6 +151,15 @@ defmodule Braces.Handlebars.FromIR do
 
   defp statement({:partial, name, _indent}, _state),
     do: unsupported("Runtime partial #{name} can't be converted")
+
+  defp statement({:twig_embed, _, _}, _state),
+    do: unsupported("Handlebars can't preserve Twig embed")
+
+  defp statement({:hubl_module, _, _, _}, _state),
+    do: unsupported("Handlebars can't preserve HubL modules")
+
+  defp statement({:include, _, _, _, :ignore_missing}, _state),
+    do: unsupported("Handlebars can't preserve include ignore missing")
 
   defp statement({:include, name, bindings, scope}, state) do
     params = if scope == :isolated, do: [{:literal, nil}], else: []

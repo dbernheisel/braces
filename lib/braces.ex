@@ -3,19 +3,19 @@ defmodule Braces do
   Templates written in braces, `{{ }}`, in Elixir: rendered, compiled into your app, and
   converted from one language to another.
 
-  | Language | Module | Sigil | `convert/2` reads | `convert/2` writes |
-  | --- | --- | --- | --- | --- |
-  | Handlebars | `Braces.Handlebars` | `~HBS` | `:handlebars` | `:handlebars` |
-  | Mustache | `Braces.Mustache` | `~MUSTACHE` | `:mustache` | `:mustache` |
-  | Liquid | `Braces.Liquid` | `~LIQUID` | `:liquid` | `:liquid` |
-  | Jinja | `Braces.Jinja` | `~JINJA` | `:jinja` | `:jinja` |
-  | Django | `Braces.Django` | `~DJANGO` | `:django` | `:django` |
-  | Nunjucks | `Braces.Nunjucks` | `~NUNJUCKS` | `:nunjucks` | `:nunjucks` |
-  | Twig | `Braces.Twig` | `~TWIG` | `:twig` | `:twig` |
-  | Tera | `Braces.Tera` | `~TERA` | `:tera` | `:tera` |
-  | HubSpot's HubL | `Braces.HubL` | `~HUBL` | `:hubl` | `:hubl` |
-  | Mailchimp merge tags | `Braces.Mailchimp` | `~MAILCHIMP` | `:mailchimp` | `:mailchimp` |
-  | Mustachio, Postmark's language | `Braces.Mustachio` | `~MUSTACHIO` | `:mustachio` | `:mustachio` |
+  | Language | Module | Sigil | `convert/2` |
+  | --- | --- | --- | --- |
+  | Handlebars | `Braces.Handlebars` | `~HBS` | `:handlebars` |
+  | Mustache | `Braces.Mustache` | `~MUSTACHE` | `:mustache` |
+  | Liquid | `Braces.Liquid` | `~LIQUID` | `:liquid` |
+  | Jinja | `Braces.Jinja` | `~JINJA` | `:jinja` |
+  | Django | `Braces.Django` | `~DJANGO` | `:django` |
+  | Nunjucks | `Braces.Nunjucks` | `~NUNJUCKS` | `:nunjucks` |
+  | Twig | `Braces.Twig` | `~TWIG` | `:twig` |
+  | Tera | `Braces.Tera` | `~TERA` | `:tera` |
+  | HubSpot's HubL | `Braces.HubL` | `~HUBL` | `:hubl` |
+  | Mailchimp merge tags | `Braces.Mailchimp` | `~MAILCHIMP` | `:mailchimp` |
+  | Mustachio, Postmark's language | `Braces.Mustachio` | `~MUSTACHIO` | `:mustachio` |
 
   Use `parse/2` to inspect a template's IR, `compile/2` to reuse a compiled template, and
   `render/3` or `to_iodata/3` to render it. Give `language:` when passing source to
@@ -51,8 +51,19 @@ defmodule Braces do
   escaped, or it's a `Braces.ConversionError` saying what the target can't say. See the
   [Conversions](conversions.md) guide.
 
-      iex> Braces.convert("{% for p in people %}{{ p.name }}{% endfor %}", from: :liquid, to: :jinja)
-      {:ok, "{% for p in people %}{{ p.name }}{% endfor %}"}
+  For example, a Liquid `for` loop becomes a Handlebars `#each` block, and
+  the Liquid `upcase` filter becomes an `upper` helper call.
+
+      iex> source = "{% for p in people %}<li>{{ p.name | upcase }}</li>{% endfor %}"
+      iex> Braces.convert(source, from: :liquid, to: :handlebars)
+      {:ok, "{{#each people as |p|}}<li>{{{upper p.name}}}</li>{{/each}}"}
+
+  Add `as: :template` to render the converted template with the helper attached.
+
+      iex> source = "{% for p in people %}<li>{{ p.name | upcase }}</li>{% endfor %}"
+      iex> template = Braces.convert!(source, from: :liquid, to: :handlebars, as: :template)
+      iex> Braces.render_to_string(template, %{"people" => [%{"name" => "Ada"}, %{"name" => "Bo"}]})
+      {:ok, "<li>ADA</li><li>BO</li>"}
   """
 
   @languages %{
@@ -182,9 +193,10 @@ defmodule Braces do
 
   @doc """
   Converts `source` from one language to another: `from:` and `to:` name them. Mustache,
-  Mailchimp and Mustachio can write portable text and interpolation. Takes `escape: false` for a template whose values
-  aren't HTML-escaped, and, from Handlebars, `helpers:`, the names of the helpers the template
-  calls without arguments.
+  Mailchimp and Mustachio can write portable text and interpolation. Liquid and HubL source
+  default to unescaped output. Pass `escape: true` to convert Liquid or HubL used with
+  autoescaping, or `escape: false` to convert a plain-text template in another
+  language. For Handlebars, `helpers:` identifies helpers called without arguments.
 
   The default `as: :source` returns target-language source. Pass `as: :template` for a
   compiled `Braces.Template`. Compiled Handlebars conversions carry the conversion helpers
@@ -195,7 +207,7 @@ defmodule Braces do
       {:ok, ~s<{% if (user or user is same as("0")) %}Hi {{ user.name }}{% endif %}>}
 
       iex> Braces.convert("{% assign t = title | upcase %}<h1>{{ t }}</h1>", from: :liquid, to: :handlebars)
-      {:ok, "<h1>{{upper this.title}}</h1>"}
+      {:ok, "<h1>{{{upper this.title}}}</h1>"}
 
       iex> {:ok, template} =
       ...>   Braces.convert("Hi {{ name | upcase }}!", from: :liquid, to: :handlebars, as: :template)
@@ -209,9 +221,11 @@ defmodule Braces do
   @spec convert(String.t(), keyword) ::
           {:ok, String.t() | Braces.Template.t()} | {:error, Exception.t()}
   def convert(source, opts) when is_binary(source) do
-    opts = Keyword.validate!(opts, [:from, :to, :helpers, :templates, escape: true, as: :source])
+    opts = Keyword.validate!(opts, [:from, :to, :helpers, :templates, :escape, as: :source])
     {from, to} = {Keyword.fetch!(opts, :from), Keyword.fetch!(opts, :to)}
     target = language!(to)
+    read_escape = Keyword.get(opts, :escape, from not in [:liquid, :hubl])
+    opts = Keyword.put_new(opts, :escape, true)
 
     unless opts[:as] in [:source, :template],
       do: raise(ArgumentError, "as: must be :source or :template")
@@ -219,7 +233,7 @@ defmodule Braces do
     read =
       if from == :handlebars,
         do: Keyword.take(opts, [:escape, :helpers]),
-        else: [escape: opts[:escape]]
+        else: [escape: read_escape]
 
     unless function_exported?(target, :from_ir, 2),
       do: raise(ArgumentError, "Braces reads #{inspect(to)} but doesn't write it")
@@ -248,8 +262,8 @@ defmodule Braces do
   defp compile_conversion(Braces.Mustache, source, _opts), do: Braces.Mustache.compile(source)
 
   defp compile_conversion(target, source, opts) do
-    # Liquid source emitted by the converter uses explicit filters for escaped output.
-    escape = target != Braces.Liquid and opts[:escape]
+    # Liquid and HubL output uses explicit filters for escaped values.
+    escape = target not in [Braces.Liquid, Braces.HubL] and opts[:escape]
     target.compile(source, [escape: escape] ++ Keyword.take(opts, [:templates]))
   end
 

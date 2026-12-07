@@ -181,7 +181,7 @@ defmodule Braces.Template do
           Braces.__module__(language).to_ir(source, opts)
 
         :error ->
-          {:error, "\"#{name}\" isn't one of the templates given"}
+          :missing
       end
 
     case read do

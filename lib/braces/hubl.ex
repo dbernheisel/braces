@@ -79,6 +79,7 @@ defmodule Braces.HubL do
     [`int`](`Braces.Jinja.Helpers.int/2`), [`max`](`Braces.Jinja.Helpers.max/2`),
     [`min`](`Braces.Jinja.Helpers.min/2`), [`round`](`Braces.Helpers.round/2`),
     [`sum`](`Braces.Jinja.Helpers.sum/2`).
+  - **Dates** — [`format_date`](`Braces.HubL.Helpers.format_date/3`).
   - **Defaults and escaping** — [`d`](`Braces.Helpers.default/3`), [`default`](`Braces.Helpers.default/3`),
     [`e`](`Braces.Helpers.e/2`), [`escape`](`Braces.Helpers.escape/2`),
     [`escape_html`](`Braces.Helpers.escape_html/2`), [`forceescape`](`Braces.Helpers.force_escape/2`),
@@ -125,11 +126,27 @@ defmodule Braces.HubL do
       iex> Braces.HubL.render_to_string(source, %{"contact" => %{"firstname" => "Ada"}})
       {:ok, "<section>Hi Ada</section>"}
 
+  ### Render a custom module
+
+  Supply the module's template under its `path` in `templates:`. Fields passed
+  in the tag are available under `module` in that template.
+
+      iex> source = ~s|{% module "hero" path="./hero", title=contact.firstname %}|
+      iex> templates = %{"./hero" => "<h1>{{ module.title }}</h1>"}
+      iex> Braces.HubL.render_to_string(source, %{"contact" => %{"firstname" => "Ada"}}, templates: templates)
+      {:ok, "<h1>Ada</h1>"}
+
   ## Compatibility notes
 
-  Braces escapes HTML by default. Pass `escape: false` for HubL's default
-  escaping behavior. Supply custom filters such as `format_date` through
-  `helpers:`. HubSpot modules are parse errors.
+  Standalone HubL writes values as-is by default. Pass `escape: true` to enable
+  HTML autoescaping, or use `|escape` on individual values. Phoenix autoescapes
+  `.html.hubl` files.
+
+  Custom `module` tags render supplied templates with explicit field values.
+  HubSpot's module catalog, editor, and drag-and-drop layout tags require the
+  hosted CMS. The built-in `format_date` uses English without extra dependencies.
+  Add [Localize](https://hex.pm/packages/localize) to your application for
+  locale-specific date styles and patterns. See `Braces.HubL.Helpers.format_date/3`.
 
   ## Phoenix template files
 
@@ -153,7 +170,7 @@ defmodule Braces.HubL do
   Converts HubL to Handlebars source.
   Returns a `Braces.ParseError` for source that fails to parse or a
   `Braces.ConversionError` when Handlebars cannot express the template.
-  Takes `escape: false` to write values without HTML escaping, as HubSpot does.
+  Pass `escape: true` to convert HubL used with HTML autoescaping.
   """
   def convert(source, opts \\ []) when is_binary(source),
     do: Braces.Jinja.__convert__(source, :hubl, opts)

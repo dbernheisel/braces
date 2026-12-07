@@ -30,6 +30,8 @@ if Code.ensure_loaded?(Phoenix.Component) do
     @doc """
     Renders a template and returns `{:safe, iodata}` for HTML insertion. Accepts
     compiled templates, source with a `:language` option, and parsed Handlebars IR.
+    Liquid and HubL source use HTML autoescaping by default here. Compiled templates use
+    the escaping options chosen at compilation.
 
     Use with trusted template source and trusted raw fragments. The result includes
     any markup the template emits directly and any output for which escaping was
@@ -39,6 +41,15 @@ if Code.ensure_loaded?(Phoenix.Component) do
 
     def render!(%Braces.IR{language: :handlebars} = ir, data, opts),
       do: {:safe, Braces.Handlebars.render!(ir, data, opts)}
+
+    def render!(source, data, opts) when is_binary(source) do
+      opts =
+        if opts[:language] in [:liquid, :hubl],
+          do: Keyword.put_new(opts, :escape, true),
+          else: opts
+
+      {:safe, Braces.render!(source, data, opts)}
+    end
 
     def render!(template, data, opts), do: {:safe, Braces.render!(template, data, opts)}
 
@@ -91,8 +102,10 @@ if Code.ensure_loaded?(Phoenix.Component) do
     defp render_template(source, nil, _data, _opts) when is_binary(source),
       do: raise(ArgumentError, "Braces.HTML.render/1 needs a language for template source")
 
-    defp render_template(source, language, data, opts) when is_binary(source),
-      do: Braces.render(source, data, Keyword.put(opts, :language, language))
+    defp render_template(source, language, data, opts) when is_binary(source) do
+      opts = if language in [:liquid, :hubl], do: Keyword.put_new(opts, :escape, true), else: opts
+      Braces.render(source, data, Keyword.put(opts, :language, language))
+    end
 
     defp render_template(%Braces.IR{language: :handlebars} = ir, _language, data, opts),
       do: Braces.Handlebars.render(ir, data, opts)
@@ -121,6 +134,8 @@ else
     @doc """
     Renders a template and returns `{:safe, iodata}` for HTML insertion. Accepts
     compiled templates, source with a `:language` option, and parsed Handlebars IR.
+    Liquid and HubL source use HTML autoescaping by default here. Compiled templates use
+    the escaping options chosen at compilation.
 
     Use with trusted template source and trusted raw fragments. The result includes
     any markup the template emits directly and any output for which escaping was
@@ -130,6 +145,15 @@ else
 
     def render!(%Braces.IR{language: :handlebars} = ir, data, opts),
       do: {:safe, Braces.Handlebars.render!(ir, data, opts)}
+
+    def render!(source, data, opts) when is_binary(source) do
+      opts =
+        if opts[:language] in [:liquid, :hubl],
+          do: Keyword.put_new(opts, :escape, true),
+          else: opts
+
+      {:safe, Braces.render!(source, data, opts)}
+    end
 
     def render!(template, data, opts), do: {:safe, Braces.render!(template, data, opts)}
   end

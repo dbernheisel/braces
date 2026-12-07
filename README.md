@@ -54,10 +54,10 @@ Braces.render_to_string("{{ items | map: 'price' | sum }}", %{"items" => [%{"pri
 #=> {:ok, "5"}
 ```
 
-Values are HTML-escaped by default. For plain-text Liquid output, pass `escape: false`:
+Standalone Liquid writes values as-is. Pass `escape: true` for HTML autoescaping.
 
 ```elixir
-Braces.render_to_string("{{ name }}", %{"name" => "<b>"}, language: :liquid, escape: false)
+Braces.render_to_string("{{ name }}", %{"name" => "<b>"}, language: :liquid)
 #=> {:ok, "<b>"}
 ```
 

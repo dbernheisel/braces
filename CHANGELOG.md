@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.2.0 (2026-12-07)
+
+- Rewrite for consistency into intermediate representation across all languages
+  and settle codebase.
+
+- Standalone Liquid now writes values as-is by default. Pass `escape: true` when
+  compiling, rendering source, or converting Liquid that relies on autoescaping.
+  Phoenix still autoescapes `.html.liquid` files.
+- Liquid supports `ifchanged` and `render … for` with named snippets.
+
+- Standalone HubL now writes values as-is by default. Phoenix still autoescapes
+  `.html.hubl`. HubL supports custom modules supplied as templates and the English
+  `format_date` filter, with optional CLDR locale formatting through Localize.
+- Nunjucks can import macros from named templates.
+
+- Twig supports contextual escaping, external macro imports, embeds, and string
+  comparisons with `starts with`, `ends with`, and `matches`.
+
 ## v0.1.0
 
 The first release.

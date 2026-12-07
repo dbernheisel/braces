@@ -53,8 +53,7 @@ defmodule Braces.IR.Renderer do
       root: data,
       contexts: [data],
       locals: %{},
-      counters: %{},
-      cycles: %{},
+      registers: %{counters: %{}, cycles: %{}, ifchanged: nil},
       macros: %{},
       caller: nil,
       loops: [],
@@ -182,6 +181,32 @@ defmodule Braces.IR.Renderer do
     end
   end
 
+  defp statement({:liquid_render_loop, collection, bind, bindings, body}, state) do
+    items = state.runtime.items(value(collection, state), bind)
+    locals = Map.new(bindings, fn {name, expression} -> {name, value(expression, state)} end)
+
+    inner = %{
+      state
+      | locals: locals,
+        root: %{},
+        contexts: [%{}],
+        loops: [],
+        registers: %{counters: %{}, cycles: %{}, ifchanged: nil}
+    }
+
+    {iodata, _inner} = loop(items, bind, body, false, inner)
+    {iodata, state}
+  end
+
+  defp statement({:liquid_ifchanged, body}, state) do
+    {iodata, inner} = statements(body, state)
+    changed_output(iodata, inner)
+  catch
+    {control, iodata, inner} when control in [:break, :continue] ->
+      {iodata, inner} = changed_output(iodata, inner)
+      throw({control, iodata, inner})
+  end
+
   defp statement({:with, value, bind, body, else_body, context?}, state) do
     value = value(value, state)
 
@@ -277,9 +302,9 @@ defmodule Braces.IR.Renderer do
   # different lengths goes on from its turn, and writes nothing past the end, then starts over.
   defp statement({:cycle, group, values, escape}, state) do
     key = value(group, state)
-    turn = Map.get(state.cycles, key, 0)
+    turn = Map.get(state.registers.cycles, key, 0)
     next = if turn + 1 < length(values), do: turn + 1, else: 0
-    state = %{state | cycles: Map.put(state.cycles, key, next)}
+    state = put_in(state.registers.cycles[key], next)
 
     case Enum.at(values, turn) do
       nil -> {[], state}
@@ -288,10 +313,10 @@ defmodule Braces.IR.Renderer do
   end
 
   defp statement({:django_cycle, key, values, name, silent, escape}, state) do
-    turn = Map.get(state.cycles, key, 0)
+    turn = Map.get(state.registers.cycles, key, 0)
     next = rem(turn + 1, length(values))
     output = value(Enum.at(values, turn), state)
-    state = %{state | cycles: Map.put(state.cycles, key, next)}
+    state = put_in(state.registers.cycles[key], next)
     state = if name, do: put_local(state, name, output), else: state
 
     if silent, do: {[], state}, else: statement({:output, {:literal, output}, escape}, state)
@@ -301,7 +326,7 @@ defmodule Braces.IR.Renderer do
   # counter starts at the data's number of its name, or 0, and is read by its name.
   defp statement({:counter, name, kind}, state) do
     current =
-      case Map.fetch(state.counters, name) do
+      case Map.fetch(state.registers.counters, name) do
         {:ok, count} -> count
         :error -> with n when not is_number(n) <- state.runtime.lookup(state.root, name), do: 0
       end
@@ -309,7 +334,7 @@ defmodule Braces.IR.Renderer do
     {written, stored} =
       if kind == :increment, do: {current, current + 1}, else: {current - 1, current - 1}
 
-    {state.runtime.text(written), %{state | counters: Map.put(state.counters, name, stored)}}
+    {state.runtime.text(written), put_in(state.registers.counters[name], stored)}
   end
 
   # Liquid's tablerow: a table row of `cols` cells, each the body for an item.
@@ -864,8 +889,9 @@ defmodule Braces.IR.Renderer do
     error in ArgumentError -> error(Exception.message(error), state)
   end
 
-  defp base(:root, [name | _segments], %{counters: counters}) when is_map_key(counters, name),
-    do: %{name => counters[name]}
+  defp base(:root, [name | _segments], %{registers: %{counters: counters}})
+       when is_map_key(counters, name),
+       do: %{name => counters[name]}
 
   defp base(:root, _segments, state), do: state.root
   defp base(:this, _segments, state), do: hd(state.contexts)
@@ -875,7 +901,7 @@ defmodule Braces.IR.Renderer do
   defp base({:local, name}, _segments, state) do
     case state.locals do
       %{^name => value} -> value
-      _locals -> Map.get(state.counters, name) || state.runtime.lookup(state.root, name)
+      _locals -> Map.get(state.registers.counters, name) || state.runtime.lookup(state.root, name)
     end
   end
 
@@ -917,6 +943,14 @@ defmodule Braces.IR.Renderer do
   end
 
   defp loop_field(_field, _loop), do: nil
+
+  defp changed_output(iodata, state) do
+    output = IO.iodata_to_binary(iodata)
+
+    if output == state.registers.ifchanged,
+      do: {[], state},
+      else: {iodata, put_in(state.registers.ifchanged, output)}
+  end
 
   defp truthy?(%MutableList{} = list, state), do: truthy?(MutableList.items(list), state)
   defp truthy?(value, state), do: state.runtime.truthy?(value, state.truth)

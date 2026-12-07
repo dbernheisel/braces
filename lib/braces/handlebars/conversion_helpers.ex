@@ -2,6 +2,7 @@ defmodule Braces.Handlebars.ConversionHelpers do
   @modules [
     Braces.Helpers,
     Braces.Jinja.Helpers,
+    Braces.HubL.Helpers,
     Braces.Liquid.Helpers,
     Braces.Django.Helpers,
     Braces.Twig.Helpers,

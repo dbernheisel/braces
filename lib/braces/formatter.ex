@@ -18,12 +18,49 @@ defmodule Braces.Formatter do
       iex> Braces.Formatter.format("Hi {{ first_name }}!", language: :handlebars)
       "Hi {{first_name}}!"
 
-  Formatting preserves template text, comments, raw blocks, and whitespace
-  control markers. Liquid and the Jinja family use a single space inside tag
-  delimiters. Mustache and Mustachio trim delimiter padding, and Mailchimp trims
-  conditional tag arguments. The formatter keeps multiline tags intact for these
-  languages. It reparses its output and keeps the original source if the two
-  templates produce different `Braces.IR`.
+  ## Blocks and whitespace control
+
+  Handlebars normalizes spacing between helper arguments. Liquid, Jinja,
+  Django, Nunjucks, Twig, Tera, and HubL normalize padding at the delimiters
+  and preserve spacing within expressions.
+
+      iex> Braces.Formatter.format("  {{#if   ready}}Hi {{ name }}{{/if}}\\n", extension: ".hbs")
+      "  {{#if ready}}Hi {{name}}{{/if}}\\n"
+
+      iex> Braces.Formatter.format("{%-if ready-%}{{name|upcase}}{%-endif-%}", extension: ".liquid")
+      "{%- if ready -%}{{ name|upcase }}{%- endif -%}"
+
+      iex> Braces.Formatter.format("{{~name~}}", extension: ".twig")
+      "{{~ name ~}}"
+
+  Mustache and Mustachio trim delimiter padding when it preserves the IR.
+  Mailchimp trims conditional tag arguments.
+
+      iex> Braces.Formatter.format("Hi {{ name }}", extension: ".mustache")
+      "Hi {{name}}"
+
+      iex> Braces.Formatter.format("*|IF: VIP |*Hi *|FNAME|**|END:IF|*", extension: ".mailchimp")
+      "*|IF:VIP|*Hi *|FNAME|**|END:IF|*"
+
+  ## Newlines and rendered output
+
+  The formatter preserves whitespace between tags, including indentation,
+  blank lines, and the presence or absence of a final newline. It preserves
+  comments, raw text, and whitespace control markers. The language still
+  applies its normal trimming rules when rendering.
+
+  Handlebars can collapse newlines within a single tag when reprinting its
+  arguments. The other formatters leave multiline tags as written.
+
+      iex> Braces.Formatter.format(~s(A {{lookup\\n    person\\n    "name" }} B), extension: ".hbs")
+      ~s(A {{lookup person "name"}} B)
+
+      iex> Braces.Formatter.format("{%liquid\\n  assign name = 'Ada'\\n%}{{name}}", extension: ".liquid")
+      "{%liquid\\n  assign name = 'Ada'\\n%}{{ name }}"
+
+  Braces reparses the result and keeps the original source when it cannot
+  preserve the template's IR. See the [formatter guide](compiled-templates.md#formatting)
+  for examples across all languages.
   """
 
   if Code.ensure_loaded?(Mix.Tasks.Format) do

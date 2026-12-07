@@ -66,7 +66,7 @@ defmodule Braces.Liquid.ToIR do
     "ifchanged" => []
   }
 
-  @unsupported ~w(ifchanged section)
+  @unsupported ~w(section)
 
   @spaces ~c" \t\n\r\f\v"
 
@@ -75,7 +75,7 @@ defmodule Braces.Liquid.ToIR do
   def convert(source, opts \\ []) when is_binary(source) do
     state = %{
       source: source,
-      escape: Keyword.get(opts, :escape, true),
+      escape: Keyword.get(opts, :escape, false),
       operators: Keyword.get(opts, :operators, %{}),
       locals: MapSet.new(),
       captured: MapSet.new(),
@@ -478,17 +478,54 @@ defmodule Braces.Liquid.ToIR do
     case Regex.run(~r/\A\s*('[^']*'|"[^"]*"|[A-Za-z_][\w.-]*)\s*(.*)\z/s, markup) do
       [_all, name, args] ->
         template = parse_value(name, offset)
-        {:include, kind, template, include_bindings(name, String.trim(args), offset), offset}
+        args = String.trim(args)
+
+        case {kind, args} do
+          {"render", <<"for", separator, rest::binary>>} when separator in @spaces ->
+            {collection, alias_name, bindings} = render_for(name, rest, offset)
+            {:render_for, template, collection, alias_name, bindings, offset}
+
+          {"include", <<"for", separator, _rest::binary>>} when separator in @spaces ->
+            unsupported("{% include #{name} for … %} isn't supported", offset)
+
+          _other ->
+            {:include, kind, template, include_bindings(name, args, offset), offset}
+        end
 
       nil ->
         error("Syntax Error in '#{kind}' - Valid syntax: #{kind} '[template]'", offset)
     end
   end
 
-  defp include_bindings(_name, "", _offset), do: []
+  defp render_for(name, markup, offset) do
+    {collection, rest} = primary(lex(markup, offset), offset)
 
-  defp include_bindings(name, "for " <> _args, offset),
-    do: unsupported("{% render #{name} for … %} isn't supported", offset)
+    {alias_name, rest} =
+      case rest do
+        [{:word, "as"}, {:word, alias_name} | rest] -> {alias_name, rest}
+        [{:word, "as"} | _rest] -> error("Expected an alias after as", offset)
+        rest -> {name |> String.trim("'") |> String.trim("\"") |> Path.basename(), rest}
+      end
+
+    bindings =
+      case rest do
+        [] ->
+          []
+
+        [{:punct, ","} | rest] ->
+          case arguments(rest, offset, [], []) do
+            {[], bindings, []} -> bindings
+            _invalid -> error("Expected named arguments in render", offset)
+          end
+
+        _invalid ->
+          error("Expected named arguments in render", offset)
+      end
+
+    {collection, alias_name, bindings}
+  end
+
+  defp include_bindings(_name, "", _offset), do: []
 
   defp include_bindings(name, "with " <> args, offset) do
     {value, as, rest} =
@@ -543,6 +580,11 @@ defmodule Braces.Liquid.ToIR do
 
   defp block(name, _branches, offset) when name in @unsupported,
     do: unsupported("{% #{name} %} isn't supported", offset)
+
+  defp block("ifchanged", [{_tag, markup, offset, body}], _start) do
+    unless blank_text?(markup), do: error("ifchanged takes no arguments", offset)
+    {:ifchanged, body, offset}
+  end
 
   defp block(kind, [{_tag, markup, offset, body} | branches], _start)
        when kind in ["if", "unless"] do
@@ -712,6 +754,22 @@ defmodule Braces.Liquid.ToIR do
     bindings = Enum.map(bindings, fn {key, value} -> {key, value(value, offset, state)} end)
     scope = if kind == "include", do: :shared, else: :isolated
     {[at(offset, {:include, value(name, offset, state), bindings, scope}, state)], state}
+  end
+
+  defp statement({:render_for, name, collection, alias_name, bindings, offset}, state) do
+    bindings =
+      Enum.map(bindings, fn {key, expression} -> {key, value(expression, offset, state)} end)
+
+    node =
+      {:liquid_render_for, value(name, offset, state), value(collection, offset, state),
+       alias_name, bindings}
+
+    {[at(offset, node, state)], state}
+  end
+
+  defp statement({:ifchanged, body, offset}, state) do
+    {body, state} = statements(body, state)
+    {[at(offset, {:liquid_ifchanged, body}, state)], state}
   end
 
   defp statement({:output, expression, offset}, state),

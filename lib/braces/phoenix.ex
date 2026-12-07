@@ -49,7 +49,7 @@ if Code.ensure_loaded?(Phoenix.Template) do
     """
     def compile(path, name, module, language, opts \\ []) do
       output = opts[:output] || output(path, name)
-      opts = [templates: &load(path, &1), escape: output != :text]
+      opts = [templates: &load(path, &1, module), escape: output != :text]
 
       ir =
         case path |> File.read!() |> Braces.Template.__ir__(module, opts) do
@@ -166,12 +166,19 @@ if Code.ensure_loaded?(Phoenix.Template) do
 
     # A template that one extends or includes: its name is a path from the template's
     # directory, with or without the template's extensions (`.html.jinja`).
-    defp load(path, name) do
+    defp load(path, name, module) do
       dir = Path.dirname(path)
       [_base | extensions] = path |> Path.basename() |> String.split(".")
       extension = Enum.map_join(extensions, &("." <> &1))
 
-      [name, name <> extension]
+      candidates = [name, name <> extension]
+
+      candidates =
+        if module == Braces.HubL,
+          do: candidates ++ [Path.join(name, "module.html")],
+          else: candidates
+
+      candidates
       |> Enum.map(&Path.expand(&1, dir))
       |> Enum.find(&File.regular?/1)
       |> case do

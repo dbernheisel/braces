@@ -163,7 +163,13 @@ defmodule Braces.Jinja do
 
   Jinja uses Python truthiness. HTML output is escaped by default. Set
   `escape: false` for plain text. Imports take literal template names supplied
-  in `templates:`. `include … ignore missing` is unsupported.
+  in `templates:`. Optional includes support literal names and lists of literal names.
+
+      iex> source = ~s(Body{% include ["custom.html", "footer.html"] ignore missing %})
+      iex> Braces.Jinja.render_to_string(source, %{}, templates: %{"footer.html" => " Footer"})
+      {:ok, "Body Footer"}
+      iex> Braces.Jinja.render_to_string(source, %{})
+      {:ok, "Body"}
 
   A value marked with `safe` retains its HTML safety through assignment.
   `forceescape` escapes even a value already marked safe.
@@ -198,6 +204,7 @@ defmodule Braces.Jinja do
     "for" => "endfor",
     "set" => "endset",
     "block" => "endblock",
+    "embed" => "endembed",
     "macro" => "endmacro",
     "call" => "endcall",
     "with" => "endwith",
@@ -208,6 +215,7 @@ defmodule Braces.Jinja do
 
   # The dialects with macros called by name, and with {% call %}.
   @macro_dialects [:jinja, :hubl, :nunjucks, :twig]
+  @macro_import_dialects [:jinja, :nunjucks, :twig]
   @call_dialects [:jinja, :hubl, :nunjucks]
   # Jinja's loop filters, for x in xs if x.ok.
   @loop_filter_dialects [:jinja, :hubl]
@@ -299,7 +307,7 @@ defmodule Braces.Jinja do
 
   @doc false
   def __to_ir__(source, dialect, opts) do
-    opts = Keyword.validate!(opts, escape: true)
+    opts = Keyword.validate!(opts, escape: dialect != :hubl)
     source = newlines(source, dialect)
 
     state = %{
@@ -603,9 +611,26 @@ defmodule Braces.Jinja do
         with {:ok, block, rest} <- block(args, offset, rest, state),
              do: statements(rest, state, closers, [at(block, offset, state) | acc])
 
+      name == "embed" and state.dialect == :twig ->
+        with {:ok, instruction} <- include(args, offset, state),
+             {:ok, body, [{:tag, "endembed", _, _} | rest]} <-
+               statements(
+                 rest,
+                 embed_scope(instruction, offset, state),
+                 {"embed", offset, ["endembed"]}
+               ) do
+          statements(rest, state, closers, [
+            at({:twig_embed, instruction, body}, offset, state) | acc
+          ])
+        end
+
       name == "include" ->
         with {:ok, include} <- include(args, offset, state),
              do: statements(rest, state, closers, [at(include, offset, state) | acc])
+
+      name == "module" and state.dialect == :hubl ->
+        with {:ok, module} <- hubl_module(args, offset, state),
+             do: statements(rest, state, closers, [at(module, offset, state) | acc])
 
       name == "macro" and state.dialect in @macro_dialects ->
         with {:ok, macro, rest} <- macro(args, offset, rest, state),
@@ -615,19 +640,24 @@ defmodule Braces.Jinja do
         with {:ok, call, rest} <- call_block(args, offset, rest, state),
              do: statements(rest, state, closers, [at(call, offset, state) | acc])
 
-      name in ["import", "from"] and state.dialect == :jinja ->
+      # Twig's {% import _self as forms %}: the template's own macros, as forms.name().
+      name == "import" and state.dialect == :twig and args =~ ~r/\A_self\s+as\s+\w+\z/ ->
+        statements(rest, state, closers, acc)
+
+      name in ["import", "from"] and state.dialect in @macro_import_dialects ->
         case macro_import(name, args) do
           {:ok, path, bindings, context?} ->
             node = at({:macro_import, {:literal, path}, bindings, context?}, offset, state)
             statements(rest, state, closers, [node | acc])
 
           :error ->
-            {:error, Dialect.error("Invalid Jinja macro import", state.source, offset)}
+            {:error,
+             Dialect.error(
+               "Invalid macro import (expected a literal template name)",
+               state.source,
+               offset
+             )}
         end
-
-      # Twig's {% import _self as forms %}: the template's own macros, as forms.name().
-      name == "import" and state.dialect == :twig and args =~ ~r/\A_self\s+as\s+\w+\z/ ->
-        statements(rest, state, closers, acc)
 
       name == "with" and state.dialect in [:jinja, :hubl, :django, :twig] ->
         with {:ok, block, rest} <- with_block(args, offset, rest, state),
@@ -664,6 +694,7 @@ defmodule Braces.Jinja do
         "endunless",
         "endfor",
         "endblock",
+        "endembed",
         "endmacro",
         "endcall",
         "endwith",
@@ -994,25 +1025,30 @@ defmodule Braces.Jinja do
       {:tag, "import", args, _offset}, %{dialect: :twig} = state ->
         case Regex.run(~r/\A_self\s+as\s+(\w+)\z/, String.trim(args)) do
           [_all, alias] -> %{state | macro_aliases: [alias | state.macro_aliases]}
-          nil -> state
+          nil -> remember_macro_import("import", args, state)
         end
 
-      {:tag, tag, args, _offset}, %{dialect: :jinja} = state when tag in ["import", "from"] ->
-        case macro_import(tag, args) do
-          {:ok, _path, {:namespace, name}, _context?} ->
-            %{state | imported_namespaces: MapSet.put(state.imported_namespaces, name)}
-
-          {:ok, _path, {:names, names}, _context?} ->
-            names = Enum.into(names, state.imported_names, &elem(&1, 1))
-            %{state | imported_names: names}
-
-          :error ->
-            state
-        end
+      {:tag, tag, args, _offset}, state
+      when tag in ["import", "from"] and state.dialect in @macro_import_dialects ->
+        remember_macro_import(tag, args, state)
 
       _token, state ->
         state
     end)
+  end
+
+  defp remember_macro_import(tag, args, state) do
+    case macro_import(tag, args) do
+      {:ok, _path, {:namespace, name}, _context?} ->
+        %{state | imported_namespaces: MapSet.put(state.imported_namespaces, name)}
+
+      {:ok, _path, {:names, names}, _context?} ->
+        names = Enum.into(names, state.imported_names, &elem(&1, 1))
+        %{state | imported_names: names}
+
+      :error ->
+        state
+    end
   end
 
   defp macro_import(tag, args) do
@@ -1202,17 +1238,26 @@ defmodule Braces.Jinja do
     end
   end
 
+  defp embed_scope(instruction, offset, state) do
+    if elem(instruction, 3) == :isolated do
+      sets = Enum.filter(state.sets, &(&1.offset > offset))
+      %{state | params: [], sets: sets, loops: 0, loop_stack: [offset]}
+    else
+      %{state | loop_stack: [offset | state.loop_stack]}
+    end
+  end
+
   defp include(args, offset, state) do
     error = fn description -> {:error, Dialect.error(description, state.source, offset)} end
     args = String.trim(args)
 
     {args, scope} =
       cond do
-        String.ends_with?(args, " without context") ->
-          {String.replace_suffix(args, " without context", ""), :isolated}
+        args =~ ~r/\s+without\s+context\z/ ->
+          {Regex.replace(~r/\s+without\s+context\z/, args, ""), :isolated}
 
-        String.ends_with?(args, " with context") ->
-          {String.replace_suffix(args, " with context", ""), :context}
+        args =~ ~r/\s+with\s+context\z/ ->
+          {Regex.replace(~r/\s+with\s+context\z/, args, ""), :context}
 
         state.dialect in [:twig, :django] and String.ends_with?(args, " only") ->
           {String.replace_suffix(args, " only", ""), :isolated}
@@ -1227,15 +1272,39 @@ defmodule Braces.Jinja do
         _other -> {args, nil}
       end
 
-    cond do
-      name =~ ~r/\signore\s+missing\z/ ->
-        error.("{% include … ignore missing %} isn't supported")
+    {name, ignore_missing?} =
+      case Regex.run(~r/\A(.+?)\s+ignore\s+missing\z/s, name) do
+        [_, name] when state.dialect in [:jinja, :twig] -> {name, true}
+        [_, _name] -> {name, :unsupported}
+        nil -> {name, false}
+      end
 
-      true ->
-        with {:ok, template} <- expression(name, offset, state),
-             {:ok, bindings} <- bindings(with, offset, state) do
-          {:ok, {:include, template, bindings, scope}}
-        end
+    if ignore_missing? == :unsupported do
+      error.("{% include … ignore missing %} isn't supported")
+    else
+      with {:ok, template} <- expression(name, offset, state),
+           {:ok, bindings} <- bindings(with, offset, state) do
+        if ignore_missing?,
+          do: {:ok, {:include, template, bindings, scope, :ignore_missing}},
+          else: {:ok, {:include, template, bindings, scope}}
+      end
+    end
+  end
+
+  defp hubl_module(args, offset, state) do
+    with [_, name_source, fields_source] <-
+           Regex.run(~r/\A\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*,?\s*(.+)\z/s, args),
+         {:ok, {:call, "module", [{:literal, name}], fields}} <-
+           parse("module(" <> name_source <> ", " <> fields_source <> ")", offset, state),
+         {_, {:literal, path}} when is_binary(path) <- List.keyfind(fields, "path", 0),
+         {:ok, fields} <- fields |> List.keydelete("path", 0) |> convert_hash(offset, state) do
+      {:ok, {:hubl_module, name, path, fields}}
+    else
+      {:error, _error} = error ->
+        error
+
+      _other ->
+        {:error, Dialect.error("module requires a literal name and path", state.source, offset)}
     end
   end
 
@@ -1507,22 +1576,39 @@ defmodule Braces.Jinja do
   # Jinja, HubL and Tera keep a variable set in a loop in the loop's turn; Twig and Nunjucks
   # set it outside, as Liquid does.
   defp sets(tokens, dialect) do
+    embeds = for {:tag, "embed", _args, offset} <- tokens, into: MapSet.new(), do: offset
+
     {sets, _stack} =
       Enum.reduce(tokens, {[], []}, fn
         # A variable set in a block is the block's, as one set in a loop is the loop's.
         {:tag, tag, _args, offset}, {sets, stack}
-        when tag in ["for", "block", "macro", "call", "with", "autoescape"] ->
+        when tag in ["for", "block", "embed", "macro", "call", "with", "autoescape"] ->
           {sets, [offset | stack]}
 
         {:tag, tag, _args, _offset}, {sets, stack}
-        when tag in ["endfor", "endblock", "endmacro", "endcall", "endwith", "endautoescape"] ->
+        when tag in [
+               "endfor",
+               "endblock",
+               "endembed",
+               "endmacro",
+               "endcall",
+               "endwith",
+               "endautoescape"
+             ] ->
           {sets, Enum.drop(stack, 1)}
 
         {:tag, tag, args, offset}, {sets, stack} when tag in ["set", "set_global"] ->
           case Regex.run(~r/\A\s*(\w+)\s*(=)?/, args) do
             [_all, name | assign] ->
               loop = if tag == "set", do: List.first(stack)
-              loop = if dialect in [:jinja, :hubl, :tera] or macro?(loop, tokens), do: loop
+
+              loop =
+                if dialect in [:jinja, :hubl, :tera] or macro?(loop, tokens) do
+                  loop
+                else
+                  Enum.find(stack, &MapSet.member?(embeds, &1))
+                end
+
               depth = if loop, do: length(stack), else: 0
               set = %{name: name, offset: offset, loop: loop, depth: depth, capture: assign == []}
               {[set | sets], stack}
@@ -1839,6 +1925,12 @@ defmodule Braces.Jinja do
          do: {:ok, Dialect.sub("subtract", [Dialect.number(0), value])}
   end
 
+  defp tree({:binary, op, left, right}, offset, state)
+       when op in ["twig_starts_with", "twig_ends_with", "twig_matches"] do
+    with {:ok, args} <- convert_all([left, right], offset, state),
+         do: {:ok, Dialect.sub(op, args)}
+  end
+
   defp tree({:binary, "not in", a, b}, offset, state) do
     with {:ok, contains} <- tree({:binary, "in", a, b}, offset, state),
          do: {:ok, {:not, contains}}
@@ -2030,8 +2122,9 @@ defmodule Braces.Jinja do
        do: {"default", [fallback], kwargs}
 
   # Twig's replaces an empty value, and not 0.
-  defp filter(:twig, name, [strategy], []) when name in ["escape", "e"],
-    do: {"twig_escape", [strategy], []}
+  defp filter(:twig, name, args, [])
+       when name in ["escape", "e"] and length(args) in [1, 2],
+       do: {"twig_escape", args, []}
 
   defp filter(:twig, "default", [fallback], kwargs),
     do: {"default", [fallback], [{"empty", {:literal, true}} | kwargs]}
@@ -2376,6 +2469,17 @@ defmodule Braces.Jinja do
   defp parse_compare(tokens, dialect) do
     with {:ok, left, rest} <- parse_range(tokens, dialect) do
       case rest do
+        [{:name, op}, {:name, "with"} | rest]
+        when dialect == :twig and op in ["starts", "ends"] ->
+          name = if op == "starts", do: "twig_starts_with", else: "twig_ends_with"
+
+          with {:ok, right, rest} <- parse_range(rest, dialect),
+               do: {:ok, {:binary, name, left, right}, rest}
+
+        [{:name, "matches"} | rest] when dialect == :twig ->
+          with {:ok, right, rest} <- parse_range(rest, dialect),
+               do: {:ok, {:binary, "twig_matches", left, right}, rest}
+
         [{:op, op} | rest] when op in @comparisons ->
           with {:ok, right, rest} <- parse_range(rest, dialect),
                do: chain({:binary, op, left, right}, right, rest, dialect)

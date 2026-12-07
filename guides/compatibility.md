@@ -1,34 +1,16 @@
 # Language compatibility
 
-Braces renders all 11 languages and can read and write each one through
-`Braces.convert/2`. The supported syntax and conversion coverage vary by
-language. The LiquidJS and Jinja reference corpora currently have zero
-pending cases. Those fixtures cover selected upstream behavior.
+This guide lists rendering differences between Braces and the upstream engines.
+For translation between languages, see [Conversions](conversions.md).
 
-## Rendering differences
-
-| Language | Compatibility notes |
+| Language | Differences in Braces |
 | --- | --- |
-| [Handlebars](Braces.Handlebars.html#module-compatibility-notes) | Inline partials are the only supported decorator. Functions in data are treated as values, and missing helper arguments are passed as `nil`. Map iteration order and context equality follow Elixir rules. Adjacent raw numeric outputs are joined as text. |
-| [Mustache](Braces.Mustache.html#module-compatibility-notes) | Braces runs the optional lambda, dynamic partial name, and inheritance spec fixtures. Lambdas are Elixir functions. Braces leaves `/` unchanged in escaped output, while mustache.js writes `&#x2F;`. |
-| [Liquid](Braces.Liquid.html#module-compatibility-notes) | Dynamic template names, `ifchanged`, and `render … for` are unsupported. Braces enables HTML autoescaping by default. Use `escape: false` when a template handles escaping through explicit Liquid filters. |
-| [Jinja](Braces.Jinja.html#module-compatibility-notes) | Macro imports require literal file names provided through `templates:`. `include … ignore missing` is unsupported. |
-| [Django](Braces.Django.html#module-compatibility-notes) | Klaviyo-specific tags such as `unsubscribe` and `web_view` are unsupported. |
-| [Nunjucks](Braces.Nunjucks.html#module-compatibility-notes) | `import` and `break` are unsupported. |
-| [Twig](Braces.Twig.html#module-compatibility-notes) | `escape` and `e` support the `html` and `js` strategies. `css`, `url`, `html_attr`, `html_attr_relaxed`, and alternate character sets are unsupported. Macro imports from other files, `embed`, `starts with`, and `matches` are also unsupported. |
-| [Tera](Braces.Tera.html#module-compatibility-notes) | Macro imports are unsupported. Layout and include sources come from `templates:`. |
-| [HubL](Braces.HubL.html#module-compatibility-notes) | HubSpot modules are unsupported. Braces enables HTML autoescaping by default. Supply provider-specific filters such as `format_date` through `helpers:`. |
-| [Mailchimp](Braces.Mailchimp.html#module-compatibility-notes) | Groups, RSS blocks, polls, and merge tags with `[$…]` parameters are unsupported. |
-| [Mustachio](Braces.Mustachio.html#module-compatibility-notes) | Standalone block tags preserve the line they appear on. Invalid paths and unclosed blocks are parse errors. |
-
-## Conversion limits
-
-As conversion targets, Mustache, Mustachio, and Mailchimp support literal
-text and escaped or raw variable interpolation. Mustache and Mustachio can
-write dotted paths. Mailchimp requires a flat merge-field name.
-
-Blocks, filters, and computed expressions return `Braces.ConversionError`
-when converting to those targets. The destination language applies its
-own escaping entities and value coercion when rendering. See
-[Conversions](conversions.md) for escaping, truthiness, and feature limits
-that apply to other targets.
+| [Handlebars](Braces.Handlebars.html#module-compatibility-notes) | Custom decorators are unavailable. Functions in data are treated as values, and missing helper arguments are passed as `nil`. Map iteration order and context equality follow Elixir rules. Adjacent raw numeric outputs are joined as text. |
+| [Mustache](Braces.Mustache.html#module-compatibility-notes) | Braces leaves `/` unchanged in escaped output. mustache.js writes `&#x2F;`. |
+| [Liquid](Braces.Liquid.html#module-compatibility-notes) | LiquidJS allows dynamic template names and `include … for`. Braces requires literal template names and lacks the `for` clause on `include`. |
+| [Jinja](Braces.Jinja.html#module-compatibility-notes) | Braces enables HTML autoescaping by default. A standard Jinja environment defaults to autoescaping off. Braces resolves includes from literal names and limits imports to macros from literal paths. |
+| [Nunjucks](Braces.Nunjucks.html#module-compatibility-notes) | Imports require literal template names and can load macros only. Nunjucks also accepts computed paths and exports top-level assignments. |
+| [Twig](Braces.Twig.html#module-compatibility-notes) | The escape filter's charset argument is limited to UTF-8, ISO-8859-1, and US-ASCII. Macro imports and embeds require literal template paths. |
+| [Tera](Braces.Tera.html#module-compatibility-notes) | Macro imports are unavailable. |
+| [HubL](Braces.HubL.html#module-compatibility-notes) | Braces has no access to HubSpot's hosted module catalog. Module field values must be supplied explicitly. Non-English `format_date` locales require [Localize](https://hex.pm/packages/localize). |
+| [Mailchimp](Braces.Mailchimp.html#module-compatibility-notes) | Groups, RSS blocks, polls, and merge tags with `[$…]` parameters are unavailable. |

@@ -15,7 +15,7 @@ defmodule Braces.Jinja.FromIR do
     state = %{
       dialect: dialect,
       truth: ir.truth,
-      escape: Keyword.get(opts, :escape, true),
+      escape: dialect != :hubl and Keyword.get(opts, :escape, true),
       contexts: [nil],
       locals: %{},
       loops: [],
@@ -105,6 +105,12 @@ defmodule Braces.Jinja.FromIR do
 
   defp statement({:autoescape, _value, _body}, state),
     do: unsupported("#{name(state)} can't preserve runtime autoescaping")
+
+  defp statement({:liquid_ifchanged, _body}, state),
+    do: unsupported("#{name(state)} can't preserve Liquid ifchanged")
+
+  defp statement({:liquid_render_for, _, _, _, _}, state),
+    do: unsupported("#{name(state)} can't preserve Liquid render … for")
 
   # Django's {% if %} has no parentheses: a condition it can't write in one tag is written as
   # ifs inside ifs, each body and else written where the condition leads to it.
@@ -355,7 +361,8 @@ defmodule Braces.Jinja.FromIR do
   defp statement({:tablerow, _list, _bind, _cols, _body}, state),
     do: unsupported("#{name(state)} has no tablerow")
 
-  defp statement({:macro_import, path, bindings, context?}, %{dialect: :jinja} = state) do
+  defp statement({:macro_import, path, bindings, context?}, %{dialect: dialect} = state)
+       when dialect in [:jinja, :nunjucks, :twig] do
     path = expression(path, state)
     context = if context?, do: " with context", else: ""
 
@@ -375,7 +382,7 @@ defmodule Braces.Jinja.FromIR do
   end
 
   defp statement({:macro_import, _, _, _}, state),
-    do: unsupported("#{name(state)} can't preserve Jinja macro imports")
+    do: unsupported("#{name(state)} can't preserve macro imports")
 
   defp statement({:macro, name, params, body}, state) do
     unless state.dialect in [:jinja, :hubl, :nunjucks, :twig],
@@ -411,26 +418,47 @@ defmodule Braces.Jinja.FromIR do
   defp statement({:partial, name, _indent}, _state),
     do: unsupported("Runtime partial #{name} can't be converted")
 
+  defp statement({:twig_embed, include, body}, %{dialect: :twig} = state) do
+    [tag(["embed ", twig_include_args(include, state)]), statements(body, state), tag("endembed")]
+  end
+
+  defp statement({:twig_embed, _, _}, state),
+    do: unsupported("#{name(state)} can't preserve Twig embed")
+
+  defp statement({:hubl_module, name, path, fields}, %{dialect: :hubl} = state) do
+    fields = Enum.map(fields, fn {key, value} -> [", ", key, "=", expression(value, state)] end)
+
+    tag([
+      "module ",
+      expression({:literal, name}, state),
+      " path=",
+      expression({:literal, path}, state),
+      fields
+    ])
+  end
+
+  defp statement({:hubl_module, _, _, _}, state),
+    do: unsupported("#{name(state)} can't preserve HubL modules")
+
+  defp statement({:include, _, _, _, :ignore_missing} = include, %{dialect: :twig} = state),
+    do: tag(["include ", twig_include_args(include, state)])
+
+  defp statement({:include, name, [], scope, :ignore_missing}, %{dialect: :jinja} = state) do
+    context = if scope == :isolated, do: " without context", else: ""
+    tag(["include ", expression(name, state), " ignore missing", context])
+  end
+
+  defp statement({:include, _, _, _, :ignore_missing}, state),
+    do: unsupported("#{name(state)} can't preserve include ignore missing")
+
+  defp statement({:include, _, _, _} = include, %{dialect: :twig} = state),
+    do: tag(["include ", twig_include_args(include, state)])
+
   defp statement({:include, name, bindings, scope}, state) do
     name = expression(name, state)
     pairs = Enum.map(bindings, fn {key, value} -> {key, expression(value, state)} end)
 
     case {state.dialect, pairs, scope} do
-      {:twig, [], scope} ->
-        tag(["include ", name, if(scope == :isolated, do: " only", else: "")])
-
-      {:twig, pairs, scope} ->
-        hash = Enum.map_intersperse(pairs, ", ", fn {key, value} -> [key, ": ", value] end)
-
-        tag([
-          "include ",
-          name,
-          " with {",
-          hash,
-          "}",
-          if(scope == :isolated, do: " only", else: "")
-        ])
-
       {:django, pairs, scope} ->
         with_args = Enum.map(pairs, fn {key, value} -> [" ", key, "=", value] end)
         only = if scope == :isolated, do: " only", else: ""
@@ -448,6 +476,35 @@ defmodule Braces.Jinja.FromIR do
       _other ->
         unsupported("#{name(state)} can't give an include its own variables")
     end
+  end
+
+  defp twig_include_args({:include, name, bindings, scope}, state),
+    do: twig_include_args({:include, name, bindings, scope, :required}, state)
+
+  defp twig_include_args({:include, name, bindings, scope, policy}, state) do
+    fields =
+      case bindings do
+        [] ->
+          ""
+
+        pairs ->
+          pairs =
+            Enum.map_intersperse(pairs, ", ", fn {key, value} ->
+              name =
+                if key =~ ~r/\A[A-Za-z_]\w*\z/, do: key, else: expression({:literal, key}, state)
+
+              [name, ": ", expression(value, state)]
+            end)
+
+          [" with {", pairs, "}"]
+      end
+
+    [
+      expression(name, state),
+      if(policy == :ignore_missing, do: " ignore missing", else: ""),
+      fields,
+      if(scope == :isolated, do: " only", else: "")
+    ]
   end
 
   defp else_part(nil, _state), do: []
@@ -1130,8 +1187,28 @@ defmodule Braces.Jinja.FromIR do
   defp expression({:call, "sort", [input], kwargs}, state),
     do: [group(expression(input, state), state), sort(kwargs, state)]
 
-  defp expression({:call, "twig_escape", [input, strategy], []}, %{dialect: :twig} = state),
-    do: [group(expression(input, state), state), "|escape(", expression(strategy, state), ")"]
+  defp expression({:call, "twig_escape", [input | args], []}, %{dialect: :twig} = state),
+    do: [
+      group(expression(input, state), state),
+      "|escape(",
+      Enum.map_intersperse(args, ", ", &expression(&1, state)),
+      ")"
+    ]
+
+  defp expression({:call, op, [left, right], []}, %{dialect: :twig} = state)
+       when op in ["twig_starts_with", "twig_ends_with", "twig_matches"] do
+    operators = %{
+      "twig_starts_with" => " starts with ",
+      "twig_ends_with" => " ends with ",
+      "twig_matches" => " matches "
+    }
+
+    ["(", expression(left, state), operators[op], expression(right, state), ")"]
+  end
+
+  defp expression({:call, op, _args, _kwargs}, state)
+       when op in ["twig_starts_with", "twig_ends_with", "twig_matches"],
+       do: unsupported("#{name(state)} can't preserve Twig string comparisons")
 
   defp expression({:call, "twig_escape", _args, _kwargs}, state),
     do: unsupported("#{name(state)} can't preserve Twig's escaping strategy")

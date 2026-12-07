@@ -85,7 +85,9 @@ The IR records the source's truth, and the target tests a value as the source do
 **Escaping.** A value escaped in the source is escaped in the target: Jinja-family targets
 are written for autoescaping, with `|safe` (`|raw` in Twig) on values the source doesn't
 escape. Liquid engines don't escape, so Liquid is written with `| escape` on escaped values.
-Pass `escape: false` for templates whose values aren't HTML at all, such as text email.
+HubL output also uses explicit escape filters. Liquid and HubL source default to raw output.
+Pass `escape: true` to convert either language with
+autoescaping, or `escape: false` for a plain-text template in another language.
 
 **Loops.** A loop's index, first, last, length and key are written as the target's loop
 variables, `loop.index`, `forloop.counter`, `@index` and so on, with an outer loop's where the

@@ -5,6 +5,8 @@ defmodule Braces.JinjaTest do
 
   doctest Jinja
   doctest HubL
+  doctest Braces.HubL.Helpers
+  doctest Braces.Nunjucks
 
   @data %{
     "contact" => %{"firstname" => "ada <x>"},
@@ -82,7 +84,7 @@ defmodule Braces.JinjaTest do
   describe "HubL" do
     test "filters, and HubL's default" do
       assert render(HubL, "{{ contact.firstname|title }} {{ nope|default('there') }}") ==
-               "Ada &lt;X&gt; there"
+               "Ada <X> there"
 
       assert render(HubL, "{{ ''|default('x') }}|{{ ''|default('x', true) }}") == "|x"
 
@@ -123,11 +125,11 @@ defmodule Braces.JinjaTest do
                "<ul>\n\n<li>A</li>\n\n<li>B</li>\n\n</ul>"
     end
 
-    test "escaping: by default, or as HubSpot with escape: false" do
-      assert render(HubL, "{{ contact.firstname }} {{ contact.firstname|safe }}") ==
+    test "escaping is opt-in for HubL" do
+      assert render(HubL, "{{ contact.firstname }} {{ contact.firstname|safe }}", escape: true) ==
                "ada &lt;x&gt; ada <x>"
 
-      assert render(HubL, "{{ contact.firstname }} {{ contact.firstname|escape }}", escape: false) ==
+      assert render(HubL, "{{ contact.firstname }} {{ contact.firstname|escape }}") ==
                "ada <x> ada &lt;x&gt;"
     end
 
@@ -136,7 +138,28 @@ defmodule Braces.JinjaTest do
                HubL,
                "{{ personalization_token('contact.firstname', 'there') }} {{ personalization_token('contact.lastname', 'there') }} {{ 'a<b' }} {{ 3 }} {{ true }}"
              ) ==
-               "ada &lt;x&gt; there a&lt;b 3 True"
+               "ada <x> there a<b 3 True"
+    end
+
+    test "conversions preserve HubL's default and explicit escaping" do
+      data = %{"value" => "<b>"}
+      source = "{{ value }}|{{ value|escape }}"
+
+      assert HubL.render_to_string(source, data) == {:ok, "<b>|&lt;b&gt;"}
+
+      assert HubL.render_to_string(source, data, escape: true) ==
+               {:ok, "&lt;b&gt;|&lt;b&gt;"}
+
+      target = Braces.convert!("{{ value }}", from: :jinja, to: :hubl, as: :template)
+      assert Braces.render_to_string(target, data) == {:ok, "&lt;b&gt;"}
+
+      target = Braces.convert!("{{ value }}", from: :hubl, to: :jinja, as: :template)
+      assert Braces.render_to_string(target, data) == {:ok, "<b>"}
+    end
+
+    test "formats HubSpot millisecond dates in the requested timezone" do
+      source = ~s<{{ stamp|format_date("short", "America/New_York") }}>
+      assert HubL.render_to_string(source, %{"stamp" => 1_709_078_400_000}) == {:ok, "2/27/24"}
     end
 
     test "errors" do

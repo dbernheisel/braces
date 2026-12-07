@@ -80,6 +80,41 @@ defmodule Braces.JinjaDialectsTest do
       assert Braces.render_to_string(compiled, data) == {:ok, escaped <> "|" <> escaped}
     end
 
+    test "contextual escaping preserves only each strategy's permitted characters" do
+      source =
+        "{{ value|e('html_attr')|raw }}|{{ value|e('html_attr_relaxed')|raw }}|" <>
+          "{{ value|e('css') }}|{{ value|e('url') }}"
+
+      assert Braces.Twig.render_to_string(source, %{"value" => "@x:[é] &"}) ==
+               {:ok,
+                "&#x40;x&#x3A;&#x5B;&#x00E9;&#x5D;&#x20;&amp;|@x:[&#x00E9;]&#x20;&amp;|" <>
+                  "\\40 x\\3A \\5B \\E9 \\5D \\20 \\26 |%40x%3A%5B%C3%A9%5D%20%26"}
+    end
+
+    test "explicit charsets accept single-byte input and reject invalid bytes" do
+      source = "{{ value|e('js', 'ISO-8859-1') }}"
+      assert Braces.Twig.render_to_string(source, %{"value" => <<233>>}) == {:ok, "\\u00E9"}
+
+      source = "{{ value|e('html', 'ISO-8859-1') }}"
+
+      assert Braces.Twig.render_to_string(source, %{"value" => <<233, ?&>>}) ==
+               {:ok, <<233, "&amp;">>}
+
+      assert {:error, %Braces.RenderError{}} =
+               Braces.Twig.render_to_string("{{ value|e('js', 'US-ASCII') }}", %{"value" => "é"})
+    end
+
+    test "string operators match delimiters and modifiers" do
+      source =
+        ~s|{% if value starts with 'Sku' and value ends with '/42' and value matches pattern %}yes{% endif %}|
+
+      data = %{"value" => "Sku/42", "pattern" => "~^sku/[0-9]+$~i"}
+      assert Braces.Twig.render_to_string(source, data) == {:ok, "yes"}
+
+      assert {:error, %Braces.RenderError{}} =
+               Braces.Twig.render_to_string(source, %{data | "pattern" => "~[~"})
+    end
+
     test "?? and default" do
       assert render(Braces.Twig, "{{ missing ?? 'f' }} {{ zero ?? 'f' }} {{ a.b ?? n ?? 1 }}") ==
                "f 0 7"

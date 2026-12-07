@@ -55,15 +55,14 @@ truthiness, and value formatting follow the selected language. For example,
 Liquid treats an empty list as truthy, while a Jinja condition treats it as
 falsy.
 
-Braces defaults to HTML escaping. For a Liquid plain-text body, pass
-`escape: false` with the source or when compiling it. Handlebars uses
+Standalone Liquid writes values as-is by default. To enable HTML autoescaping, pass
+`escape: true` with the source or when compiling it. Handlebars uses
 `no_escape: true` as a render option. See the [security guide](security.md)
 for HTML contexts and unescaped output.
 
 ```elixir
 Braces.render_to_string("Welcome, {{ name }}", %{"name" => "Ada & Co"},
-  language: :liquid,
-  escape: false
+  language: :liquid
 )
 #=> {:ok, "Welcome, Ada & Co"}
 ```

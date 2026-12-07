@@ -44,10 +44,35 @@ and Liquid's `include` do, and the variables it sets are its own in Jinja and se
 template after it in Liquid. Liquid's `render`, Jinja's `without context`, and Django's and
 Twig's `only` see only what they're given.
 
-In Phoenix, a `.jinja` or `.liquid` template extends and includes templates by their path from
+In Jinja, use `{% include "sidebar.html" ignore missing %}` for an optional
+include. To try several literal names in order, use
+`{% include ["custom.html", "sidebar.html"] ignore missing %}`. Add
+`without context` after `ignore missing` to isolate the included template.
+
+### Twig embeds and macro imports
+
+An embed renders a named template at the tag's position and overrides its blocks
+for that occurrence. `parent()` renders the default block. In this example,
+`with` passes `title` from the caller, and `only` limits both the named template
+and its block overrides to the supplied bindings.
+
+```twig
+{% embed "card.twig" with {title: product.name} only %}
+  {% block heading %}{{ parent() }}: {{ title }}{% endblock %}
+{% endembed %}
+```
+
+Supply `card.twig` through `templates:` when rendering standalone. For an
+optional file, place `ignore missing` directly after the filename. Macro
+imports use the same template lookup. For example,
+`{% from "labels.twig" import badge as label %}` makes the macro callable
+as `{{ label("Sale") }}`.
+
+In Phoenix, a `.jinja`, `.liquid`, or `.twig` template resolves named templates from
 its directory, with or without its extensions: `{% extends "layout" %}` in
 `page.html.jinja` is `layout.html.jinja` beside it. A sigil, such as `~JINJA`, has no
-templates to extend or include: one that does is a `CompileError`.
+templates to extend or include. A required template that cannot be loaded raises a
+`CompileError`.
 
 ## Converting
 

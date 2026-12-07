@@ -118,6 +118,30 @@ defmodule Braces.Liquid.FromIR do
   defp statement({:autoescape, _value, _body}, _state),
     do: unsupported("Liquid can't preserve runtime autoescaping")
 
+  defp statement({:liquid_ifchanged, body}, state) do
+    {items, state} = statements(body, state)
+
+    {[
+       {:liquid, ["{% ifchanged %}", Enum.map(items, &render/1), "{% endifchanged %}"], false}
+     ], state}
+  end
+
+  defp statement({:liquid_render_for, name, collection, alias_name, bindings}, state) do
+    check_name(alias_name)
+    {pre_name, name, state} = operand(name, state)
+    {pre_collection, collection, state} = operand(collection, state)
+
+    {pre_bindings, arguments, state} =
+      Enum.reduce(bindings, {[], [], state}, fn {key, expression}, {pre, args, state} ->
+        check_name(key)
+        {more, rendered, state} = operand(expression, state)
+        {pre ++ more, [args, ", ", key, ": ", rendered], state}
+      end)
+
+    tag = ["{% render ", name, " for ", collection, " as ", alias_name, arguments, " %}"]
+    {pre_name ++ pre_collection ++ pre_bindings ++ [{:liquid, tag, false}], state}
+  end
+
   defp statement({:macro_import, _, _, _}, _state),
     do: unsupported("Liquid can't preserve Jinja macro imports")
 
@@ -246,6 +270,15 @@ defmodule Braces.Liquid.FromIR do
 
   defp statement({:partial, name, _indent}, _state),
     do: unsupported("Runtime partial #{name} can't be converted")
+
+  defp statement({:twig_embed, _, _}, _state),
+    do: unsupported("Liquid can't preserve Twig embed")
+
+  defp statement({:hubl_module, _, _, _}, _state),
+    do: unsupported("Liquid can't preserve HubL modules")
+
+  defp statement({:include, _, _, _, :ignore_missing}, _state),
+    do: unsupported("Liquid can't preserve include ignore missing")
 
   defp statement({:include, name, bindings, scope}, state) do
     {pre, name, state} = value(name, state)

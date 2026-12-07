@@ -31,6 +31,11 @@ defmodule Braces.TemplatesTest do
     ~s|{% set q = 7 %}{% include "inc" %}|,
     ~s|{% for q in ys %}{% include "inc" %}{% endfor %}|,
     ~s|{% include "inc" without context %}|,
+    ~s|A{% include "missing" ignore missing %}B|,
+    ~s|{% include "inc" ignore missing with context %}|,
+    ~s|{% include "inc" ignore missing without context %}|,
+    ~s|{% include ["missing", "card", "inc"] ignore missing %}|,
+    ~s|A{% include ["missing", "absent"] ignore missing %}B|,
     ~s|{% set a = 2 %}{% include "deep" %}|,
     ~s|{% block foo %}standalone{% endblock %}|,
     ~s|{% set i = 4 %}{% block b %}{% set i = 2 %}{{ i }}{% endblock %}{{ i }}|,
@@ -86,6 +91,73 @@ defmodule Braces.TemplatesTest do
                ) == Enum.at(expected, @index)
       end
     end
+  end
+
+  test "ignore missing preserves errors in existing templates" do
+    source = ~s|{% include "optional" ignore missing %}|
+
+    assert {:error, %Braces.ParseError{description: description}} =
+             Braces.Jinja.compile(source, templates: %{"optional" => "{% invalid %}"})
+
+    assert description =~ "invalid"
+
+    assert {:error, %Braces.ParseError{description: description}} =
+             Braces.Jinja.compile(source, templates: %{"optional" => ~s|{% include "needed" %}|})
+
+    assert description =~ ~s|"needed" isn't one of the templates given|
+
+    assert {:ok, ""} = Braces.Jinja.render_to_string(source, %{}, templates: fn _ -> :error end)
+  end
+
+  test "Jinja conversion preserves ignore missing" do
+    source = ~s|{% include "optional" ignore missing without context %}|
+    assert Braces.convert(source, from: :jinja, to: :jinja) == {:ok, source}
+
+    assert {:error, %Braces.ConversionError{}} =
+             Braces.convert(source, from: :jinja, to: :liquid)
+  end
+
+  test "Nunjucks imports named macros with the caller's context" do
+    source = ~s|{% from "labels.njk" import title as heading with context %}{{ heading() }}|
+    templates = %{"labels.njk" => "{% macro title() %}{{ title_text }}{% endmacro %}"}
+
+    assert Braces.Nunjucks.render_to_string(source, %{"title_text" => "Tea"},
+             templates: templates
+           ) ==
+             {:ok, "Tea"}
+
+    assert Braces.convert(source, from: :nunjucks, to: :nunjucks) == {:ok, source}
+
+    assert {:error, %Braces.ParseError{}} =
+             Braces.Nunjucks.compile("{% for x in xs %}{% break %}{% endfor %}")
+  end
+
+  test "Twig imports macros by namespace and name" do
+    templates = %{"labels" => "{% macro badge(name) %}[{{ name }}]{% endmacro %}"}
+
+    source =
+      ~s|{% import "labels" as l %}{% from "labels" import badge as b %}{{ l.badge("A") }}{{ b("B") }}|
+
+    assert Braces.Twig.render_to_string(source, %{}, templates: templates) == {:ok, "[A][B]"}
+  end
+
+  test "Twig embed overrides blocks in an independent scope" do
+    templates = %{"card" => ~s|<p>{% block body %}{{ label }}{% endblock %}</p>|}
+
+    source =
+      ~s|{% set secret = "hidden" %}{% embed "card" with {label: safe_label} only %}| <>
+        ~s|{% block body %}{% set suffix = "!" %}{{ parent() }}{{ suffix }}{{ secret }}{% endblock %}| <>
+        ~s|{% endembed %}{{ suffix }}{% embed "missing" ignore missing %}{% endembed %}|
+
+    data = %{"safe_label" => "<Ada>"}
+
+    assert Braces.Twig.render_to_string(source, data, templates: templates) ==
+             {:ok, "<p>&lt;Ada&gt;!</p>"}
+
+    assert {:ok, compiled} =
+             Braces.convert(source, from: :twig, to: :twig, as: :template, templates: templates)
+
+    assert Braces.render_to_string(compiled, data) == {:ok, "<p>&lt;Ada&gt;!</p>"}
   end
 
   describe "Liquid" do

@@ -301,18 +301,35 @@ defmodule Braces.LiquidTest do
     end
   end
 
-  describe "tags Braces doesn't render" do
-    test "are a ParseError at their line and column" do
-      for {liquid, tag, line, column} <- [
-            {"{% for item in items %}{% ifchanged %}x{% endifchanged %}{% endfor %}", "ifchanged",
-             1, 23}
-          ] do
-        assert {:error, %Braces.ParseError{} = error} = Liquid.render(liquid, %{})
+  test "ifchanged compares rendered output across tags in the same context" do
+    source =
+      "{% for item in items %}{% ifchanged %}{{ item }}{% endifchanged %}{% endfor %}" <>
+        "{% ifchanged %}B{% endifchanged %}{% ifchanged %}A{% endifchanged %}"
 
-        assert {error.description, error.line, error.column} ==
-                 {"{% #{tag} %} isn't supported", line, column}
-      end
+    template = Liquid.compile!(source)
+
+    for _ <- 1..2 do
+      assert Liquid.render_to_string(template, %{"items" => ["A", "a", "B", "B"]}) ==
+               {:ok, "AaBA"}
     end
+  end
+
+  test "render for binds each item and loop metadata in an isolated snippet" do
+    source = "{% render 'card' for people as person, label: title %}"
+
+    templates = %{
+      "card" =>
+        "{% assign count = count | default: 0 | plus: 1 %}" <>
+          "{{ count }}. {{ forloop.index }}/{{ forloop.length }} {{ label }}:{{ person }}{{ secret }};"
+    }
+
+    data = %{"people" => ["Ada", "Bo"], "title" => "Name", "secret" => "hidden"}
+    opts = [templates: templates]
+
+    assert {:ok, expected} = Braces.LiquidJS.render(source, data, opts)
+    assert expected == "1. 1/2 Name:Ada;2. 2/2 Name:Bo;"
+    assert Liquid.render_to_string(source, data, opts) == {:ok, expected}
+    assert Liquid.render_to_string(source, %{"people" => []}, opts) == {:ok, ""}
   end
 
   describe "the liquid tag" do
@@ -494,11 +511,11 @@ defmodule Braces.LiquidTest do
     }
 
     defp html(liquid, opts \\ []) do
-      {:ok, html} = Liquid.render_to_string(liquid, @data, opts)
+      {:ok, html} = Liquid.render_to_string(liquid, @data, Keyword.put_new(opts, :escape, true))
       html
     end
 
-    test "outputs are escaped by default" do
+    test "escape: true escapes ordinary output" do
       assert html("Hi {{ name }}") == "Hi &lt;b&gt;&#34;A&amp;B&#34;&lt;/b&gt;"
       assert html(~s({{ name | default: "<there>" }})) == "&lt;b&gt;&#34;A&amp;B&#34;&lt;/b&gt;"
       assert html(~s({{ missing | default: "<there>" }})) == "&lt;there&gt;"
@@ -510,8 +527,8 @@ defmodule Braces.LiquidTest do
                "&lt;B&gt;&#34;A&amp;B&#34;&lt;/B&gt;"
     end
 
-    test "escape: false writes outputs as Liquid does" do
-      assert html("Hi {{ name }}", escape: false) == ~s(Hi <b>"A&B"</b>)
+    test "standalone Liquid writes outputs as-is by default" do
+      assert Liquid.render_to_string("Hi {{ name }}", @data) == {:ok, ~s(Hi <b>"A&B"</b>)}
     end
 
     test "outputs the Liquid escapes aren't escaped again" do

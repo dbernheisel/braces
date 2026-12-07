@@ -39,7 +39,7 @@ defmodule Braces.ConvertTest do
      "0Ada &lt;A&gt;1Bo.l"},
     {:liquid,
      "{% for p in people %}{{ forloop.index }}{{ p.name | upcase }}{% endfor %}{% if zero %}z{% endif %}{% if nothing == empty %}e{% endif %}{% case n %}{% when 3 %}three{% endcase %}",
-     "1ADA &lt;A&gt;2BOzethree"},
+     "1ADA <A>2BOzethree"},
     {:jinja,
      "{% for p in people %}{{ loop.index }}{{ p.name|lower }}{% endfor %}{% if zero %}z{% elif map %}m{% else %}none{% endif %}{{ n + 1 }}",
      "1ada &lt;a&gt;2bonone4"},
@@ -101,7 +101,7 @@ defmodule Braces.ConvertTest do
      "F"},
     {:liquid,
      "{% assign t = title | upcase %}{% capture g %}Hi {{ title }}{% endcapture %}{{ t }} {{ g }}{% for p in people %}{% assign up = p.name | upcase %}{{ up }}{{ t }}{% endfor %}",
-     %{"title" => "T&C", "people" => [%{"name" => "ada"}]}, "T&amp;C Hi T&amp;CADAT&amp;C"}
+     %{"title" => "T&C", "people" => [%{"name" => "ada"}]}, "T&C Hi T&CADAT&C"}
   ]
 
   test "what a language has no syntax for is written another way" do
@@ -191,7 +191,7 @@ defmodule Braces.ConvertTest do
 
   test "compiled Handlebars conversions carry helpers and allow explicit overrides" do
     source = "{{ name | upcase }}"
-    opts = [from: :liquid, to: :handlebars]
+    opts = [from: :liquid, to: :handlebars, escape: true]
     data = %{"name" => "Ada"}
 
     assert {:ok, "{{upper name}}"} = Braces.convert(source, opts)
@@ -255,8 +255,7 @@ defmodule Braces.ConvertTest do
 
   # Liquid written by Braces escapes with `| escape`, for an engine that doesn't.
   defp render(:liquid, source, data) do
-    escape = not String.contains?(source, "| escape")
-    {:ok, out} = Braces.Liquid.render_to_string(source, data, escape: escape)
+    {:ok, out} = Braces.Liquid.render_to_string(source, data)
     out
   end
 

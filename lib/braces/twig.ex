@@ -75,7 +75,8 @@ defmodule Braces.Twig do
     [`format`](`Braces.Jinja.Helpers.format/2`), [`max`](`Braces.Jinja.Helpers.max/2`),
     [`min`](`Braces.Jinja.Helpers.min/2`), [`round`](`Braces.Helpers.round/2`).
   - **Defaults and escaping** — [`default`](`Braces.Helpers.default/3`), [`e`](`Braces.Helpers.e/2`),
-    [`escape`](`Braces.Helpers.escape/2`), [`raw`](`Braces.Helpers.safe/2`).
+    [`escape`](`Braces.Twig.Helpers.twig_escape/3`),
+    [`e`](`Braces.Twig.Helpers.twig_escape/3`), [`raw`](`Braces.Helpers.safe/2`).
 
   ## Custom filters
 
@@ -126,15 +127,68 @@ defmodule Braces.Twig do
       iex> Braces.Twig.render_to_string(source, %{})
       {:ok, "HI ADA"}
 
+  ### Import macros from another template
+
+  Load a namespace with `import`, or select and rename a macro with `from … import`.
+  Provide each imported file under its literal path in `templates:`.
+
+      iex> source = ~s|{% import "labels.twig" as labels %}{% from "labels.twig" import badge as label %}{{ labels.badge("Tea") }} {{ label("Cake") }}|
+      iex> templates = %{"labels.twig" => "{% macro badge(name) %}<b>{{ name }}</b>{% endmacro %}"}
+      iex> Braces.Twig.render_to_string(source, %{}, templates: templates)
+      {:ok, "<b>Tea</b> <b>Cake</b>"}
+
+  ### Override a block in an embedded template
+
+  Use `embed` to render a named template with local block overrides. Use
+  `parent()` to keep the block's default content.
+
+      iex> source = ~s|{% embed "card.twig" %}{% block title %}{{ parent() }}: {{ name }}{% endblock %}{% endembed %}|
+      iex> templates = %{"card.twig" => "<h2>{% block title %}Card{% endblock %}</h2>"}
+      iex> Braces.Twig.render_to_string(source, %{"name" => "Ada"}, templates: templates)
+      {:ok, "<h2>Card: Ada</h2>"}
+
+  Pass specific values with `with`. Add `only` to limit what the embedded
+  template can read to those values. An optional embed can use `ignore missing`
+  before `with` and `only`.
+
+      iex> source = ~s|{% embed "card.twig" ignore missing with {name: guest} only %}{% endembed %}|
+      iex> Braces.Twig.render_to_string(source, %{"guest" => "Ada"},
+      ...>   templates: %{"card.twig" => "<h2>{{ name }}</h2>"}
+      ...> )
+      {:ok, "<h2>Ada</h2>"}
+      iex> Braces.Twig.render_to_string(source, %{"guest" => "Ada"})
+      {:ok, ""}
+
+  ### Test strings
+
+  Use `starts with` and `ends with` for literal prefixes and suffixes, or
+  `matches` for delimited regular expressions.
+
+      iex> source = ~s|{% if code starts with "SKU-" and code matches "/[0-9]+$/" %}valid{% endif %}|
+      iex> Braces.Twig.render_to_string(source, %{"code" => "SKU-42"})
+      {:ok, "valid"}
+
+  A pattern includes its delimiters and optional modifiers. For example,
+  `"/[.]twig$/i"` matches a Twig file extension regardless of case.
+
+      iex> source = ~s|{{ filename ends with ".twig" ? "exact" : (filename matches "/[.]twig$/i" ? "case-insensitive" : "other") }}|
+      iex> Braces.Twig.render_to_string(source, %{"filename" => "card.TWIG"})
+      {:ok, "case-insensitive"}
+
   ## Compatibility notes
 
   Twig follows PHP truthiness, so the string `"0"` is false. HTML output
-  is escaped by default. Macros from other files, `embed`, `starts with`,
-  and `matches` are parse errors.
+  is escaped by default.
 
-  Braces supports the `html` and `js` strategies with `escape` and `e`.
-  See `Braces.Twig.Helpers.twig_escape/3` for a JavaScript string example.
-  Other named strategies and alternate character sets are unsupported.
+  `escape` and `e` support `html`, `js`, `css`, `url`, `html_attr`, and
+  `html_attr_relaxed`. The optional charset supports UTF-8, ISO-8859-1, and
+  US-ASCII. For attribute names escaped explicitly with `html_attr` or
+  `html_attr_relaxed`, use `|raw` to avoid a second pass of HTML escaping.
+  See `Braces.Twig.Helpers.twig_escape/3`.
+
+  Use `import` or `from … import` for macros from literal paths. `embed`
+  supports literal paths, `with` a mapping of values, `only`, and
+  `ignore missing`. Supply named templates via `templates:`.
 
   ## Phoenix template files
 

@@ -145,6 +145,7 @@ defmodule Braces.MixProject do
           Braces.Handlebars.ConversionHelpers,
           Braces.Handlebars.Helpers,
           Braces.Handlebars.Helpers.Options,
+          Braces.HubL.Helpers,
           Braces.Jinja.Helpers,
           Braces.Liquid.Helpers,
           Braces.Mailchimp.Helpers,

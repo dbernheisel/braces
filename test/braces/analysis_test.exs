@@ -87,7 +87,8 @@ defmodule Braces.AnalysisTest do
     end
 
     test "nothing, when every value is escaped" do
-      assert unescaped(Braces.Liquid, "{{ a }}{{ 'x' | raw }}") == []
+      assert unescaped(Braces.Liquid, "{{ a | escape }}{{ 'x' | raw }}") == []
+      assert unescaped(Braces.Liquid, "{{ a }}") == [{"a", 1, 0}]
       assert unescaped(Braces.Jinja, "{{ a }}{{ '<b>'|safe }}") == []
     end
   end

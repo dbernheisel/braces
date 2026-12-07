@@ -115,6 +115,7 @@ defmodule Braces.PhoenixEnginesTest do
     render = &Phoenix.Template.render_to_string(Templates, &1, "html", &2)
 
     assert render.("hubl_hi", contact: %{firstname: "<a>"}, html: "<b>") == "Hi &lt;A&gt;<b>\n"
+    assert render.("hubl_module", title: "<Ada>") == "<h1>&lt;Ada&gt;</h1>\n"
     assert render.("mailchimp_hi", FNAME: "<Ada>", VIP: true) == "Hi &lt;Ada&gt;!\n"
     assert render.("mustachio_hi", person: %{name: "<Bo>"}) == "Hi &lt;Bo&gt;\n"
   end

@@ -1387,9 +1387,10 @@ defmodule Braces.Helpers do
   def __text__(value), do: inspect(value)
 
   @doc false
-  def __modules__(language) when language in [:jinja, :nunjucks, :tera, :hubl],
+  def __modules__(language) when language in [:jinja, :nunjucks, :tera],
     do: [__MODULE__, Braces.Jinja.Helpers]
 
+  def __modules__(:hubl), do: [__MODULE__, Braces.Jinja.Helpers, Braces.HubL.Helpers]
   def __modules__(:django), do: [__MODULE__, Braces.Jinja.Helpers, Braces.Django.Helpers]
   def __modules__(:twig), do: [__MODULE__, Braces.Jinja.Helpers, Braces.Twig.Helpers]
   def __modules__(:mailchimp), do: [__MODULE__, Braces.Mailchimp.Helpers]
