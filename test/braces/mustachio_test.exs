@@ -37,6 +37,14 @@ defmodule Braces.MustachioTest do
              "Ada &lt;b&gt; <b> <b> "
   end
 
+  test "tag parsing preserves UTF-8 names and byte offsets" do
+    source = "Préface {{ café }} | {{{ café }}}"
+    data = %{"café" => "<b>Thé</b>"}
+
+    assert Mustachio.render_to_string(source, data) ==
+             {:ok, "Préface &lt;b&gt;Thé&lt;/b&gt; | <b>Thé</b>"}
+  end
+
   test "uses Mustachio boolean text, HTML escaping, and object truthiness" do
     source = "{{yes}}|{{no}}|{{html}}|{{#object}}present{{/object}}{{^object}}empty{{/object}}"
     template = Braces.compile!(source, language: :mustachio)

@@ -113,11 +113,10 @@ defmodule Braces.Mailchimp do
     sigil: "MAILCHIMP",
     runtime: Braces.Handlebars.Runtime
 
+  alias Braces.Parser.{Combinators, Syntax}
+
   alias Braces.Dialect
 
-  @tag ~r/\*\|(.*?)\|\*/s
-  @name ~r/\A[A-Za-z0-9_]+(:[A-Za-z0-9_]+)*\z/
-  @condition ~r/\A\s*([A-Za-z0-9_]+)\s*(!=|>=|<=|=|>|<)\s*(.*?)\s*\z/s
   @operators %{"=" => "eq", "!=" => "ne", ">" => "gt", "<" => "lt", ">=" => "gte", "<=" => "lte"}
   @modifiers %{"UPPER" => "upper", "LOWER" => "lower", "TITLE" => "title", "URL" => "urlencode"}
   # Blocks and tags that render Mailchimp's own content from parameters.
@@ -174,16 +173,17 @@ defmodule Braces.Mailchimp do
 
   @doc false
   def format_spans(source) do
-    for [{start, length}, _inner] <- Regex.scan(@tag, source, return: :index), do: {start, length}
+    for {start, finish, _opener, _inner} <- Syntax.tags(source, :mailchimp_tag),
+        do: {start, finish - start}
   end
 
   defp tokenize(source) do
     {tokens, last} =
-      @tag
-      |> Regex.scan(source, return: :index)
-      |> Enum.flat_map_reduce(0, fn [{start, length}, {tag_start, tag_length}], position ->
+      source
+      |> Syntax.tags(:mailchimp_tag)
+      |> Enum.flat_map_reduce(0, fn {start, finish, _opener, inner}, position ->
         text = {:text, binary_part(source, position, start - position)}
-        {[text, {:tag, binary_part(source, tag_start, tag_length), start}], start + length}
+        {[text, {:tag, inner, start}], finish}
       end)
 
     tokens ++ [{:text, binary_part(source, last, byte_size(source) - last)}]
@@ -331,18 +331,21 @@ defmodule Braces.Mailchimp do
   end
 
   defp condition(text) do
-    cond do
-      match = Regex.run(@condition, text) ->
-        [_all, name, operator, value] = match
-        {:ok, Dialect.sub(@operators[operator], [Dialect.path([name]), compared(value)])}
+    case Combinators.mailchimp_condition(text) do
+      {:ok, [name, operator, value], "", _, _, _} ->
+        value = Regex.replace(~r/\s+\z/, value, "")
 
-      Regex.match?(@name, String.trim(text)) ->
-        {:ok, Dialect.path([String.trim(text)])}
+        if String.contains?(value, "\n"),
+          do: :error,
+          else: {:ok, Dialect.sub(@operators[operator], [Dialect.path([name]), compared(value)])}
 
-      true ->
-        :error
+      {:error, _, _, _, _, _} ->
+        name = String.trim(text)
+        if merge_name?(name), do: {:ok, Dialect.path([name])}, else: :error
     end
   end
+
+  defp merge_name?(name), do: match?({:ok, _, "", _, _, _}, Combinators.mailchimp_name(name))
 
   # A merge field with modifiers: UPPER:TITLE:FNAME, HTML:BIO.
   # *|AUTOMATION:CURRENTPOSITION(TEXTORDINAL)|*: a number written in a format.
@@ -372,7 +375,7 @@ defmodule Braces.Mailchimp do
       modifiers == [] and Regex.match?(~r/\A[A-Za-z0-9_]+(:[A-Za-z0-9_]+)*\([\w-]*\)\z/, tag) ->
         {:out, fn escape -> Dialect.out(Dialect.path([tag]), escape) end}
 
-      not Regex.match?(@name, name) ->
+      not merge_name?(name) ->
         :text
 
       true ->

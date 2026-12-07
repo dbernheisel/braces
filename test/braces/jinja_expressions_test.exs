@@ -57,6 +57,13 @@ defmodule Braces.JinjaExpressionsTest do
       ])
     end
 
+    test "tag closers inside quoted strings and nested maps" do
+      assert_jinja([
+        "{{ {'outer': {'inner': '}}'}}.outer.inner }}",
+        "{% set value = 'café %}' %}{{ value }}"
+      ])
+    end
+
     test "range" do
       assert_jinja([
         "{% for i in range(3) %}{{ i }}{% endfor %}|{% for i in range(1, 7, 2) %}{{ i }}{% endfor %}",

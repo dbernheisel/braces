@@ -3,6 +3,10 @@
 Use `Braces.parse/2` with `language:` to inspect the shared `Braces.IR`.
 Parsing uses the syntax and whitespace rules of that language.
 
+All languages use NimbleParsec for syntax recognition. The Jinja-family
+dialects share a grammar. Braces applies language-specific whitespace,
+block, and expression rules when building the shared IR.
+
 ```elixir
 {:ok, %Braces.IR{language: :django}} =
   Braces.parse("{% if user %}Hi {{ user.name }}{% endif %}", language: :django)

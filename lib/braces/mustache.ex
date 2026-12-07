@@ -120,6 +120,8 @@ defmodule Braces.Mustache do
   `welcome/1`. Pass the template data as assigns. See the [Phoenix guide](phoenix.md).
   """
 
+  alias Braces.Parser.{Combinators, Syntax}
+
   alias Braces.{IR, ParseError, Template}
   alias Braces.Mustache.Runtime
 
@@ -263,7 +265,7 @@ defmodule Braces.Mustache do
   def format_spans(source), do: format_spans(source, "{{", "}}", 0, [])
 
   defp format_spans(source, open, close, position, acc) do
-    case :binary.match(source, open, scope: {position, byte_size(source) - position}) do
+    case delimiter(source, open, position) do
       :nomatch ->
         Enum.reverse(acc)
 
@@ -286,11 +288,20 @@ defmodule Braces.Mustache do
     end
   end
 
+  defp delimiter(source, "{{", position), do: Syntax.next(source, position, :mustache_open)
+  defp delimiter(source, "}}", position), do: Syntax.next(source, position, :mustache_close)
+
+  defp delimiter(source, "}}}", position),
+    do: Syntax.next(source, position, :mustache_triple_close)
+
+  defp delimiter(source, delimiter, position),
+    do: Syntax.delimiter(source, position, delimiter)
+
   defp triple?(source, offset),
     do: byte_size(source) > offset and :binary.at(source, offset) == ?{
 
   defp tokenize(source, open, close, position, acc) do
-    case :binary.match(source, open, scope: {position, byte_size(source) - position}) do
+    case delimiter(source, open, position) do
       :nomatch ->
         {:ok,
          Enum.reverse(text(binary_part(source, position, byte_size(source) - position), acc))}
@@ -320,7 +331,7 @@ defmodule Braces.Mustache do
     closing = if triple?, do: "}" <> close, else: close
     from = if triple?, do: inner_start + 1, else: inner_start
 
-    case :binary.match(source, closing, scope: {from, byte_size(source) - from}) do
+    case delimiter(source, closing, from) do
       :nomatch ->
         {:error, ParseError.new("#{open} has no #{closing}", source, start)}
 
@@ -346,17 +357,14 @@ defmodule Braces.Mustache do
   end
 
   defp classify(inner) do
-    case String.trim_leading(inner) do
-      "!" <> _comment -> {:ok, {:comment, nil, nil}}
-      "#" <> name -> named(:section, name)
-      "^" <> name -> named(:inverted, name)
-      "/" <> name -> named(:close, name)
-      ">" <> name -> named(:partial, name)
-      "<" <> name -> named(:parent, name)
-      "$" <> name -> named(:block, name)
-      "&" <> name -> named(:var, name, false)
-      "=" <> rest -> delimiters(rest)
-      name -> named(:var, name, true)
+    text = String.trim_leading(inner)
+
+    case Combinators.mustache_prefix(text) do
+      {:ok, [:comment], _rest, _, _, _} -> {:ok, {:comment, nil, nil}}
+      {:ok, [:unescaped], name, _, _, _} -> named(:var, name, false)
+      {:ok, [:delimiters], rest, _, _, _} -> delimiters(rest)
+      {:ok, [kind], name, _, _, _} -> named(kind, name)
+      {:error, _, _, _, _, _} -> named(:var, text, true)
     end
   end
 

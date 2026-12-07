@@ -168,6 +168,8 @@ defmodule Braces.Jinja do
   See `Braces.convert/2` for supported conversions.
   """
 
+  alias Braces.Parser.{Combinators, Syntax}
+
   alias Braces.Dialect
 
   @end_tags %{
@@ -350,7 +352,7 @@ defmodule Braces.Jinja do
   end
 
   defp next_tag(source, position),
-    do: :binary.match(source, ["{{", "{%", "{#"], scope: {position, byte_size(source) - position})
+    do: Syntax.next(source, position, :jinja_open)
 
   defp tokenize(source, dialect, position, acc) do
     case next_tag(source, position) do
@@ -369,7 +371,7 @@ defmodule Braces.Jinja do
   end
 
   defp tag(source, _dialect, "{#", start) do
-    case :binary.match(source, "#}", scope: {start + 2, byte_size(source) - start - 2}) do
+    case Syntax.next(source, start + 2, :jinja_comment_close) do
       {stop, 2} ->
         inner = binary_part(source, start + 2, stop - start - 2)
         {:ok, {:skip, String.starts_with?(inner, "-"), String.ends_with?(inner, "-")}, stop + 2}
@@ -382,7 +384,7 @@ defmodule Braces.Jinja do
   defp tag(source, dialect, opener, start) do
     close = if opener == "{{", do: "}}", else: "%}"
 
-    with {:ok, stop} <- closing(source, start + 2, close, nil) do
+    with {:ok, stop} <- closing(source, start + 2, close) do
       inner = binary_part(source, start + 2, stop - start - 2)
       inner = plus_markers(inner, opener, dialect)
       {left, inner} = strip_marker(inner, :leading, dialect)
@@ -414,21 +416,18 @@ defmodule Braces.Jinja do
   # `{% raw -%}` and `{%- endraw %}`, strips the text's own ends.
   defp block_text(source, _dialect, name, _args, start, left, right, next)
        when name in ["raw", "verbatim", "comment"] do
-    ending = ~r/\{%([-+]?)\s*end#{name}\s*([-+]?)%\}/
-
-    case Regex.run(ending, source, return: :index, offset: next) do
-      [{stop, length}, inner_left, end_right] ->
+    case Syntax.block(source, next, :jinja_raw_end, "end" <> name) do
+      {stop, finish, inner_left, after?, _name} ->
         text = binary_part(source, next, stop - next)
         text = if right == true, do: String.trim_leading(text), else: text
-        text = if marker(source, inner_left) == "-", do: String.trim_trailing(text), else: text
-        after? = marker(source, end_right) == "-"
+        text = if inner_left, do: String.trim_trailing(text), else: text
 
         token =
           if name == "comment", do: {:skip, left, after?}, else: {:raw, text, left, after?}
 
-        {:ok, token, stop + length}
+        {:ok, token, finish}
 
-      nil ->
+      :nomatch ->
         {:error, Dialect.error("{% #{name} %} has no {% end#{name} %}", source, start)}
     end
   end
@@ -440,42 +439,14 @@ defmodule Braces.Jinja do
   defp block_text(_source, _dialect, name, args, start, left, right, next),
     do: {:ok, {:tag, name, args, start, left, right}, next}
 
-  defp marker(_source, {_start, 0}), do: ""
-  defp marker(source, {start, length}), do: binary_part(source, start, length)
+  defp closing(source, position, close) do
+    parser = if close == "}}", do: :jinja_output_close, else: :jinja_statement_close
 
-  # The end of a tag, past quoted strings.
-  # Where a tag ends: its closing outside strings, and outside a map's braces, as Jinja's lexer
-  # balances them, so `{{ {'a': 1}}}` ends at the last }}.
-  defp closing(source, position, close, quote, depth \\ 0)
-
-  defp closing(source, position, close, quote, depth) when position < byte_size(source) - 1 do
-    case {binary_part(source, position, 1), quote} do
-      {"\\", q} when q != nil ->
-        closing(source, position + 2, close, quote, depth)
-
-      {q, nil} when q in ["'", "\""] ->
-        closing(source, position + 1, close, q, depth)
-
-      {q, q} ->
-        closing(source, position + 1, close, nil, depth)
-
-      {"{", nil} ->
-        closing(source, position + 1, close, nil, depth + 1)
-
-      {"}", nil} when depth > 0 ->
-        closing(source, position + 1, close, nil, depth - 1)
-
-      {_char, nil} ->
-        if binary_part(source, position, 2) == close,
-          do: {:ok, position},
-          else: closing(source, position + 1, close, nil, depth)
-
-      {_char, _quote} ->
-        closing(source, position + 1, close, quote, depth)
+    case Syntax.next(source, position, parser) do
+      {start, 2} -> {:ok, start}
+      :nomatch -> :error
     end
   end
-
-  defp closing(_source, _position, _close, _quote, _depth), do: :error
 
   # `-` strips all whitespace; Twig's `~` strips spaces and tabs, and not newlines.
   defp strip_marker("-" <> rest, :leading, _dialect), do: {true, rest}
@@ -490,13 +461,10 @@ defmodule Braces.Jinja do
     end
   end
 
-  # {% call(item) m() %} has its caller's parameters right after its name.
-  defp split_tag("call(" <> _ = inner), do: {"call", String.trim_leading(inner, "call")}
-
   defp split_tag(inner) do
-    case String.split(inner, ~r/\s+/, parts: 2) do
-      [name, args] -> {name, args}
-      [name] -> {name, ""}
+    case Combinators.jinja_header(inner) do
+      {:ok, [name], args, _, _, _} -> {name, args}
+      {:error, _, _, _, _, _} -> {inner, ""}
     end
   end
 
@@ -2025,11 +1993,7 @@ defmodule Braces.Jinja do
   defp show({:literal, value}), do: inspect(value)
   defp show({:interpolated, value}), do: inspect(value)
 
-  @symbols ~w(?? === !== == != <= >= // ** .. < > | : . , \( \) [ ] { } + - * / % ~ = ?)
-
-  # Python's numbers: 1_000, 1.5, 1e20, 2.5e-3, 0x1F, 0o17 and 0b101.
-  @number ~r/\A(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/
-
+  # Python numbers include digit separators, exponents, and explicit bases.
   defp number("0" <> <<base, digits::binary>>) when base in ~c"xXoObB" do
     radix =
       case base do
@@ -2060,43 +2024,41 @@ defmodule Braces.Jinja do
 
   defp lex(<<char, rest::binary>>, acc) when char in ~c" \t\r\n", do: lex(rest, acc)
 
-  defp lex(<<quote, rest::binary>>, acc) when quote in [?', ?"] do
-    case string(rest, quote, "") do
-      {:ok, value, rest} when quote == ?" -> lex(rest, [string_token(value) | acc])
-      {:ok, value, rest} -> lex(rest, [{:literal, value} | acc])
-      :error -> {:error, "a string with no end"}
+  defp lex(<<quote, _::binary>> = source, acc) when quote in [?', ?"] do
+    case Combinators.jinja_string(source) do
+      {:ok, [<<^quote, inner::binary>>], rest, _context, _line, _offset} ->
+        case string(inner, quote, "") do
+          {:ok, value, ""} ->
+            token = if quote == ?", do: string_token(value), else: {:literal, value}
+            lex(rest, [token | acc])
+
+          _invalid ->
+            {:error, "a string with no end"}
+        end
+
+      {:error, _reason, _rest, _context, _line, _offset} ->
+        {:error, "a string with no end"}
     end
   end
 
   # An index after a dot, as in `a.0.1`, which isn't the number 0.1.
-  defp lex(source, [{:op, "."} | _] = acc)
-       when binary_part(source, 0, 1) in ~w(0 1 2 3 4 5 6 7 8 9) do
-    [index] = Regex.run(~r/\A\d+/, source)
-    rest = binary_part(source, byte_size(index), byte_size(source) - byte_size(index))
+  defp lex(<<digit, _::binary>> = source, [{:op, "."} | _] = acc) when digit in ?0..?9 do
+    {:ok, [index], rest, _context, _line, _offset} = Combinators.jinja_index(source)
     lex(rest, [{:literal, String.to_integer(index)} | acc])
   end
 
   defp lex(source, acc) do
-    cond do
-      match = Regex.run(@number, source) ->
-        [text | _] = match
-        value = number(String.replace(text, "_", ""))
+    case Combinators.jinja_token(source) do
+      {:ok, [{:number, text}], rest, _context, _line, _offset} ->
+        lex(rest, [{:literal, number(String.replace(text, "_", ""))} | acc])
 
-        lex(binary_part(source, byte_size(text), byte_size(source) - byte_size(text)), [
-          {:literal, value} | acc
-        ])
-
-      match = Regex.run(~r/\A[A-Za-z_$][\w$]*/, source) ->
-        [name] = match
-        rest = binary_part(source, byte_size(name), byte_size(source) - byte_size(name))
+      {:ok, [{:name, name}], rest, _context, _line, _offset} ->
         lex(rest, [word(name) | acc])
 
-      symbol = Enum.find(@symbols, &String.starts_with?(source, &1)) ->
-        lex(binary_part(source, byte_size(symbol), byte_size(source) - byte_size(symbol)), [
-          {:op, symbol} | acc
-        ])
+      {:ok, [operator], rest, _context, _line, _offset} ->
+        lex(rest, [operator | acc])
 
-      true ->
+      {:error, _reason, _rest, _context, _line, _offset} ->
         {:error, "unexpected #{String.first(source)}"}
     end
   end

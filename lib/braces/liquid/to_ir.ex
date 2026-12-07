@@ -10,6 +10,8 @@ defmodule Braces.Liquid.ToIR do
   # left out, as Liquid does. `tablerow`, `cycle`, `increment`, `decrement`, `ifchanged`,
   # `render` and `include` are a Braces.ConversionError.
 
+  alias Braces.Parser.{Combinators, Syntax}
+
   alias Braces.Dialect
 
   @filters %{
@@ -110,7 +112,7 @@ defmodule Braces.Liquid.ToIR do
   end
 
   defp tokenize(source, position, acc) do
-    case :binary.match(source, ["{{", "{%"], scope: {position, byte_size(source) - position}) do
+    case Syntax.next(source, position, :liquid_open) do
       :nomatch ->
         Enum.reverse(text(source, position, byte_size(source), acc))
 
@@ -141,33 +143,9 @@ defmodule Braces.Liquid.ToIR do
     end
   end
 
-  # Where a tag ends: its closer outside the strings in it, as LiquidJS reads it.
   defp closing(source, position, closer) do
-    case source do
-      <<_::binary-size(^position), ^closer::binary-size(2), _::binary>> ->
-        {position, 2}
-
-      <<_::binary-size(^position), quote, _::binary>> when quote in [?', ?"] ->
-        case end_quote(source, position + 1, quote) do
-          nil -> :binary.match(source, closer, scope: {position, byte_size(source) - position})
-          after_quote -> closing(source, after_quote, closer)
-        end
-
-      <<_::binary-size(^position), _, _::binary>> ->
-        closing(source, position + 1, closer)
-
-      _end ->
-        :nomatch
-    end
-  end
-
-  defp end_quote(source, position, quote) do
-    case source do
-      <<_::binary-size(^position), ?\\, _, _::binary>> -> end_quote(source, position + 2, quote)
-      <<_::binary-size(^position), ^quote, _::binary>> -> position + 1
-      <<_::binary-size(^position), _, _::binary>> -> end_quote(source, position + 1, quote)
-      _end -> nil
-    end
+    parser = if closer == "}}", do: :liquid_output_close, else: :liquid_statement_close
+    Syntax.next(source, position, parser)
   end
 
   # A string's backslash escapes, as LiquidJS reads them.
@@ -244,80 +222,64 @@ defmodule Braces.Liquid.ToIR do
   defp split_tag(inner) do
     inner = String.trim_leading(inner)
 
-    case Regex.run(~r/\A(#|[A-Za-z_]\w*)(.*)\z/s, inner) do
-      [_, name, markup] -> {name, markup}
-      nil -> {inner, ""}
+    case Combinators.liquid_header(inner) do
+      {:ok, [name], markup, _, _, _} -> {name, markup}
+      {:error, _, _, _, _, _} -> {inner, ""}
     end
   end
-
-  @endraw ~r/{%(-?)\s*endraw\s*(-?)%}/
 
   defp raw(source, from, {:tag, _name, markup, start, {left, right}}, acc) do
     unless blank_text?(markup), do: error("Syntax Error in 'raw' - Valid syntax: raw", start)
 
-    case Regex.run(@endraw, source, return: :index, offset: from) do
-      [{end_start, end_length}, {dash_left, l1}, {_dash_right, l2}] ->
+    case Syntax.block(source, from, :liquid_raw_end, "endraw") do
+      {end_start, finish, inner_left, end_right, _name} ->
         text = binary_part(source, from, end_start - from)
-        _ = dash_left
-        acc = [{:raw, text, start, {left, right, l1 == 1, l2 == 1}} | acc]
-        tokenize(source, end_start + end_length, acc)
+        acc = [{:raw, text, start, {left, right, inner_left, end_right}} | acc]
+        tokenize(source, finish, acc)
 
-      nil ->
+      :nomatch ->
         error("'raw' tag was never closed", start)
     end
   end
 
-  @comment_tags ~r/{%-?\s*(comment|endcomment|raw|endraw)\b[^%]*?-?%}/
-
   # A comment's body is skipped, up to its endcomment: comments inside it nest, and a raw
   # block inside it is skipped whole.
   defp comment(source, from, start, depth, acc) do
-    case Regex.run(@comment_tags, source, return: :index, offset: from) do
-      [{tag_start, tag_length}, {name_start, name_length}] ->
-        tag_end = tag_start + tag_length
+    case Syntax.block(source, from, :liquid_comment_tag) do
+      {_tag_start, tag_end, _left, _right, "comment"} ->
+        comment(source, tag_end, start, depth + 1, acc)
 
-        case binary_part(source, name_start, name_length) do
-          "comment" ->
-            comment(source, tag_end, start, depth + 1, acc)
+      {_tag_start, tag_end, _left, right, "endcomment"} when depth == 0 ->
+        open_left = binary_part(source, start, 3) == "{%-"
+        tokenize(source, tag_end, [{:comment, start, {open_left, right}} | acc])
 
-          "endcomment" when depth == 0 ->
-            trims = {false, String.ends_with?(binary_part(source, tag_start, tag_length), "-%}")}
-            open_left = binary_part(source, start, 3) == "{%-"
-            tokenize(source, tag_end, [{:comment, start, {open_left, elem(trims, 1)}} | acc])
+      {_tag_start, tag_end, _left, _right, "endcomment"} ->
+        comment(source, tag_end, start, depth - 1, acc)
 
-          "endcomment" ->
-            comment(source, tag_end, start, depth - 1, acc)
+      {_tag_start, tag_end, _left, _right, "raw"} ->
+        case Syntax.block(source, tag_end, :liquid_raw_end, "endraw") do
+          {_end_start, end_pos, _left, _right, _name} ->
+            comment(source, end_pos, start, depth, acc)
 
-          "raw" ->
-            case Regex.run(@endraw, source, return: :index, offset: tag_end) do
-              [{end_start, end_length} | _] ->
-                comment(source, end_start + end_length, start, depth, acc)
-
-              nil ->
-                error("'comment' tag was never closed", start)
-            end
-
-          "endraw" ->
-            comment(source, tag_end, start, depth, acc)
+          :nomatch ->
+            error("'comment' tag was never closed", start)
         end
 
-      nil ->
+      {_tag_start, tag_end, _left, _right, "endraw"} ->
+        comment(source, tag_end, start, depth, acc)
+
+      :nomatch ->
         error("'comment' tag was never closed", start)
     end
   end
 
-  @enddoc ~r/{%-?\s*enddoc\s*(-?)%}/
-
   defp doc(source, from, start, acc) do
-    case Regex.run(@enddoc, source, return: :index, offset: from) do
-      [{end_start, end_length}, {_dash, dash_length}] ->
+    case Syntax.block(source, from, :liquid_raw_end, "enddoc") do
+      {_end_start, finish, _left, right, _name} ->
         open_left = binary_part(source, start, 3) == "{%-"
+        tokenize(source, finish, [{:comment, start, {open_left, right}} | acc])
 
-        tokenize(source, end_start + end_length, [
-          {:comment, start, {open_left, dash_length == 1}} | acc
-        ])
-
-      nil ->
+      :nomatch ->
         error("'doc' tag was never closed", start)
     end
   end
@@ -1363,49 +1325,28 @@ defmodule Braces.Liquid.ToIR do
   defp variable(name, rest, _offset, accesses),
     do: {{:variable, name, Enum.reverse(accesses)}, rest}
 
-  @token ~r/\A(?:\s+|(?<string>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|(?<number>-?\d+(?:\.\d+)?(?!\w|\.(?!\.)))|(?<op>==|!=|<>|<=|>=|<|>)|(?<punct>\.\.|[.\[\]|:,()])|(?<word>[A-Za-z_][\w-]*\??))/
+  defp lex(markup, offset) do
+    case Combinators.liquid_expression(markup) do
+      {:ok, tokens, "", _context, _line, _offset} ->
+        Enum.map(tokens, fn {kind, text} -> token(kind, text) end)
 
-  defp lex(markup, offset), do: lex(markup, offset, [])
-
-  defp lex("", _offset, acc), do: Enum.reverse(acc)
-
-  defp lex(markup, offset, acc) do
-    case Regex.run(@token, markup, capture: :all_names, return: :index) do
-      nil ->
-        error(
-          "Unexpected character #{inspect(String.first(markup))} in #{inspect(markup)}",
-          offset
-        )
-
-      indexes ->
-        [{whole, length} | _] = Regex.run(@token, markup, return: :index)
-        _ = whole
-        rest = binary_part(markup, length, byte_size(markup) - length)
-
-        token =
-          ~w(number op punct string word)
-          |> Enum.zip(indexes)
-          |> Enum.find_value(fn
-            {_name, {-1, 0}} -> nil
-            {name, {start, len}} -> token(name, binary_part(markup, start, len))
-          end)
-
-        lex(rest, offset, if(token, do: [token | acc], else: acc))
+      {:ok, _tokens, rest, _context, _line, _offset} ->
+        error("Unexpected character #{inspect(String.first(rest))} in #{inspect(rest)}", offset)
     end
   end
 
-  defp token("string", text),
+  defp token(:string, text),
     do: {:string, unescape(binary_part(text, 1, byte_size(text) - 2))}
 
-  defp token("number", text) do
+  defp token(:number, text) do
     if String.contains?(text, "."),
       do: {:number, String.to_float(text)},
       else: {:number, String.to_integer(text)}
   end
 
-  defp token("op", text), do: {:op, text}
-  defp token("punct", text), do: {:punct, text}
-  defp token("word", text), do: {:word, text}
+  defp token(:op, text), do: {:op, text}
+  defp token(:punct, text), do: {:punct, text}
+  defp token(:word, text), do: {:word, text}
 
   defp token_text({_kind, value}), do: inspect(value)
 

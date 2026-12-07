@@ -106,9 +106,10 @@ defmodule Braces.Mustachio do
     sigil: "MUSTACHIO",
     runtime: Braces.Mustachio.Runtime
 
+  alias Braces.Parser.{Combinators, Syntax}
+
   alias Braces.Dialect
 
-  @tag ~r/\{\{\{([^{}]+?)\}\}\}|\{\{([^{}]+?)\}\}/
   @path ~r/\A(\.\.\/)*([\w]+(\.[\w]+)*|\.)\z/u
 
   @doc """
@@ -154,43 +155,38 @@ defmodule Braces.Mustachio do
 
   @doc false
   def format_spans(source) do
-    for [{start, length} | captures] <- Regex.scan(@tag, source, return: :index),
-        width = if(match?([{_, size}] when size > 0, captures), do: 3, else: 2),
-        inner = binary_part(source, start + width, length - 2 * width),
+    for {start, finish, opener, inner} <- Syntax.tags(source, :mustachio_tag),
+        width = byte_size(opener),
         width == 3 or not String.starts_with?(String.trim_leading(inner), "!"),
-        do: {start, length, width, width}
+        do: {start, finish - start, width, width}
   end
 
   defp tokenize(source) do
     {tokens, last} =
-      @tag
-      |> Regex.scan(source, return: :index)
-      |> Enum.flat_map_reduce(0, fn [{start, length} | groups], position ->
+      source
+      |> Syntax.tags(:mustachio_tag)
+      |> Enum.flat_map_reduce(0, fn {start, finish, opener, inner}, position ->
         text = {:text, binary_part(source, position, start - position)}
-        {triple?, inner} = inner(source, groups)
-        tag = binary_part(source, start + 2, length - 4)
-        {[text, {tag, start, token(String.trim(inner), triple?)}], start + length}
+        tag = binary_part(source, start + 2, finish - start - 4)
+        {[text, {tag, start, token(String.trim(inner), opener == "{{{")}], finish}
       end)
 
     tokens ++ [{:text, binary_part(source, last, byte_size(source) - last)}]
   end
 
-  defp inner(source, [{start, length}]) when start >= 0,
-    do: {true, binary_part(source, start, length)}
-
-  defp inner(source, [_triple, {start, length}]), do: {false, binary_part(source, start, length)}
-
   defp token("@content", _triple?), do: :content
   defp token("pm:unsubscribe", triple?), do: {:special, "pm:unsubscribe", not triple?}
   defp token(inner, true), do: {:value, inner, false}
-  defp token("#each " <> path, false), do: {:each, String.trim(path)}
   defp token("/each", false), do: :end_each
-  defp token("#" <> path, false), do: {:section, String.trim(path)}
-  defp token("^" <> path, false), do: {:inverted, String.trim(path)}
-  defp token("/" <> path, false), do: {:close, String.trim(path)}
-  defp token("&" <> path, false), do: {:value, String.trim(path), false}
-  defp token("!" <> _comment, false), do: :comment
-  defp token(path, false), do: {:value, path, true}
+
+  defp token(path, false) do
+    case Combinators.mustachio_prefix(path) do
+      {:ok, [:comment], _rest, _, _, _} -> :comment
+      {:ok, [:unescaped], name, _, _, _} -> {:value, String.trim(name), false}
+      {:ok, [kind], name, _, _, _} -> {kind, String.trim(name)}
+      {:error, _, _, _, _, _} -> {:value, path, true}
+    end
+  end
 
   # Statements up to the tag that closes `opening`.
   defp body(tokens, source, scope, opening), do: body(tokens, source, scope, opening, [])

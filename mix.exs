@@ -3,7 +3,10 @@ defmodule Braces.MixProject do
 
   @version "0.1.0"
   @source_url "https://github.com/dbernheisel/braces"
-  @generated_parsers ["lib/braces/handlebars/combinators.ex"]
+  @generated_parsers [
+    "lib/braces/handlebars/combinators.ex",
+    "lib/braces/parser/combinators.ex"
+  ]
 
   def project do
     [
